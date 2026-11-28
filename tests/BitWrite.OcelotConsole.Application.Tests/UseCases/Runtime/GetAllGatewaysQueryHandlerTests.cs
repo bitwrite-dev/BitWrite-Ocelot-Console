@@ -2,12 +2,14 @@ using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using BitWrite.OcelotConsole.Domain.Aggregates.RuntimeInstance;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using FluentAssertions;
 using Moq;
 using StackExchange.Redis;
 using Xunit;
+using DomainGateway = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 
 namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Runtime;
 
@@ -30,6 +32,7 @@ public class GetAllGatewaysQueryHandlerTests
 
     private readonly Mock<IDatabase> _database = new();
     private readonly Mock<IRuntimeInstanceRepository> _instances = new();
+    private readonly Mock<IGatewayRepository> _gateways = new();
     private readonly GetAllGatewaysQueryHandler _handler;
 
     public GetAllGatewaysQueryHandlerTests()
@@ -54,8 +57,11 @@ public class GetAllGatewaysQueryHandlerTests
         _instances
             .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([Registered()]);
+        _gateways
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
-        _handler = new GetAllGatewaysQueryHandler(_instances.Object, multiplexer.Object);
+        _handler = new GetAllGatewaysQueryHandler(_instances.Object, multiplexer.Object, _gateways.Object);
     }
 
     private static RuntimeInstance Registered() =>
@@ -118,5 +124,74 @@ public class GetAllGatewaysQueryHandlerTests
         await _handler.HandleAsync(new GetAllGatewaysQuery());
 
         hashReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ReportsAStaleGatewayAsDisconnected()
+    {
+        var stale = RuntimeInstance.Reconstitute(
+            GatewayId.From(GatewayGuid),
+            "Stale Gateway",
+            new[] { "Config" },
+            RuntimeStatus.Synchronized,
+            DateTimeOffset.UtcNow.AddMinutes(-5));
+        _instances
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stale]);
+
+        var result = await _handler.HandleAsync(new GetAllGatewaysQuery());
+
+        result.Gateways.Should().ContainSingle();
+        result.Gateways[0].Status.Should().Be(RuntimeStatus.Disconnected);
+    }
+
+    [Fact]
+    public async Task KeepsTheSynchronizedStatusWhileTheHeartbeatIsFresh()
+    {
+        var fresh = RuntimeInstance.Reconstitute(
+            GatewayId.From(GatewayGuid),
+            "Fresh Gateway",
+            new[] { "Config" },
+            RuntimeStatus.Synchronized,
+            DateTimeOffset.UtcNow.AddSeconds(-10));
+        _instances
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([fresh]);
+
+        var result = await _handler.HandleAsync(new GetAllGatewaysQuery());
+
+        result.Gateways[0].Status.Should().Be(RuntimeStatus.Synchronized);
+    }
+
+    [Fact]
+    public async Task UsesTheNodesHeartbeatWhenTheRuntimeRecordIsOlder()
+    {
+        var staleRuntime = RuntimeInstance.Reconstitute(
+            GatewayId.From(GatewayGuid),
+            "Gateway",
+            new[] { "Config" },
+            RuntimeStatus.Synchronized,
+            DateTimeOffset.UtcNow.AddMinutes(-5));
+        var node = DomainGateway.Reconstitute(
+            GatewayId.From(GatewayGuid),
+            "Gateway",
+            null,
+            RuntimeStatus.Connecting,
+            EnvironmentName.From("development"),
+            DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow);
+
+        _instances
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([staleRuntime]);
+        _gateways
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([node]);
+
+        var result = await _handler.HandleAsync(new GetAllGatewaysQuery());
+
+        result.Gateways[0].Status.Should().Be(RuntimeStatus.Synchronized);
+        result.Gateways[0].LastHeartbeat.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
     }
 }

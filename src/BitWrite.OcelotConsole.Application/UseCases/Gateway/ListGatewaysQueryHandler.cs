@@ -1,6 +1,8 @@
+using BitWrite.OcelotConsole.Application.Common;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Gateway;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using DomainGateway = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Gateway;
@@ -42,7 +44,8 @@ public class ListGatewaysQueryHandler
                 var heartbeat = gateway.LastHeartbeat;
                 if (!heartbeat.HasValue && lastSeen.TryGetValue(gateway.Id, out var beat))
                     heartbeat = beat;
-                return MapToResponse(gateway, heartbeat);
+                var status = GatewayStatusResolver.Resolve(gateway.Status, heartbeat, DateTimeOffset.UtcNow);
+                return MapToResponse(gateway, status, heartbeat);
             }).ToList(),
             totalCount,
             query.Page,
@@ -52,13 +55,16 @@ public class ListGatewaysQueryHandler
         return response;
     }
 
-    private static GatewayResponse MapToResponse(DomainGateway gateway, DateTimeOffset? lastHeartbeat)
+    private static GatewayResponse MapToResponse(
+        DomainGateway gateway,
+        RuntimeStatus status,
+        DateTimeOffset? lastHeartbeat)
     {
         return new GatewayResponse(
             gateway.Id,
             gateway.Name,
             gateway.Description,
-            gateway.Status,
+            status,
             gateway.CreatedAt,
             gateway.UpdatedAt,
             lastHeartbeat

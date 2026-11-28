@@ -85,16 +85,14 @@ describe('GatewaysPage', () => {
     expect(screen.getByText('edge-us')).toBeInTheDocument()
   })
 
-  it('shows the recorded status, and says it is recorded rather than live', async () => {
-    // A stale "Active" looks like a healthy gateway, so the page has to be
-    // explicit that this is the label the control plane stores.
+  it('shows the resolved status, and explains what a stale gateway means', async () => {
     renderGateways(() => ok(list([GATEWAY])))
 
     await screen.findByText('edge-eu')
     const table = screen.getByRole('table')
     const row = within(table).getByRole('row', { name: /edge-eu/ })
     expect(within(row).getAllByText('Active').length).toBeGreaterThan(0)
-    expect(screen.getByText(/the one this control plane records/i)).toBeInTheDocument()
+    expect(screen.getByText(/stops reporting is shown as Disconnected/i)).toBeInTheDocument()
     expect(screen.getByText(/live health/i)).toBeInTheDocument()
   })
 
@@ -301,14 +299,14 @@ describe('the last report column', () => {
     expect(screen.getByText('5 h ago')).toBeInTheDocument()
   })
 
-  it('marks a stale report, because the status beside it may no longer be true', async () => {
+  it('marks a stale report using the same threshold as the API', async () => {
     renderGateways(() =>
       ok(list([{ ...GATEWAY, status: 'Active', lastHeartbeat: minutesAgo(60 * 24) }])),
     )
 
     await screen.findByText('edge-eu')
-    // A gateway that has not reported in a day is not the thing "Active" says,
-    // and the two are only useful together.
+    // The API turns this report into Disconnected; the cell highlights the same
+    // threshold so a stale timestamp is visible even before a status refetch.
     const cell = screen.getByText('1 d ago')
     expect(cell).toHaveClass('text-destructive')
   })

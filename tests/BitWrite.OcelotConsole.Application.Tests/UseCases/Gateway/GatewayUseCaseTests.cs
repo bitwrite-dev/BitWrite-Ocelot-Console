@@ -2,6 +2,7 @@ using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Gateway;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using FluentAssertions;
@@ -102,6 +103,27 @@ public class GetGatewayQueryHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_ReportsStaleGatewayAsDisconnected()
+    {
+        var gateway = DomainGateway.Reconstitute(
+            GatewayId.New(),
+            "Stale Gateway",
+            null,
+            RuntimeStatus.Active,
+            EnvironmentName.From("development"),
+            DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddMinutes(-5),
+            DateTimeOffset.UtcNow.AddMinutes(-5));
+
+        _mockRepository.Setup(r => r.GetAsync(gateway.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(gateway);
+
+        var result = await _handler.HandleAsync(new GetGatewayQuery(gateway.Id));
+
+        result!.Status.Should().Be(RuntimeStatus.Disconnected);
+    }
+
+    [Fact]
     public async Task HandleAsync_ShouldReturnNull_WhenNotExists()
     {
         // Arrange
@@ -178,6 +200,32 @@ public class ListGatewaysQueryHandlerTests
         result.Should().NotBeNull();
         result.Gateways.Should().BeEmpty();
         result.TotalCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task HandleAsync_ReportsOnlyStaleGatewaysAsDisconnected()
+    {
+        var stale = DomainGateway.Reconstitute(
+            GatewayId.New(),
+            "Stale Gateway",
+            null,
+            RuntimeStatus.Active,
+            EnvironmentName.From("development"),
+            DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddMinutes(-5),
+            DateTimeOffset.UtcNow.AddMinutes(-5));
+        var fresh = DomainGateway.Register("Fresh Gateway");
+        fresh.SetStatus(RuntimeStatus.Active);
+
+        _mockRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stale, fresh]);
+
+        var result = await _handler.HandleAsync(new ListGatewaysQuery(Page: 1, PageSize: 10));
+
+        result.Gateways.Single(g => g.Id.Value == stale.Id.Value).Status
+            .Should().Be(RuntimeStatus.Disconnected);
+        result.Gateways.Single(g => g.Id.Value == fresh.Id.Value).Status
+            .Should().Be(RuntimeStatus.Active);
     }
 }
 
