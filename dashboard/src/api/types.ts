@@ -679,8 +679,24 @@ export interface UpdateServiceRequest {
   downstreamTargets?: ServiceEndpointRequest[] | null
 }
 
+/**
+ * A route that belongs to a service, in the reduced shape the endpoint reports.
+ *
+ * Not a `RouteResponse`: the API query returns a summary, so the fields it does
+ * not carry (targets, option blocks, service id, timestamps) are absent rather
+ * than filled with placeholders.
+ */
+export interface ServiceRouteSummaryResponse {
+  id: string
+  key: string
+  method: string
+  upstreamPath: string
+  isEnabled: boolean
+  isDraft: boolean
+}
+
 export interface ServiceRoutesResponse {
-  routes: RouteResponse[]
+  routes: ServiceRouteSummaryResponse[]
 }
 
 export interface SnapshotCompareResponse {

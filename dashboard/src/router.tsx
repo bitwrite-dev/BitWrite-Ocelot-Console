@@ -8,6 +8,7 @@ import { LoginPage } from '@/pages/login/login-page'
 import { OverviewPage } from '@/features/overview/overview-page'
 import { RouteDetailsPage } from '@/features/routes/route-details-page'
 import { ServicesPage } from '@/features/services/services-page'
+import { ServiceDetailPage } from '@/features/services/service-detail-page'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { GatewaysPage } from '@/features/gateways/gateways-page'
 import { GlobalConfigurationPage } from '@/features/global-configuration/global-configuration-page'
@@ -52,6 +53,7 @@ const routes = [
       { index: true, element: <OverviewPage /> },
       { path: 'routes', element: <RoutesPage /> },
       { path: 'services', element: <ServicesPage /> },
+      { path: 'services/:id', element: <ServiceDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'users', element: <UsersPage /> },
       { path: 'users/new', element: <UsersCreatePage /> },
