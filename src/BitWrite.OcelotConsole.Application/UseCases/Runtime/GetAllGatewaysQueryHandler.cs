@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Application.Common;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -11,18 +12,27 @@ public class GetAllGatewaysQueryHandler
 {
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly IConnectionMultiplexer _connectionMultiplexer;
+    private readonly IGatewayRepository _gatewayRepository;
 
     public GetAllGatewaysQueryHandler(
         IRuntimeInstanceRepository runtimeInstanceRepository,
-        IConnectionMultiplexer connectionMultiplexer)
+        IConnectionMultiplexer connectionMultiplexer,
+        IGatewayRepository gatewayRepository)
     {
         _runtimeInstanceRepository = runtimeInstanceRepository;
         _connectionMultiplexer = connectionMultiplexer;
+        _gatewayRepository = gatewayRepository;
     }
 
     public async Task<RuntimeGatewaysResponse> HandleAsync(GetAllGatewaysQuery query, CancellationToken cancellationToken = default)
     {
         var runtimeInstances = await _runtimeInstanceRepository.GetAllAsync(cancellationToken);
+
+        // The node's status report is also its heartbeat, and it is the one signal
+        // written on every beat in every deployment. The runtime heartbeat key is
+        // only written by an embedded adapter, so use the newer of the two.
+        var gateways = await _gatewayRepository.GetAllAsync(cancellationToken);
+        var reportedSeen = gateways.ToDictionary(g => g.Id, g => g.LastHeartbeat);
 
         var gatewayStatuses = new List<RuntimeStatusResponse>();
 
@@ -36,13 +46,20 @@ public class GetAllGatewaysQueryHandler
             var activeRoutes = await db.SetMembersAsync(routesKey);
             var activeRoutesList = activeRoutes.Select(x => x.ToString()).ToList();
 
+            DateTimeOffset? lastHeartbeat = instance.LastHeartbeat;
+            if (reportedSeen.TryGetValue(instance.GatewayId, out var reported) &&
+                reported.HasValue && reported.Value > lastHeartbeat)
+            {
+                lastHeartbeat = reported;
+            }
+
             gatewayStatuses.Add(new RuntimeStatusResponse(
                 instance.GatewayId,
                 instance.Name,
-                instance.Status,
+                GatewayStatusResolver.Resolve(instance.Status, lastHeartbeat, DateTimeOffset.UtcNow),
                 instance.CurrentVersion?.Value,
                 instance.TargetVersion?.Value,
-                instance.LastHeartbeat,
+                lastHeartbeat,
                 instance.LastSynchronized,
                 instance.LastConfigApplied,
                 runtimeInfoDict,

@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Application.Common;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -11,13 +12,16 @@ public class GetRuntimeStatusQueryHandler
 {
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly IConnectionMultiplexer _connectionMultiplexer;
+    private readonly IGatewayRepository _gatewayRepository;
 
     public GetRuntimeStatusQueryHandler(
         IRuntimeInstanceRepository runtimeInstanceRepository,
-        IConnectionMultiplexer connectionMultiplexer)
+        IConnectionMultiplexer connectionMultiplexer,
+        IGatewayRepository gatewayRepository)
     {
         _runtimeInstanceRepository = runtimeInstanceRepository;
         _connectionMultiplexer = connectionMultiplexer;
+        _gatewayRepository = gatewayRepository;
     }
 
     public async Task<RuntimeStatusResponse?> HandleAsync(GetRuntimeStatusQuery query, CancellationToken cancellationToken = default)
@@ -26,6 +30,13 @@ public class GetRuntimeStatusQueryHandler
         var runtimeInstance = await _runtimeInstanceRepository.GetAsync(query.GatewayId, cancellationToken);
         if (runtimeInstance == null)
             return null;
+
+        // The node writes its status report on every beat; an embedded runtime
+        // adapter writes the runtime heartbeat key instead. Use whichever is newer.
+        var gateway = await _gatewayRepository.GetAsync(query.GatewayId, cancellationToken);
+        DateTimeOffset? lastHeartbeat = runtimeInstance.LastHeartbeat;
+        if (gateway?.LastHeartbeat is { } reported && reported > lastHeartbeat)
+            lastHeartbeat = reported;
 
         // Get additional runtime info from Redis
         var db = _connectionMultiplexer.GetDatabase();
@@ -40,10 +51,10 @@ public class GetRuntimeStatusQueryHandler
         return new RuntimeStatusResponse(
             runtimeInstance.GatewayId,
             runtimeInstance.Name,
-            runtimeInstance.Status,
+            GatewayStatusResolver.Resolve(runtimeInstance.Status, lastHeartbeat, DateTimeOffset.UtcNow),
             runtimeInstance.CurrentVersion?.Value,
             runtimeInstance.TargetVersion?.Value,
-            runtimeInstance.LastHeartbeat,
+            lastHeartbeat,
             runtimeInstance.LastSynchronized,
             runtimeInstance.LastConfigApplied,
             runtimeInfoDict,

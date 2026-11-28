@@ -81,13 +81,12 @@ export function useGatewayMutations() {
 }
 
 /**
-/**
- * How stale a report has to be before the status beside it is not evidence.
+ * How stale a report has to be before it is no longer evidence that a gateway is up.
  *
- * A gateway is not answering inside this window is not reachable, whatever the
- * recorded label says. Used to mark the cell rather than to change any behaviour.
+ * The API resolves a heartbeat older than this to `Disconnected`, so the red
+ * "Last report" cell and the status badge cannot disagree.
  */
-export const HEARTBEAT_STALE_AFTER_MINUTES = 10
+export const HEARTBEAT_STALE_AFTER_SECONDS = 90
 
 /** The statuses the API accepts.
  *

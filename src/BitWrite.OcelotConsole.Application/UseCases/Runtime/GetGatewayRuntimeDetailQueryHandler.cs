@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Application.Common;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -13,15 +14,18 @@ public class GetGatewayRuntimeDetailQueryHandler
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly IRouteRepository _routeRepository;
     private readonly IConnectionMultiplexer _connectionMultiplexer;
+    private readonly IGatewayRepository _gatewayRepository;
 
     public GetGatewayRuntimeDetailQueryHandler(
         IRuntimeInstanceRepository runtimeInstanceRepository,
         IRouteRepository routeRepository,
-        IConnectionMultiplexer connectionMultiplexer)
+        IConnectionMultiplexer connectionMultiplexer,
+        IGatewayRepository gatewayRepository)
     {
         _runtimeInstanceRepository = runtimeInstanceRepository;
         _routeRepository = routeRepository;
         _connectionMultiplexer = connectionMultiplexer;
+        _gatewayRepository = gatewayRepository;
     }
 
     public async Task<GatewayRuntimeDetailResponse?> HandleAsync(GetGatewayRuntimeDetailQuery query, CancellationToken cancellationToken = default)
@@ -30,6 +34,13 @@ public class GetGatewayRuntimeDetailQueryHandler
         var runtimeInstance = await _runtimeInstanceRepository.GetAsync(query.GatewayId, cancellationToken);
         if (runtimeInstance == null)
             return null;
+
+        // The node writes its status report on every beat; an embedded runtime
+        // adapter writes the runtime heartbeat key instead. Use whichever is newer.
+        var gateway = await _gatewayRepository.GetAsync(query.GatewayId, cancellationToken);
+        DateTimeOffset? lastHeartbeat = runtimeInstance.LastHeartbeat;
+        if (gateway?.LastHeartbeat is { } reported && reported > lastHeartbeat)
+            lastHeartbeat = reported;
 
         // Get routes for this gateway
         var routes = await _routeRepository.GetAllAsync(cancellationToken);
@@ -55,10 +66,10 @@ public class GetGatewayRuntimeDetailQueryHandler
         return new GatewayRuntimeDetailResponse(
             runtimeInstance.GatewayId,
             runtimeInstance.Name,
-            runtimeInstance.Status,
+            GatewayStatusResolver.Resolve(runtimeInstance.Status, lastHeartbeat, DateTimeOffset.UtcNow),
             runtimeInstance.CurrentVersion?.Value,
             runtimeInstance.TargetVersion?.Value,
-            runtimeInstance.LastHeartbeat,
+            lastHeartbeat,
             runtimeInstance.LastSynchronized,
             runtimeInstance.LastConfigApplied,
             runtimeInfoDict,

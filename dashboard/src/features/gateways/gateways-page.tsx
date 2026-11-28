@@ -37,7 +37,7 @@ import { isPermissionError } from '@/lib/api-error'
 
 import {
   GATEWAY_STATUSES,
-  HEARTBEAT_STALE_AFTER_MINUTES,
+  HEARTBEAT_STALE_AFTER_SECONDS,
   emptyGatewayDraft,
   gatewayErrors,
   toGatewayRequest,
@@ -52,10 +52,10 @@ const PAGE_SIZE = 20
 /**
  * Gateways: the targets a snapshot is published to.
  *
- * The status shown is the one the control plane records, not live health. Live
- * health belongs to Monitoring, and the two have different sources — presenting
- * a recorded label as if it were a heartbeat would be misleading in the
- * direction that matters, since a stale "Active" looks like a healthy gateway.
+ * The status shown is what the control plane resolves: a recorded label is
+ * reported as Disconnected once its heartbeat is stale, so a gateway that has
+ * stopped reporting no longer looks healthy here. Request-level health and
+ * metrics belong to Monitoring.
  */
 export function GatewaysPage() {
   const [page, setPage] = useState(1)
@@ -90,8 +90,9 @@ export function GatewaysPage() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold">Gateways</h1>
           <p className="text-sm text-muted-foreground">
-            The targets a published snapshot is delivered to. The status shown is the one
-            this control plane records; live health and metrics are on the Monitoring page.
+            The targets a published snapshot is delivered to. A gateway that stops
+            reporting is shown as Disconnected; live health and metrics are on the
+            Monitoring page.
           </p>
         </div>
         <NewGatewayButton />
@@ -442,17 +443,15 @@ function isStale(lastHeartbeat: string | null): boolean {
   const parsed = new Date(lastHeartbeat)
   if (Number.isNaN(parsed.getTime())) return true
 
-  return Date.now() - parsed.getTime() > HEARTBEAT_STALE_AFTER_MINUTES * 60_000
+  return Date.now() - parsed.getTime() > HEARTBEAT_STALE_AFTER_SECONDS * 1_000
 }
 
 /**
- * How long ago the gateway last reported, and whether that is recent enough to
- * believe the status beside it.
+ * How long ago the gateway last reported.
  *
- * The status is a label the control plane records and nothing updates it on its
- * own, so a stale report is the operator's only signal that it no longer
- * describes the gateway. This is deliberately not a "last seen" in the sense of
- * activity — it is only ever updated by a report.
+ * This is a report timestamp, not activity: only a report moves it. The control
+ * plane uses the same threshold to turn a stale report into Disconnected, so the
+ * status badge and this cell always tell the same story.
  */
 function describeLastHeartbeat(lastHeartbeat: string | null): string {
   if (!lastHeartbeat) return 'Never reported'
