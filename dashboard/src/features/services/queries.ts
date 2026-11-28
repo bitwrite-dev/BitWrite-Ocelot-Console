@@ -28,6 +28,17 @@ export function useServices(page: number, pageSize: number) {
   })
 }
 
+/** The service behind the details page. */
+export function useService(id: string | undefined) {
+  const api = useApi()
+
+  return useQuery({
+    queryKey: serviceKeys.detail(id ?? ''),
+    queryFn: ({ signal }) => api.resources.services.get(id!, { signal }),
+    enabled: Boolean(id),
+  })
+}
+
 /**
  * The routes on a service.
  *

@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Api.Mapping;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -81,6 +82,7 @@ public class ServicesController : BaseApiController
     }
 
     [HttpPost]
+    [Authorize(Policy = "perm:services.manage")]
     public async Task<ActionResult<ApiDtos.ServiceResponse>> CreateService(ApiDtos.CreateServiceRequest request)
     {
         try
@@ -102,6 +104,7 @@ public class ServicesController : BaseApiController
     }
 
     [HttpPut("{id}")]
+    [Authorize(Policy = "perm:services.manage")]
     public async Task<ActionResult<ApiDtos.ServiceResponse>> UpdateService(string id, ApiDtos.UpdateServiceRequest request)
     {
         try
@@ -124,6 +127,7 @@ public class ServicesController : BaseApiController
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Policy = "perm:services.manage")]
     public async Task<ActionResult> DeleteService(string id)
     {
         try
@@ -152,7 +156,7 @@ public class ServicesController : BaseApiController
             var result = await _getServiceRoutesQueryHandler.HandleAsync(query);
 
             var response = new ApiDtos.ServiceRoutesResponse(
-                result!.Routes.Select(MapToRouteResponse).ToList()
+                result!.Routes.Select(ServiceRouteSummaryMapper.Map).ToList()
             );
 
             return HandleResult(response);
@@ -193,48 +197,6 @@ public class ServicesController : BaseApiController
             service.CreatedAt,
             service.UpdatedAt,
             service.IsDraft
-        );
-    }
-
-    private static ApiDtos.RouteResponse MapToRouteResponse(AppService.RouteSummary route)
-    {
-        return new ApiDtos.RouteResponse(
-            route.Id.Value.ToString(),
-            route.Key,
-            route.Method,
-            route.UpstreamPath,
-            null,
-            "",
-            true,
-            new List<ApiDtos.DownstreamTargetResponse>(),
-            // This endpoint answers from a reduced summary, so it reports no
-            // option blocks. It already reports no targets and no service id
-            // either; filling those in properly is a separate change.
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            0,
-            false,
-            null,
-            null,
-            null,
-            null,
-            false,
-            new List<string>(),
-            null,
-            null,
-            DateTimeOffset.MinValue,
-            DateTimeOffset.MinValue,
-            // The reduced summary carries the flag even where it reports no
-            // option blocks, because this is one field it does have: whether the
-            // route has changed since a snapshot captured it.
-            route.IsDraft
         );
     }
 }

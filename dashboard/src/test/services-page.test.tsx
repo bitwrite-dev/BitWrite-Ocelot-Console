@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createApiClient } from '@/api'
 import { ApiClientContext } from '@/app-providers'
 import { ServicesPage } from '@/features/services/services-page'
+import { ServiceDetailPage } from '@/features/services/service-detail-page'
 
 const SERVICE = {
   id: 'svc-users',
@@ -73,6 +74,10 @@ function stubFetch(options: StubOptions = {}) {
       )
     }
 
+    if (path === '/api/v1/services/svc-users' && method === 'GET') {
+      return new Response(JSON.stringify(SERVICE), { status: 200 })
+    }
+
     if (path === '/api/v1/services' && method === 'POST') {
       posts.push(JSON.parse(String(init?.body)))
       if (options.createStatus) {
@@ -123,7 +128,7 @@ function renderServices(fetchImpl: ReturnType<typeof vi.fn>, entry = '/services'
         path: '/',
         children: [
           { path: 'services', element: <ServicesPage /> },
-          { path: 'services/:id', element: <p>service detail</p> },
+          { path: 'services/:id', element: <ServiceDetailPage /> },
         ],
       },
     ],
@@ -254,7 +259,7 @@ describe('ServicesPage', () => {
 
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(puts[0].name).toBe('renamed')
-    expect(await screen.findByText('service detail')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'users-api' })).toBeInTheDocument()
   })
 
   it('warns about routes that would be left pointing at nothing', async () => {

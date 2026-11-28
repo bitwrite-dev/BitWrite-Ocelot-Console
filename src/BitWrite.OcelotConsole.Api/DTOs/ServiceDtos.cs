@@ -68,6 +68,25 @@ public record ServiceListResponse(
     int PageSize
 );
 
+/// <summary>
+/// A route that belongs to a service, in the reduced shape this endpoint reports.
+/// </summary>
+/// <remarks>
+/// Deliberately not a <see cref="RouteResponse"/>: the query behind this endpoint
+/// returns a summary, so projecting it onto the full route shape meant filling
+/// the missing fields with invented values — a disabled route was reported as
+/// enabled, and the service id and timestamps were blank. A caller can now tell
+/// what is known from what is not.
+/// </remarks>
+public record ServiceRouteSummaryResponse(
+    string Id,
+    string Key,
+    string Method,
+    string UpstreamPath,
+    bool IsEnabled,
+    bool IsDraft
+);
+
 public record ServiceRoutesResponse(
-    List<RouteResponse> Routes
+    List<ServiceRouteSummaryResponse> Routes
 );

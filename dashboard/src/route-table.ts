@@ -38,6 +38,7 @@ export const IMPLEMENTED_PATHS = [
   '/routes/:id',
   '/routes/:id/edit',
   '/services',
+  '/services/:id',
   '/settings',
   '/users',
   '/users/new',
