@@ -150,7 +150,8 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
     public async Task UpdateAsync(Plugin plugin, CancellationToken cancellationToken = default)
     {
         await AddAsync(plugin, cancellationToken);
-    }    public async Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default)
+    }
+    public async Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Plugin(id);
         await DeleteAsync(key);

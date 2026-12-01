@@ -44,4 +44,4 @@ public static class RouteResponseMapper
             route.UpdatedAt,
             route.IsDraft,
             route.PluginBindings);
-    }
+}
