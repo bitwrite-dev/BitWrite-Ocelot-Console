@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.UseCases.Route;
+using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.FeatureConfig;
@@ -63,6 +64,8 @@ public static class RouteRequestMapper
         var claims = BuildTransformations(request.ClaimTransformations, "claimTransformations", ClaimTransform.Create, ClaimOptions.Create, mapping.Errors);
         var query = BuildTransformations(request.QueryTransformations, "queryTransformations", QueryTransform.Create, QueryOptions.Create, mapping.Errors);
 
+        var pluginBindings = BuildPluginBindings(request.PluginBindings, request.PluginConfigurations);
+
         if (mapping.Errors.Count > 0)
         {
             return RouteMappingResult<CreateRouteCommand>.Failed(mapping.Errors);
@@ -94,7 +97,8 @@ public static class RouteRequestMapper
             request.AcceptAnyServerCertificate,
             request.DelegatingHandlers,
             httpClientOptions,
-            request.TimeoutSeconds));
+            request.TimeoutSeconds,
+            PluginBindings: pluginBindings));
     }
 
     /// <summary>
@@ -132,6 +136,8 @@ public static class RouteRequestMapper
         var claims = BuildTransformations(request.ClaimTransformations, "claimTransformations", ClaimTransform.Create, ClaimOptions.Create, mapping.Errors);
         var query = BuildTransformations(request.QueryTransformations, "queryTransformations", QueryTransform.Create, QueryOptions.Create, mapping.Errors);
 
+        var pluginBindings = BuildPluginBindings(request.PluginBindings, request.PluginConfigurations);
+
         if (mapping.Errors.Count > 0)
         {
             return RouteMappingResult<ReplaceRouteCommand>.Failed(mapping.Errors);
@@ -164,7 +170,8 @@ public static class RouteRequestMapper
             request.AcceptAnyServerCertificate,
             request.DelegatingHandlers,
             httpClientOptions,
-            request.TimeoutSeconds));
+            request.TimeoutSeconds,
+            PluginBindings: pluginBindings));
     }
 
     /// <summary>
@@ -225,7 +232,8 @@ public static class RouteRequestMapper
             RateLimitOptions = rateLimit,
             QoSOptions = qos,
             CacheOptions = cache,
-            LoadBalancerOptions = loadBalancer
+            LoadBalancerOptions = loadBalancer,
+            PluginBindings = BuildPluginBindings(request.PluginBindings, request.PluginConfigurations)
         };
 
         return RouteMappingResult<RouteValidationInput>.Ok(new RouteValidationInput(
@@ -360,6 +368,39 @@ public static class RouteRequestMapper
             errors.Add(new RouteValidationError("rateLimitOptions", "INVALID_RATE_LIMIT", ex.Message));
             return null;
         }
+    }
+
+    /// <summary>
+    /// Turns plugin id strings from the request into route plugin bindings. An
+    /// unknown id is not rejected here: the binding is validated when the route
+    /// is saved, so a draft can name a plugin that is installed before submit.
+    /// </summary>
+    private static IReadOnlyList<PluginBinding> BuildPluginBindings(
+        IReadOnlyList<string>? pluginIds,
+        IReadOnlyDictionary<string, string>? configurations = null)
+    {
+        if (pluginIds == null) return Array.Empty<PluginBinding>();
+
+        var bindings = new List<PluginBinding>();
+        foreach (var id in pluginIds)
+        {
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            try
+            {
+                var trimmed = id.Trim();
+                string? configuration = null;
+                if (configurations != null && configurations.TryGetValue(trimmed, out var value))
+                    configuration = string.IsNullOrWhiteSpace(value) ? null : value;
+
+                bindings.Add(new PluginBinding(PluginId.From(trimmed), configuration));
+            }
+            catch
+            {
+                // An id that no longer parses is dropped rather than failing the
+                // whole route request.
+            }
+        }
+        return bindings;
     }
 
     private static QoSOptions? BuildQoS(

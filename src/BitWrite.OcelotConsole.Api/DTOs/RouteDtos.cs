@@ -72,10 +72,21 @@ public record CreateRouteRequest(
     HttpClientOptionsRequest? HttpClientOptions = null,
     [property: Range(1, 86400)] int? TimeoutSeconds = null,
     /// <summary>
+    /// The IDs of plugins bound to this route (for example a
+    /// <c>plugin-rate-limiting</c> plugin). Each plugin must already be installed
+    /// through the plugin API.
+    /// </summary>
+    IReadOnlyList<string>? PluginBindings = null,
+    /// <summary>
     /// The ID of an existing route being edited. When provided, the validation
     /// will exclude this route from conflict detection.
     /// </summary>
-    string? RouteId = null
+    string? RouteId = null,
+    /// <summary>
+    /// Per-route configuration overrides, keyed by plugin ID. A value here takes
+    /// precedence over the plugin's own configuration for this route only.
+    /// </summary>
+    IReadOnlyDictionary<string, string>? PluginConfigurations = null
 );
 
 /// <summary>How the gateway's HTTP client calls the downstream service.</summary>
@@ -133,7 +144,18 @@ public record UpdateRouteRequest(
     bool AcceptAnyServerCertificate = false,
     List<string>? DelegatingHandlers = null,
     HttpClientOptionsRequest? HttpClientOptions = null,
-    [property: Range(1, 86400)] int? TimeoutSeconds = null
+    [property: Range(1, 86400)] int? TimeoutSeconds = null,
+    /// <summary>
+    /// The IDs of plugins bound to this route (for example a
+    /// <c>plugin-rate-limiting</c> plugin). Each plugin must already be installed
+    /// through the plugin API.
+    /// </summary>
+    IReadOnlyList<string>? PluginBindings = null,
+    /// <summary>
+    /// Per-route configuration overrides, keyed by plugin ID. A value here takes
+    /// precedence over the plugin's own configuration for this route only.
+    /// </summary>
+    IReadOnlyDictionary<string, string>? PluginConfigurations = null
 );
 
 
@@ -199,13 +221,23 @@ public record RouteResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     /// <summary>
+    /// The IDs of plugins bound to this route (for example a
+    /// <c>plugin-rate-limiting</c> plugin).
+    /// </summary>
+    IReadOnlyList<string> PluginBindings,
+    /// <summary>
     /// Whether this route has changed since a snapshot last captured it.
     /// </summary>
     /// <remarks>
     /// The create page counts these, so an operator reads how much of the
     /// configuration is still pending capture before sealing another snapshot.
     /// </remarks>
-    bool IsDraft
+    bool IsDraft,
+    /// <summary>
+    /// Per-route configuration overrides for bound plugins, keyed by plugin ID.
+    /// Only plugins with an override appear here.
+    /// </summary>
+    IReadOnlyDictionary<string, string?>? PluginConfigurations = null
 );
 
 public record HttpClientOptionsResponse(

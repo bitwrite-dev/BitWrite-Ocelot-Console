@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
+using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
@@ -29,19 +30,68 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             ? PluginScope.From(scopeStr)
             : PluginScope.Global;
 
-        var plugin = Plugin.Install(
-            id.Value.ToString(),
+        var isEnabled = bool.TryParse(GetEntry(entries, "IsEnabled"), out var enabled) && enabled;
+        var configuration = GetEntry(entries, "Configuration");
+        var capabilitiesJson = GetEntry(entries, "Capabilities");
+        var capabilities = string.IsNullOrWhiteSpace(capabilitiesJson)
+            ? Array.Empty<PluginCapability>()
+            : DeserializeCapabilities(capabilitiesJson).ToArray();
+
+        return Plugin.Reconstitute(
+            id,
             GetEntry(entries, "Name"),
             GetEntry(entries, "Version"),
             GetEntry(entries, "Description"),
-            scope
-        );
+            scope,
+            isEnabled,
+            ParseTimestamp(GetEntry(entries, "InstalledAt")),
+            ParseNullableTimestamp(GetEntry(entries, "LastUpdated")),
+            ParseNullableTimestamp(GetEntry(entries, "LastEnabled")),
+            ParseNullableTimestamp(GetEntry(entries, "LastDisabled")),
+            configuration,
+            capabilities);
+    }
 
-        var isEnabled = bool.TryParse(GetEntry(entries, "IsEnabled"), out var enabled) && enabled;
-        if (!isEnabled)
-            plugin.Disable();
+    private static List<PluginCapability> DeserializeCapabilities(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new List<PluginCapability>();
 
-        return plugin;
+        try
+        {
+            var records = RedisSerializer.Deserialize<List<CapabilityRecord>>(json) ?? new List<CapabilityRecord>();
+            var capabilities = new List<PluginCapability>();
+            foreach (var record in records)
+            {
+                if (string.IsNullOrWhiteSpace(record.Key)) continue;
+                try
+                {
+                    capabilities.Add(new PluginCapability
+                    {
+                        Key = record.Key.Trim(),
+                        Name = record.Name?.Trim() ?? record.Key,
+                        Description = record.Description?.Trim(),
+                        Scope = CapabilityScope.Route
+                    });
+                }
+                catch
+                {
+                    // Skip a capability the domain no longer accepts so the
+                    // plugin stays readable instead of failing the whole list.
+                }
+            }
+            return capabilities;
+        }
+        catch
+        {
+            return new List<PluginCapability>();
+        }
+    }
+
+    private sealed record CapabilityRecord(string? Key, string? Name, string? Description);
+
+    private static double ToUnixTimestamp(DateTimeOffset dateTime)
+    {
+        return dateTime.ToUnixTimeSeconds();
     }
 
     public async Task<List<Plugin>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -82,6 +132,9 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             new("Name", plugin.Name),
             new("Version", plugin.Version),
             new("Description", plugin.Description ?? ""),
+            new("Configuration", plugin.Configuration ?? ""),
+            new("Capabilities", RedisSerializer.Serialize(plugin.Capabilities
+                .Select(c => new CapabilityRecord(c.Key, c.Name, c.Description)).ToList())),
             new("Scope", plugin.Scope.ToString()),
             new("IsEnabled", plugin.IsEnabled.ToString()),
             new("InstalledAt", plugin.InstalledAt.ToString("O")),
@@ -97,18 +150,20 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
     public async Task UpdateAsync(Plugin plugin, CancellationToken cancellationToken = default)
     {
         await AddAsync(plugin, cancellationToken);
-    }
-
-    public async Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default)
+    }    public async Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Plugin(id);
         await DeleteAsync(key);
         await Database.SortedSetRemoveAsync(PluginsIndexKey, id.Value);
     }
 
-    private static double ToUnixTimestamp(DateTimeOffset dateTime)
+    private static DateTimeOffset ParseTimestamp(string value) =>
+        DateTimeOffset.TryParse(value, out var parsed) ? parsed : DateTimeOffset.UnixEpoch;
+
+    private static DateTimeOffset? ParseNullableTimestamp(string? value)
     {
-        return dateTime.ToUnixTimeSeconds();
+        if (string.IsNullOrEmpty(value)) return null;
+        return DateTimeOffset.TryParse(value, out var parsed) ? parsed : null;
     }
 }
 

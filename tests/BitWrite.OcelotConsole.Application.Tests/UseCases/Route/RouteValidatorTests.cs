@@ -53,7 +53,8 @@ public class RouteValidatorTests
         _configurationBuilder.Setup(b => b.BuildConfiguration(
                 It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                 It.IsAny<DomainGlobalConfig>(),
-                It.IsAny<OcelotVersion>()))
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
             .Returns(new OcelotConfiguration());
         _canonicalizer.Setup(c => c.CanonicalizeJson(It.IsAny<OcelotConfiguration>()))
             .Returns("{}");

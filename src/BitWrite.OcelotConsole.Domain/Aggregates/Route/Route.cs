@@ -144,6 +144,14 @@ public class Route
     public IReadOnlyList<DownstreamTarget> DownstreamTargets => _downstreamTargets.AsReadOnly();
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
+    /// <summary>
+    /// Plugins bound to this route. A bound plugin contributes its configuration
+    /// to the generated gateway configuration for this route (for example a
+    /// <c>plugin-rate-limiting</c> plugin supplies this route's rate limit).
+    /// </summary>
+    public IReadOnlyList<PluginBinding> PluginBindings => _pluginBindings.AsReadOnly();
+    private readonly List<PluginBinding> _pluginBindings = new();
+
     public RouteKey RouteKey => RouteKey.Create(Method, UpstreamPath, Host);
 
     private Route() { }
@@ -166,7 +174,8 @@ public class Route
         bool acceptAnyServerCertificate = false,
         IReadOnlyList<string>? delegatingHandlers = null,
         HttpClientOptions? httpClientOptions = null,
-        int? timeoutSeconds = null)
+        int? timeoutSeconds = null,
+        IReadOnlyList<PluginBinding>? pluginBindings = null)
     {
         if (downstreamTargets == null || downstreamTargets.Count == 0)
             throw new DomainException("Route must have at least one downstream target", "NO_DOWNSTREAM_TARGETS");
@@ -197,6 +206,7 @@ public class Route
         route.SetDelegatingHandlers(delegatingHandlers);
         route.SetHttpClientOptions(httpClientOptions);
         route.SetTimeout(timeoutSeconds);
+        route.SetPluginBindings(pluginBindings);
 
         route.AddDomainEvent(new RouteCreated(route.Id, route.RouteKey, route.ServiceId));
         return route;
@@ -241,7 +251,8 @@ public class Route
         LoadBalancerOptions? loadBalancerOptions = null,
         HeaderOptions? headerOptions = null,
         ClaimOptions? claimOptions = null,
-        QueryOptions? queryOptions = null)
+        QueryOptions? queryOptions = null,
+        IReadOnlyList<PluginBinding>? pluginBindings = null)
     {
         if (downstreamTargets is null || downstreamTargets.Count == 0)
             throw new DomainException("Route must have at least one downstream target", "NO_DOWNSTREAM_TARGETS");
@@ -287,6 +298,14 @@ public class Route
             foreach (var handler in delegatingHandlers)
             {
                 instance._delegatingHandlers.Add(handler);
+            }
+        }
+
+        if (pluginBindings != null)
+        {
+            foreach (var binding in pluginBindings)
+            {
+                instance._pluginBindings.Add(binding);
             }
         }
 
@@ -526,7 +545,8 @@ public class Route
         bool acceptAnyServerCertificate = false,
         IReadOnlyList<string>? delegatingHandlers = null,
         HttpClientOptions? httpClientOptions = null,
-        int? timeoutSeconds = null)
+        int? timeoutSeconds = null,
+        IReadOnlyList<PluginBinding>? pluginBindings = null)
     {
         if (downstreamTargets == null || downstreamTargets.Count == 0)
             throw new DomainException("Route must have at least one downstream target", "NO_DOWNSTREAM_TARGETS");
@@ -569,6 +589,7 @@ public class Route
         SetDelegatingHandlers(delegatingHandlers);
         SetHttpClientOptions(httpClientOptions);
         SetTimeout(timeoutSeconds);
+        SetPluginBindings(pluginBindings);
 
         MarkDirty();
         AddDomainEvent(new RouteUpdated(Id));
@@ -736,4 +757,37 @@ public class Route
     {
         _domainEvents.Clear();
     }
+
+    /// <summary>
+    /// Replaces the plugins bound to this route.
+    /// </summary>
+    public void SetPluginBindings(IReadOnlyList<PluginBinding>? bindings, string correlationId = "")
+    {
+        _pluginBindings.Clear();
+        if (bindings != null)
+        {
+            foreach (var binding in bindings)
+            {
+                if (binding.PluginId == null)
+                    throw new DomainException("A plugin binding must name a plugin", "INVALID_PLUGIN_BINDING");
+                if (_pluginBindings.Any(b => b.PluginId.Value == binding.PluginId.Value))
+                    throw new DomainException($"Plugin '{binding.PluginId.Value}' is already bound to this route", "DUPLICATE_PLUGIN_BINDING");
+                _pluginBindings.Add(binding);
+            }
+        }
+
+        MarkDirty();
+    }
 }
+
+/// <summary>
+/// A plugin bound to a route.
+/// </summary>
+/// <remarks>
+/// <see cref="Configuration"/> is an optional per-route override. When it is
+/// present it takes precedence over the plugin's own configuration, so two
+/// routes can bind the same plugin with different values (for example a
+/// different rate limit). When it is absent the plugin's own configuration is
+/// used.
+/// </remarks>
+public sealed record PluginBinding(PluginId PluginId, string? Configuration = null);

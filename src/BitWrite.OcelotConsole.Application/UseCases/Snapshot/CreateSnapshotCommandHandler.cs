@@ -32,6 +32,7 @@ public class CreateSnapshotCommandHandler
     private readonly ISnapshotIntegrityVerifier _integrityVerifier;
     private readonly ISnapshotVersionAllocator _versionAllocator;
     private readonly IDomainEventDispatcher _eventDispatcher;
+    private readonly IPluginRepository _pluginRepository;
 
     public CreateSnapshotCommandHandler(
         IGlobalConfigurationRepository globalConfigRepository,
@@ -46,7 +47,8 @@ public class CreateSnapshotCommandHandler
         ISystemSettingsRepository systemSettings,
         ISnapshotIntegrityVerifier integrityVerifier,
         ISnapshotVersionAllocator versionAllocator,
-        IDomainEventDispatcher eventDispatcher)
+        IDomainEventDispatcher eventDispatcher,
+        IPluginRepository pluginRepository)
     {
         _globalConfigRepository = globalConfigRepository;
         _routeRepository = routeRepository;
@@ -61,6 +63,7 @@ public class CreateSnapshotCommandHandler
         _integrityVerifier = integrityVerifier;
         _versionAllocator = versionAllocator;
         _eventDispatcher = eventDispatcher;
+        _pluginRepository = pluginRepository;
     }
 
     public async Task<SnapshotVersion> HandleAsync(CreateSnapshotCommand command, CancellationToken cancellationToken = default)
@@ -69,6 +72,7 @@ public class CreateSnapshotCommandHandler
         var globalConfig = await _globalConfigRepository.GetAsync(cancellationToken);
         var routes = await _routeRepository.GetAllAsync(cancellationToken);
         var services = await _serviceRepository.GetAllAsync(cancellationToken);
+        var plugins = await _pluginRepository.GetAllAsync(cancellationToken);
 
         // 1.5. Guard: refuse to create a snapshot when nothing is a draft.
         // A snapshot is meant to seal *pending* management state. If every route,
@@ -93,7 +97,8 @@ public class CreateSnapshotCommandHandler
         var ocelotConfig = _configurationBuilder.BuildConfiguration(
             routeConfigs,
             MapToGlobalConfiguration(globalConfig),
-            (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion!);
+            (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion!,
+            plugins);
 
         // 3. 5 Validation Layers
         // 3.1 Domain Validation - each aggregate validates itself

@@ -25,6 +25,7 @@ public class Plugin
     public DateTimeOffset? LastUpdated { get; private set; }
     public DateTimeOffset? LastEnabled { get; private set; }
     public DateTimeOffset? LastDisabled { get; private set; }
+    public string? Configuration { get; private set; }
 
     public IReadOnlyList<PluginCapability> Capabilities => _capabilities.AsReadOnly();
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
@@ -41,6 +42,7 @@ public class Plugin
         string? description = null,
         PluginScope? scope = null,
         IReadOnlyList<PluginCapability>? capabilities = null,
+        string? configuration = null,
         string correlationId = "")
     {
         if (string.IsNullOrWhiteSpace(id))
@@ -60,7 +62,8 @@ public class Plugin
             Description = description?.Trim(),
             Scope = scope ?? PluginScope.Global,
             IsEnabled = true,
-            InstalledAt = DateTimeOffset.UtcNow
+            InstalledAt = DateTimeOffset.UtcNow,
+            Configuration = configuration
         };
 
         if (capabilities != null)
@@ -69,6 +72,56 @@ public class Plugin
         }
 
         plugin.AddDomainEvent(new PluginInstalled(plugin.Id, plugin.Version));
+        return plugin;
+    }
+
+    /// <summary>
+    /// Restores a plugin from persisted state, preserving its identity,
+    /// capabilities and configuration without raising lifecycle events.
+    /// </summary>
+    /// <remarks>
+    /// Infrastructure adapters must use this rather than <see cref="Install"/>:
+    /// Install mints fresh timestamps and raises <see cref="PluginInstalled"/>,
+    /// so reloading a plugin would re-announce installation and drop its
+    /// capabilities and configuration.
+    /// </remarks>
+    public static Plugin Reconstitute(
+        PluginId id,
+        string name,
+        string version,
+        string? description,
+        PluginScope scope,
+        bool isEnabled,
+        DateTimeOffset installedAt,
+        DateTimeOffset? lastUpdated,
+        DateTimeOffset? lastEnabled,
+        DateTimeOffset? lastDisabled,
+        string? configuration = null,
+        IReadOnlyList<PluginCapability>? capabilities = null)
+    {
+        if (id == null)
+            throw new DomainException("Plugin id cannot be null", "INVALID_PLUGIN_ID");
+
+        var plugin = new Plugin
+        {
+            Id = id,
+            Name = name ?? string.Empty,
+            Version = version ?? string.Empty,
+            Description = description?.Trim(),
+            Scope = scope,
+            IsEnabled = isEnabled,
+            InstalledAt = installedAt,
+            LastUpdated = lastUpdated,
+            LastEnabled = lastEnabled,
+            LastDisabled = lastDisabled,
+            Configuration = configuration
+        };
+
+        if (capabilities != null)
+        {
+            plugin._capabilities.AddRange(capabilities);
+        }
+
         return plugin;
     }
 
@@ -115,6 +168,23 @@ public class Plugin
         LastUpdated = DateTimeOffset.UtcNow;
 
         AddDomainEvent(new PluginUpgraded(Id, oldVersion, newVersion));
+    }
+
+    /// <summary>
+    /// Replaces the plugin's configuration.
+    /// </summary>
+    /// <remarks>
+    /// The configuration is opaque JSON: each capability reads the keys it
+    /// understands and ignores the rest. A blank value clears it, which makes
+    /// the plugin fall back to defaults (and, for rate limiting, lets a route's
+    /// own settings take over again).
+    /// </remarks>
+    public void UpdateConfiguration(string? configuration, string correlationId = "")
+    {
+        Configuration = string.IsNullOrWhiteSpace(configuration) ? null : configuration;
+        LastUpdated = DateTimeOffset.UtcNow;
+
+        AddDomainEvent(new PluginConfigurationUpdated(Id));
     }
 
     /// <summary>

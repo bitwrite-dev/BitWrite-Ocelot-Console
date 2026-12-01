@@ -44,6 +44,7 @@ public class PreviewSnapshotCommandHandler
     private readonly ISnapshotIntegrityVerifier _integrityVerifier;
     private readonly ISystemSettingsRepository _systemSettings;
     private readonly ISnapshotVersionAllocator _versionAllocator;
+    private readonly IPluginRepository _pluginRepository;
 
     public PreviewSnapshotCommandHandler(
         IGlobalConfigurationRepository globalConfigRepository,
@@ -55,7 +56,8 @@ public class PreviewSnapshotCommandHandler
         IConfigurationCanonicalizer canonicalizer,
         ISnapshotIntegrityVerifier integrityVerifier,
         ISystemSettingsRepository systemSettings,
-        ISnapshotVersionAllocator versionAllocator)
+        ISnapshotVersionAllocator versionAllocator,
+        IPluginRepository pluginRepository)
     {
         _globalConfigRepository = globalConfigRepository;
         _routeRepository = routeRepository;
@@ -67,6 +69,7 @@ public class PreviewSnapshotCommandHandler
         _integrityVerifier = integrityVerifier;
         _systemSettings = systemSettings;
         _versionAllocator = versionAllocator;
+        _pluginRepository = pluginRepository;
     }
 
     public async Task<PreviewSnapshotResponse> HandleAsync(
@@ -75,6 +78,7 @@ public class PreviewSnapshotCommandHandler
         var globalConfig = await _globalConfigRepository.GetAsync(cancellationToken);
         var routes = await _routeRepository.GetAllAsync(cancellationToken);
         var services = await _serviceRepository.GetAllAsync(cancellationToken);
+        var plugins = await _pluginRepository.GetAllAsync(cancellationToken);
         var ocelotVersion = (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion;
 
         var routeConfigs = routes.Select(RouteConfigurationMapper.Map).ToList();
@@ -101,7 +105,8 @@ public class PreviewSnapshotCommandHandler
             ocelotConfig = _configurationBuilder.BuildConfiguration(
                 routeConfigs,
                 MapToGlobalConfiguration(globalConfig),
-                version);
+                version,
+                plugins);
 
             // Canonicalise once and hash the exact string that would be stored, so
             // the hash shown here is the hash the snapshot would carry. Hashing the
