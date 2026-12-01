@@ -7,7 +7,17 @@ public record InstallPluginRequest(
     [Required][MaxLength(200)] string Name,
     [Required][MaxLength(50)] string Version,
     [MaxLength(1000)] string? Description,
-    string Scope = "Global"
+    string Scope = "Global",
+    IReadOnlyList<string>? CapabilityKeys = null,
+    string? Configuration = null
+);
+
+public record UpdatePluginConfigurationRequest(
+    /// <summary>
+    /// Opaque JSON configuration. Null or blank clears it, which makes the
+    /// plugin fall back to its defaults.
+    /// </summary>
+    [MaxLength(4000)] string? Configuration = null
 );
 
 public record UpdatePluginRequest(
@@ -26,7 +36,9 @@ public record PluginResponse(
     DateTimeOffset InstalledAt,
     DateTimeOffset? LastUpdated,
     DateTimeOffset? LastEnabled,
-    DateTimeOffset? LastDisabled
+    DateTimeOffset? LastDisabled,
+    IReadOnlyList<string> Capabilities,
+    string? Configuration
 );
 
 public record PluginListResponse(
@@ -34,4 +46,22 @@ public record PluginListResponse(
     int TotalCount,
     int Page,
     int PageSize
+);
+
+/// <summary>
+/// A plugin implementation discovered on this host, before it is installed.
+/// </summary>
+public record AvailablePluginResponse(
+    string Id,
+    string Name,
+    string Version,
+    string? Description,
+    string Scope,
+    IReadOnlyList<string> Capabilities,
+    string? ConfigurationSchemaJson,
+    string? DefaultConfiguration
+);
+
+public record AvailablePluginListResponse(
+    List<AvailablePluginResponse> Plugins
 );

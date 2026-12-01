@@ -9,6 +9,8 @@ public record InstallPluginCommand(
     string Version,
     string? Description = null,
     string Scope = "Global",
+    IReadOnlyList<string>? CapabilityKeys = null,
+    string? Configuration = null,
     string InitiatedBy = "",
     string CorrelationId = ""
 );
@@ -42,7 +44,20 @@ public record UpgradePluginCommand(
     string CorrelationId = ""
 );
 
+public record UpdatePluginConfigurationCommand(
+    PluginId Id,
+    string? Configuration,
+    string InitiatedBy = "",
+    string CorrelationId = ""
+);
+
 public record PluginListQuery(
     int Page = 1,
     int PageSize = 20
 );
+
+/// <summary>
+/// Lists the plugin implementations discovered on this host, whether or not
+/// they are installed.
+/// </summary>
+public record ListAvailablePluginsQuery();

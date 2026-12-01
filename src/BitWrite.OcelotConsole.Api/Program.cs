@@ -18,10 +18,12 @@ using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Application.UseCases.SystemSettings;
 using BitWrite.OcelotConsole.Domain.Aggregates.Role;
 using BitWrite.OcelotConsole.Domain.Events;
+using BitWrite.OcelotConsole.Domain.Plugins;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Infrastructure.Adapters;
 using BitWrite.OcelotConsole.Infrastructure.EventHandlers;
 using BitWrite.OcelotConsole.Infrastructure.Outbox;
+using BitWrite.OcelotConsole.Infrastructure.Plugins;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using BitWrite.OcelotConsole.Infrastructure.Repositories;
 using BitWrite.OcelotConsole.Infrastructure.Services;
@@ -75,6 +77,20 @@ namespace BitWrite.OcelotConsole.Api
             // Redis Connection
             builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
                 ConnectionMultiplexer.Connect(builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379"));
+
+            // Plugin host: discover plugin assemblies once and keep the catalog for
+            // the lifetime of the process. Configuration building and the plugin
+            // endpoints consume it.
+            var pluginsOptions = builder.Configuration
+                .GetSection(PluginsOptions.SectionName)
+                .Get<PluginsOptions>() ?? new PluginsOptions();
+            builder.Services.AddSingleton(sp =>
+                PluginCatalog.FromDirectory(
+                    pluginsOptions.Directory,
+                    builder.Environment.ContentRootPath,
+                    sp.GetService<ILogger<PluginCatalog>>()));
+            builder.Services.AddSingleton<IPluginCatalog>(sp => sp.GetRequiredService<PluginCatalog>());
+            builder.Services.AddSingleton<IPluginRegistry>(sp => sp.GetRequiredService<PluginCatalog>());
 
             // Domain Services (registered as concrete for internal use)
             builder.Services.AddScoped<DomainServices.ConfigurationBuilder>();
@@ -234,7 +250,9 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddScoped<EnablePluginCommandHandler>();
             builder.Services.AddScoped<DisablePluginCommandHandler>();
             builder.Services.AddScoped<ListPluginsQueryHandler>();
+            builder.Services.AddScoped<ListAvailablePluginsQueryHandler>();
             builder.Services.AddScoped<UpgradePluginCommandHandler>();
+            builder.Services.AddScoped<UpdatePluginConfigurationCommandHandler>();
             // Runtime UseCase Handlers
             builder.Services.AddScoped<GetRuntimeStatusQueryHandler>();
             builder.Services.AddScoped<GetAllGatewaysQueryHandler>();
@@ -390,6 +408,10 @@ namespace BitWrite.OcelotConsole.Api
             });
 
             var app = builder.Build();
+
+            // Resolve the plugin catalog at startup so a missing or broken plugin
+            // is visible in the log immediately, not on the first config request.
+            _ = app.Services.GetRequiredService<IPluginCatalog>();
 
             // Background work has no request to name an environment, so it needs the
             // configured one. Said once at startup rather than as an exception per
