@@ -39,6 +39,7 @@ public class DraftStateContractTests
             new List<string>(), null, null,
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow,
+            new List<string>(),
             true));
 
         var root = JsonDocument.Parse(json).RootElement;

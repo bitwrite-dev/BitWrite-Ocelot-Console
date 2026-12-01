@@ -14,7 +14,8 @@ public record PluginResponse(
     DateTimeOffset? LastUpdated,
     DateTimeOffset? LastEnabled,
     DateTimeOffset? LastDisabled,
-    IReadOnlyList<string> Capabilities
+    IReadOnlyList<string> Capabilities,
+    string? Configuration
 );
 
 public record PluginListResponse(
@@ -22,4 +23,18 @@ public record PluginListResponse(
     int TotalCount,
     int Page,
     int PageSize
+);
+
+/// <summary>
+/// A plugin implementation discovered on this host, before it is installed.
+/// </summary>
+public record AvailablePluginResponse(
+    string Id,
+    string Name,
+    string Version,
+    string? Description,
+    PluginScope Scope,
+    IReadOnlyList<string> Capabilities,
+    string? ConfigurationSchemaJson,
+    string? DefaultConfiguration
 );

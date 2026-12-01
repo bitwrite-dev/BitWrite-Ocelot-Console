@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.FeatureConfig;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -34,7 +35,8 @@ public record RouteResponse(
     int? TimeoutSeconds,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    bool IsDraft
+    bool IsDraft,
+    IReadOnlyList<PluginBinding> PluginBindings
 );
 
 public record RouteListResponse(

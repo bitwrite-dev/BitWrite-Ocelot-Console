@@ -106,6 +106,7 @@ public record PluginEnabled(PluginId PluginId) : DomainEvent;
 public record PluginDisabled(PluginId PluginId) : DomainEvent;
 public record PluginUpgraded(PluginId PluginId, string OldVersion, string NewVersion) : DomainEvent;
 public record PluginUninstalled(PluginId PluginId) : DomainEvent;
+public record PluginConfigurationUpdated(PluginId PluginId) : DomainEvent;
 
 // License events
 public record LicenseCreated(LicenseId LicenseId, string Name, string ProductCode, DateTimeOffset ExpirationDate) : DomainEvent;

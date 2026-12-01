@@ -14,27 +14,33 @@ public class PluginsController : BaseApiController
     private readonly AppPlugin.InstallPluginCommandHandler _installPluginCommandHandler;
     private readonly AppPlugin.GetPluginQueryHandler _getPluginQueryHandler;
     private readonly AppPlugin.ListPluginsQueryHandler _listPluginsQueryHandler;
+    private readonly AppPlugin.ListAvailablePluginsQueryHandler _listAvailablePluginsQueryHandler;
     private readonly AppPlugin.EnablePluginCommandHandler _enablePluginCommandHandler;
     private readonly AppPlugin.DisablePluginCommandHandler _disablePluginCommandHandler;
     private readonly AppPlugin.UninstallPluginCommandHandler _uninstallPluginCommandHandler;
     private readonly AppPlugin.UpgradePluginCommandHandler _upgradePluginCommandHandler;
+    private readonly AppPlugin.UpdatePluginConfigurationCommandHandler _updateConfigurationCommandHandler;
 
     public PluginsController(
         AppPlugin.InstallPluginCommandHandler installPluginCommandHandler,
         AppPlugin.GetPluginQueryHandler getPluginQueryHandler,
         AppPlugin.ListPluginsQueryHandler listPluginsQueryHandler,
+        AppPlugin.ListAvailablePluginsQueryHandler listAvailablePluginsQueryHandler,
         AppPlugin.EnablePluginCommandHandler enablePluginCommandHandler,
         AppPlugin.DisablePluginCommandHandler disablePluginCommandHandler,
         AppPlugin.UninstallPluginCommandHandler uninstallPluginCommandHandler,
-        AppPlugin.UpgradePluginCommandHandler upgradePluginCommandHandler)
+        AppPlugin.UpgradePluginCommandHandler upgradePluginCommandHandler,
+        AppPlugin.UpdatePluginConfigurationCommandHandler updateConfigurationCommandHandler)
     {
         _installPluginCommandHandler = installPluginCommandHandler;
         _getPluginQueryHandler = getPluginQueryHandler;
         _listPluginsQueryHandler = listPluginsQueryHandler;
+        _listAvailablePluginsQueryHandler = listAvailablePluginsQueryHandler;
         _enablePluginCommandHandler = enablePluginCommandHandler;
         _disablePluginCommandHandler = disablePluginCommandHandler;
         _uninstallPluginCommandHandler = uninstallPluginCommandHandler;
         _upgradePluginCommandHandler = upgradePluginCommandHandler;
+        _updateConfigurationCommandHandler = updateConfigurationCommandHandler;
     }
 
     [HttpGet]
@@ -63,6 +69,34 @@ public class PluginsController : BaseApiController
         }
     }
 
+    [HttpGet("available")]
+    [Authorize(Policy = "perm:plugins.read")]
+    public async Task<ActionResult<ApiDtos.AvailablePluginListResponse>> GetAvailablePlugins()
+    {
+        try
+        {
+            var result = await _listAvailablePluginsQueryHandler.HandleAsync(
+                new AppPlugin.ListAvailablePluginsQuery());
+
+            var response = new ApiDtos.AvailablePluginListResponse(
+                result.Select(plugin => new ApiDtos.AvailablePluginResponse(
+                    plugin.Id,
+                    plugin.Name,
+                    plugin.Version,
+                    plugin.Description,
+                    plugin.Scope.Value,
+                    plugin.Capabilities,
+                    plugin.ConfigurationSchemaJson,
+                    plugin.DefaultConfiguration)).ToList());
+
+            return HandleResult(response);
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex);
+        }
+    }
+
     [HttpPost]
     [Authorize(Policy = "perm:plugins.manage")]
     public async Task<ActionResult<ApiDtos.PluginResponse>> InstallPlugin(ApiDtos.InstallPluginRequest request)
@@ -77,6 +111,8 @@ public class PluginsController : BaseApiController
                 request.Version,
                 request.Description,
                 scope,
+                request.CapabilityKeys,
+                request.Configuration,
                 User.Identity?.Name ?? "system"
             );
 
@@ -190,6 +226,32 @@ public class PluginsController : BaseApiController
         }
     }
 
+    [HttpPut("{id}/configuration")]
+    [Authorize(Policy = "perm:plugins.manage")]
+    public async Task<ActionResult<ApiDtos.PluginResponse>> UpdateConfiguration(
+        string id,
+        ApiDtos.UpdatePluginConfigurationRequest request)
+    {
+        try
+        {
+            var command = new AppPlugin.UpdatePluginConfigurationCommand(
+                PluginId.From(id),
+                request.Configuration,
+                User.Identity?.Name ?? "system"
+            );
+
+            var result = await _updateConfigurationCommandHandler.HandleAsync(command);
+            if (result == null)
+                return NotFound();
+
+            return HandleResult(MapToResponse(result));
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex);
+        }
+    }
+
     private static ApiDtos.PluginResponse MapToResponse(AppPlugin.PluginResponse plugin)
     {
         return new ApiDtos.PluginResponse(
@@ -202,8 +264,9 @@ public class PluginsController : BaseApiController
             plugin.InstalledAt,
             plugin.LastUpdated,
             plugin.LastEnabled,
-            plugin.LastDisabled
-        );
+            plugin.LastDisabled,
+            plugin.Capabilities,
+            plugin.Configuration);
     }
 }
 

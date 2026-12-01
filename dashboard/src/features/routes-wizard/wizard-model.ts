@@ -132,6 +132,16 @@ export interface RouteDraft {
    * defaults rather than throwing.
    */
   transport?: TransportDraft
+  /**
+   * IDs of the installed plugins bound to this route. Optional so a partial
+   * draft still type-checks; a missing value reads as "no bindings".
+   */
+  pluginBindings?: string[]
+  /**
+   * Per-route configuration overrides for bound plugins, keyed by plugin ID.
+   * Optional; a missing entry falls back to the plugin's own configuration.
+   */
+  pluginConfigurations?: Record<string, string>
   /** The ID of the route being edited. When provided, the validation will exclude this route from conflict detection. */
   routeId?: string
 }
@@ -144,6 +154,7 @@ export type StepId =
   | 'rate-limiting'
   | 'qos'
   | 'advanced'
+  | 'plugins'
   | 'review'
 
 export interface WizardStep {
@@ -200,6 +211,8 @@ export const emptyRouteDraft = (): RouteDraft => ({
   headers: { add: '', transform: '' },
   authorization: { policies: [], requirements: {} },
   claims: { add: '', transform: '' },
+  pluginBindings: [],
+  pluginConfigurations: {},
 })
 
 /** The versions Ocelot accepts for a downstream request. */
@@ -642,14 +655,35 @@ function transportErrors(draft: RouteDraft): string[] {
   return errors
 }
 
+const plugins: WizardStep = {
+  id: 'plugins',
+  title: 'Plugins',
+  description: 'Bind installed plugins to this route and override their configuration.',
+  requires: [6],
+  validate: (draft) => {
+    const errors: string[] = []
+    const configurations = draft.pluginConfigurations ?? {}
+    for (const [pluginId, value] of Object.entries(configurations)) {
+      // A blank override means "use the plugin's own configuration".
+      if (value.trim() === '') continue
+      try {
+        JSON.parse(value)
+      } catch {
+        errors.push(`Configuration for '${pluginId}' is not valid JSON`)
+      }
+    }
+    return errors
+  },
+}
+
 const review: WizardStep = {
   id: 'review',
   title: 'Review & Save',
   description: 'Check the configuration before creating the route.',
   // Depends on everything, since this is where the route is actually built.
-  requires: [0, 1, 2, 3, 4, 5, 6],
+  requires: [0, 1, 2, 3, 4, 5, 6, 7],
   validate: (draft) =>
-    WIZARD_STEPS.slice(0, 7).flatMap((step) => step.validate(draft)),
+    WIZARD_STEPS.slice(0, 8).flatMap((step) => step.validate(draft)),
 }
 
 export const WIZARD_STEPS: WizardStep[] = [
@@ -660,6 +694,7 @@ export const WIZARD_STEPS: WizardStep[] = [
   rateLimiting,
   qos,
   advanced,
+  plugins,
   review,
 ]
 
@@ -708,6 +743,10 @@ export interface CreateRouteRequestBody {
   }
   delegatingHandlers?: string[]
   httpClientOptions?: Record<string, unknown>
+  /** Installed plugin IDs bound to this route. An empty list clears bindings. */
+  pluginBindings?: string[]
+  /** Per-route configuration overrides keyed by plugin ID. Only non-blank entries are sent. */
+  pluginConfigurations?: Record<string, string>
   /** Excludes the route being edited from conflict detection. */
   routeId?: string | null
   [key: string]: unknown
@@ -813,6 +852,17 @@ export function toCreateRequest(draft: RouteDraft): CreateRouteRequestBody {
     ...(draft.loadBalancer.enabled
       ? { loadBalancerOptions: { algorithm: draft.loadBalancer.algorithm } }
       : {}),
+    // Always sent so an edit can remove the last binding; an empty list means
+    // "no plugins", which is exactly what clearing the selection means.
+    pluginBindings: draft.pluginBindings ?? [],
+    // Only overrides for plugins that are actually bound, and only when the
+    // value is non-blank (a blank override means "use the plugin default").
+    pluginConfigurations: Object.fromEntries(
+      Object.entries(draft.pluginConfigurations ?? {}).filter(
+        ([id, value]) =>
+          (draft.pluginBindings ?? []).includes(id) && value.trim() !== '',
+      ),
+    ),
     routeId: draft.routeId?.trim() || null,
   }
 }
@@ -837,6 +887,8 @@ const FIELD_TO_STEP: Record<string, StepId> = {
   qosOptions: 'qos',
   cacheOptions: 'advanced',
   loadBalancerOptions: 'advanced',
+  pluginBindings: 'plugins',
+  pluginConfigurations: 'plugins',
 }
 
 /**
@@ -981,6 +1033,8 @@ export function draftFromRoute(route: RouteResponse): RouteDraft {
     }
   }
 
+  draft.pluginBindings = [...(route.pluginBindings ?? [])]
+  draft.pluginConfigurations = { ...(route.pluginConfigurations ?? {}) }
   draft.routeId = route.id
 
   return draft

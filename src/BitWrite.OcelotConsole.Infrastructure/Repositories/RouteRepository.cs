@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Exceptions;
@@ -96,9 +97,11 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
             queryOptions: DeserializeTransforms<QueryOptions, QueryTransform>(
                 GetEntry(entries, "QueryOptions"),
                 QueryTransform.Create,
-                QueryOptions.Create));
-    }
+                QueryOptions.Create),
+            pluginBindings: DeserializePluginBindings(GetEntry(entries, "PluginBindings"))
+        );
 
+    }
     public async Task<List<Route>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         var routeIds = await SetMembersAsync(RedisKeyHelper.IndexRoutes(Environment));
@@ -169,6 +172,9 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
             new("HeaderOptions", Serialize(route.HeaderOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
             new("ClaimOptions", Serialize(route.ClaimOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
             new("QueryOptions", Serialize(route.QueryOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
+            new("PluginBindings", RedisSerializer.Serialize(route.PluginBindings
+                .Select(b => new PluginBindingRecord(b.PluginId.Value, b.Configuration))
+                .ToList())),
             new("CreatedAt", route.CreatedAt.ToString("O")),
             new("UpdatedAt", route.UpdatedAt.ToString("O"))
         };
@@ -355,6 +361,57 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         if (string.IsNullOrWhiteSpace(json)) return null;
         return RedisSerializer.Deserialize<List<string>>(json);
     }
+
+    private static List<PluginBinding> DeserializePluginBindings(string json)
+    {
+        var bindings = new List<PluginBinding>();
+        if (string.IsNullOrWhiteSpace(json)) return bindings;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array) return bindings;
+
+            foreach (var element in document.RootElement.EnumerateArray())
+            {
+                string? id = null;
+                string? configuration = null;
+
+                if (element.ValueKind == JsonValueKind.String)
+                {
+                    // Legacy format: a bare array of plugin ids.
+                    id = element.GetString();
+                }
+                else if (element.ValueKind == JsonValueKind.Object)
+                {
+                    if (element.TryGetProperty("pluginId", out var idProperty))
+                        id = idProperty.GetString();
+                    if (element.TryGetProperty("configuration", out var configProperty) &&
+                        configProperty.ValueKind == JsonValueKind.String)
+                        configuration = configProperty.GetString();
+                }
+
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                try
+                {
+                    bindings.Add(new PluginBinding(PluginId.From(id.Trim()), configuration));
+                }
+                catch
+                {
+                    // Skip a plugin id that no longer parses so the route stays
+                    // readable instead of failing the whole read.
+                }
+            }
+        }
+        catch
+        {
+            return bindings;
+        }
+
+        return bindings;
+    }
+
+    private sealed record PluginBindingRecord(string PluginId, string? Configuration);
 
     private static int? ParseStoredTimeout(string? value) =>
         int.TryParse(value, out var seconds) && seconds > 0 ? seconds : null;

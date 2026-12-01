@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -37,6 +38,8 @@ public class PreviewSnapshotCommandHandlerResilienceTests
         var globalConfig = new Mock<IGlobalConfigurationRepository>();
         globalConfig.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GlobalConfigAggregate.Create());
+
+        var pluginRepository = new Mock<IPluginRepository>();
 
         var routeRepository = new Mock<IRouteRepository>();
         routeRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
@@ -99,7 +102,8 @@ public class PreviewSnapshotCommandHandlerResilienceTests
             canonicalizer.Object,
             integrity.Object,
             settings.Object,
-            versions.Object);
+            versions.Object,
+            pluginRepository.Object);
     }
 
     private static RouteAggregate SampleRoute() => RouteAggregate.Create(
@@ -202,8 +206,9 @@ internal sealed class RealConfigurationBuilder : IConfigurationBuilder
     public OcelotConfiguration BuildConfiguration(
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfigParam globalConfig,
-        OcelotVersion ocelotVersion) =>
-        _inner.BuildConfiguration(routes, globalConfig, ocelotVersion);
+        OcelotVersion ocelotVersion,
+        IReadOnlyList<Plugin>? plugins = null) =>
+        _inner.BuildConfiguration(routes, globalConfig, ocelotVersion, plugins);
 
     public ConfigurationHash CalculateConfigurationHash(OcelotConfiguration configuration) =>
         _inner.CalculateConfigurationHash(configuration);

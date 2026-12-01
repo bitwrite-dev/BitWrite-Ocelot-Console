@@ -11,6 +11,9 @@
   <Folder Name="/nodes/">
     <Project Path="nodes/ocelot.gateway.node-1/ocelot.gateway.node-1.csproj" />
   </Folder>
+  <Folder Name="/plugins/">
+    <Project Path="Plugins/BitWrite.OcelotConsole.Plugin.RateLimiting/BitWrite.OcelotConsole.Plugin.RateLimiting.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BitWrite.OcelotConsole.Api.Tests/BitWrite.OcelotConsole.Api.Tests.csproj" />
     <Project Path="tests/BitWrite.OcelotConsole.Application.Tests/BitWrite.OcelotConsole.Application.Tests.csproj" />

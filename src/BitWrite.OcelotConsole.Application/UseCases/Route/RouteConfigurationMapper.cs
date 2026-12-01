@@ -47,6 +47,7 @@ public static class RouteConfigurationMapper
                 route.DangerousAcceptAnyServerCertificateValidator,
             DelegatingHandlers = route.DelegatingHandlers.ToList(),
             HttpClientOptions = route.HttpClientOptions,
-            TimeoutSeconds = route.TimeoutSeconds
+            TimeoutSeconds = route.TimeoutSeconds,
+            PluginBindings = route.PluginBindings
         };
 }

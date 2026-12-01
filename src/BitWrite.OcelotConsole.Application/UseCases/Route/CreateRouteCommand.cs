@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.FeatureConfig;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -32,5 +33,6 @@ public record CreateRouteCommand(
     IReadOnlyList<string>? DelegatingHandlers = null,
     HttpClientOptions? HttpClientOptions = null,
     int? TimeoutSeconds = null,
+    IReadOnlyList<PluginBinding>? PluginBindings = null,
     string CorrelationId = ""
 );

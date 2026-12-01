@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -22,9 +23,10 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
     public OcelotConfiguration BuildConfiguration(
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfig globalConfig,
-        OcelotVersion ocelotVersion)
+        OcelotVersion ocelotVersion,
+        IReadOnlyList<Plugin>? plugins = null)
     {
-        return _domainBuilder.BuildConfiguration(routes, globalConfig, ocelotVersion);
+        return _domainBuilder.BuildConfiguration(routes, globalConfig, ocelotVersion, plugins);
     }
 
     public ConfigurationHash CalculateConfigurationHash(OcelotConfiguration configuration)

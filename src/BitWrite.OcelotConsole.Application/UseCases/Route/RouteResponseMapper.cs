@@ -42,5 +42,6 @@ public static class RouteResponseMapper
             route.TimeoutSeconds,
             route.CreatedAt,
             route.UpdatedAt,
-            route.IsDraft);
+            route.IsDraft,
+            route.PluginBindings);
 }

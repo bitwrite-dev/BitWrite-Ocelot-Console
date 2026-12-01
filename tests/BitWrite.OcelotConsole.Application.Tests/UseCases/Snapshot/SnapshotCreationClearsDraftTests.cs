@@ -152,7 +152,8 @@ public class SnapshotCreationClearsDraftTests
         builder.Setup(b => b.BuildConfiguration(
                 It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                 It.IsAny<GlobalConfigParam>(),
-                It.IsAny<OcelotVersion>()))
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
             .Returns(new OcelotConfiguration
             {
                 GlobalConfiguration = new OcelotGlobalConfiguration
@@ -199,6 +200,10 @@ public class SnapshotCreationClearsDraftTests
         var allocator = new Mock<ISnapshotVersionAllocator>();
         allocator.Setup(a => a.AllocateNext()).Returns(SnapshotVersion.From(7));
 
+        var pluginRepository = new Mock<IPluginRepository>();
+        pluginRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>());
+
         var systemSettings = new Mock<ISystemSettingsRepository>();
         systemSettings.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(DomainSystemSettings.Reconstitute(
@@ -224,7 +229,8 @@ public class SnapshotCreationClearsDraftTests
             systemSettings.Object,
             integrityVerifier.Object,
             allocator.Object,
-            new Mock<IDomainEventDispatcher>().Object);
+            new Mock<IDomainEventDispatcher>().Object,
+            pluginRepository.Object);
 
         return (handler, routes, services, globalConfigs, snapshots);
     }

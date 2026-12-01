@@ -17,7 +17,6 @@ import { NAV_PATHS } from '@/navigation'
  * no way to tell which is right.
  */
 export const PLACEHOLDER_PATHS = [
-  '/plugins',
   '/licenses',
 ] as const
 
@@ -56,6 +55,7 @@ export const IMPLEMENTED_PATHS = [
   '/monitoring',
   '/publications',
   '/runtime',
+  '/plugins',
 ] as const
 
 export const ALL_ROUTES: readonly string[] = [

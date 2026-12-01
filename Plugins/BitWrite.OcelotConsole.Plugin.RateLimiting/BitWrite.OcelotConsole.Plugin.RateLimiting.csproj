@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>BitWrite.OcelotConsole.Plugin.RateLimiting</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      The plugin is loaded by the host at runtime, and the host already ships the
+      Domain assembly. Private="false" keeps a copy of Domain.dll out of this
+      plugin's output so both sides share a single type identity for
+      IOcelotPlugin instead of loading two copies in different load contexts.
+    -->
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

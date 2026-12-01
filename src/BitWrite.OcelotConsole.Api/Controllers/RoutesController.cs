@@ -467,7 +467,11 @@ public class RoutesController : BaseApiController
             route.TimeoutSeconds,
             route.CreatedAt,
             route.UpdatedAt,
-            route.IsDraft);
+            route.PluginBindings.Select(b => b.PluginId.Value).ToList(),
+            route.IsDraft,
+            route.PluginBindings
+                .Where(b => !string.IsNullOrWhiteSpace(b.Configuration))
+                .ToDictionary(b => b.PluginId.Value, b => b.Configuration));
 
     private static ApiDtos.TransformationsResponse? ToTransformationsResponse<TTransform>(
         IReadOnlyList<TTransform>? add,

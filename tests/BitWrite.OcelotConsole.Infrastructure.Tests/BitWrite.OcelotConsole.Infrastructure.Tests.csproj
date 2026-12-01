@@ -32,6 +32,7 @@
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Infrastructure\BitWrite.OcelotConsole.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Application\BitWrite.OcelotConsole.Application.csproj" />
+    <ProjectReference Include="..\..\Plugins\BitWrite.OcelotConsole.Plugin.RateLimiting\BitWrite.OcelotConsole.Plugin.RateLimiting.csproj" />
   </ItemGroup>
 
 </Project>

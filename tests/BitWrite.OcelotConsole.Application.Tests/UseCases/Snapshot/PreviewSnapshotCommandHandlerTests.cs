@@ -102,7 +102,8 @@ public class PreviewSnapshotCommandHandlerTests
         harness.Builder.Setup(b => b.BuildConfiguration(
                 It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                 It.IsAny<GlobalConfigParam>(),
-                It.IsAny<OcelotVersion>()))
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
             .Returns(configuration ?? SampleConfiguration());
 
         harness.Conflicts.Setup(d => d.DetectConflicts(
@@ -146,6 +147,10 @@ public class PreviewSnapshotCommandHandlerTests
         // an earlier Setup on the same mock is overwritten by a later one.
         arrange?.Invoke(harness);
 
+        var pluginRepository = new Mock<IPluginRepository>();
+        pluginRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>());
+
         return new PreviewSnapshotCommandHandler(
             harness.GlobalConfig.Object,
             harness.Routes.Object,
@@ -156,7 +161,8 @@ public class PreviewSnapshotCommandHandlerTests
             canonicalizer.Object,
             integrityVerifier.Object,
             settings.Object,
-            harness.Versions.Object);
+            harness.Versions.Object,
+            pluginRepository.Object);
     }
 
     [Fact]
@@ -221,7 +227,8 @@ public class PreviewSnapshotCommandHandlerTests
             h.Builder.Setup(b => b.BuildConfiguration(
                     It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                     It.IsAny<GlobalConfigParam>(),
-                    It.IsAny<OcelotVersion>()))
+                    It.IsAny<OcelotVersion>(),
+                    It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
                 .Throws(new InvalidOperationException("a downstream target is not resolvable")));
 
         var preview = await handler.HandleAsync();

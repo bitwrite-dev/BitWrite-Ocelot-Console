@@ -126,6 +126,8 @@ describe('toCreateRequest', () => {
       'host',
       'key',
       'method',
+      'pluginBindings',
+      'pluginConfigurations',
       'priority',
       'routeId',
       'routeIsCaseSensitive',

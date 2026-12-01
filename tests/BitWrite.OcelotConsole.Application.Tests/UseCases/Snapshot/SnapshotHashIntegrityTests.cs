@@ -74,6 +74,8 @@ public class SnapshotHashIntegrityTests
         globalConfig.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GlobalConfigAggregate.Create());
 
+        var pluginRepository = new Mock<IPluginRepository>();
+
         var routes = new Mock<IRouteRepository>();
         routes.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RouteAggregate>());
@@ -86,7 +88,8 @@ public class SnapshotHashIntegrityTests
         builder.Setup(b => b.BuildConfiguration(
                 It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                 It.IsAny<GlobalConfigParam>(),
-                It.IsAny<OcelotVersion>()))
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
             .Returns(configuration);
 
         var conflicts = new Mock<IRouteConflictDetector>();
@@ -135,7 +138,8 @@ public class SnapshotHashIntegrityTests
             builder.Object, conflicts.Object, consistency.Object,
             capabilities.Object, canonicalizer.Object, systemSettings.Object,
             integrityVerifier.Object, allocator.Object,
-            dispatcher.Object);
+            dispatcher.Object,
+            pluginRepository.Object);
     }
 
     private static SnapshotAggregate PersistedSnapshot(Mock<ISnapshotRepository> snapshots) =>
