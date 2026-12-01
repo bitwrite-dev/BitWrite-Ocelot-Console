@@ -25,6 +25,7 @@ import { RolesEditPage } from '@/features/roles/roles-edit-page'
 import { RolesDetailPage } from '@/features/roles/roles-detail-page'
 import { UsersPage } from '@/features/users/users-page'
 import { UsersCreatePage } from '@/features/users/users-create-page'
+import { PluginPage } from '@/features/plugins/plugin-page'
 import { UsersEditPage } from '@/features/users/users-edit-page'
 import { UsersDetailPage } from '@/features/users/users-detail-page'
 import {
@@ -59,6 +60,7 @@ const routes = [
       { path: 'users/new', element: <UsersCreatePage /> },
       { path: 'users/:id/edit', element: <UsersEditPage /> },
       { path: 'users/:id', element: <UsersDetailPage /> },
+      { path: 'plugins', element: <PluginPage /> },
       { path: 'roles', element: <RolesPage /> },
       { path: 'roles/new', element: <RolesCreatePage /> },
       { path: 'roles/:id/edit', element: <RolesEditPage /> },

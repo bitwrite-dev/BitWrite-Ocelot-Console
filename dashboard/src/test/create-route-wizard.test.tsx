@@ -217,7 +217,7 @@ describe('CreateRouteWizardPage', () => {
     const user = userEvent.setup()
 
     await fillRequiredSteps(user)
-    for (let step = 0; step < 4; step += 1) await next(user)
+    for (let step = 0; step < 5; step += 1) await next(user)
 
     await user.click(await screen.findByRole('button', { name: 'Create route' }))
 
@@ -249,7 +249,7 @@ describe('CreateRouteWizardPage', () => {
     const user = userEvent.setup()
 
     await fillRequiredSteps(user)
-    for (let step = 0; step < 4; step += 1) await next(user)
+    for (let step = 0; step < 5; step += 1) await next(user)
 
     await user.click(await screen.findByRole('button', { name: 'Create route' }))
 
@@ -271,7 +271,7 @@ describe('CreateRouteWizardPage', () => {
     const user = userEvent.setup()
 
     await fillRequiredSteps(user)
-    for (let step = 0; step < 4; step += 1) await next(user)
+    for (let step = 0; step < 5; step += 1) await next(user)
     await user.click(await screen.findByRole('button', { name: 'Create route' }))
 
     // The error names the step it belongs to.
@@ -292,7 +292,7 @@ describe('CreateRouteWizardPage', () => {
 
     await fillRequiredSteps(user)
 
-    for (let step = 0; step < 4; step += 1) await next(user)
+    for (let step = 0; step < 5; step += 1) await next(user)
 
     expect(
       await screen.findByRole('heading', { name: 'Review & Save' }),
@@ -317,6 +317,8 @@ describe('CreateRouteWizardPage', () => {
       acceptAnyServerCertificate: false,
       downstreamPathTemplate: null,
       timeoutSeconds: null,
+      pluginBindings: [],
+      pluginConfigurations: {},
       routeId: null,
     })
     expect(await screen.findByText('route detail')).toBeInTheDocument()
@@ -336,7 +338,7 @@ describe('CreateRouteWizardPage', () => {
     const user = userEvent.setup()
 
     await fillRequiredSteps(user)
-    for (let step = 0; step < 4; step += 1) await next(user)
+    for (let step = 0; step < 5; step += 1) await next(user)
 
     await user.click(await screen.findByRole('button', { name: 'Create route' }))
 

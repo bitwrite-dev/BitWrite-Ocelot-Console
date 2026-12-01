@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/page-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { JsonEditor } from '@/components/json-code'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -27,6 +28,7 @@ import {
   type StepId,
 } from './wizard-model'
 import { toRouteError, useRoute } from '@/features/routes/queries'
+import { usePlugins } from '@/features/services/queries'
 import { ApiError } from '@/api'
 import {
   useCreateRoute,
@@ -113,6 +115,9 @@ function RouteWizard({ mode, routeId }: { mode: 'create' | 'edit'; routeId?: str
   const getTransport = (current: RouteDraft) => current.transport ?? emptyTransportDraft()
 
   const services = useWizardServices()
+  // Installed plugins are bound to the route by id; the wizard only needs the
+  // list, not each plugin's detail, so one page of 100 is enough here.
+  const plugins = usePlugins(1, 100)
   const createRoute = useCreateRoute()
   const updateRoute = useUpdateRoute()
   const validateDraft = useValidateRouteDraft()
@@ -1230,6 +1235,147 @@ function RouteWizard({ mode, routeId }: { mode: 'create' | 'edit'; routeId?: str
                   </div>
                 ) : null}
 
+                {step.id === 'plugins' ? (
+                  <div className="space-y-4">
+                    {plugins.isPending ? (
+                      <LoadingState label="Loading plugins" />
+                    ) : plugins.isError ? (
+                      <ErrorState {...toRouteError(plugins.error)} />
+                    ) : (plugins.data?.plugins ?? []).length === 0 ? (
+                      <EmptyState
+                        title="No plugins installed"
+                        description="Install a plugin from the Plugins page, then come back here to bind it to this route."
+                        action={
+                          <Button asChild>
+                            <Link to="/plugins">Go to Plugins</Link>
+                          </Button>
+                        }
+                      />
+                    ) : (
+                      <>
+                        <p className="text-sm text-muted-foreground">
+                          Select the plugins this route should use. A bound
+                          rate-limiting plugin overrides the route’s own rate-limit
+                          settings. Leave a configuration blank to use the plugin’s
+                          default.
+                        </p>
+                        <div className="space-y-3">
+                          {(plugins.data?.plugins ?? []).map((plugin) => {
+                            const checked = (draft.pluginBindings ?? []).includes(plugin.id)
+                            const override = draft.pluginConfigurations?.[plugin.id] ?? ''
+                            return (
+                              <div key={plugin.id} className="space-y-3 rounded-md border p-3">
+                                <div className="flex items-start gap-3">
+                                  <Checkbox
+                                    id={`plugin-${plugin.id}`}
+                                    checked={checked}
+                                    disabled={!plugin.isEnabled}
+                                    onCheckedChange={(value) =>
+                                      setDraft((current) => {
+                                        const currentBindings = current.pluginBindings ?? []
+                                        const nextConfigs = {
+                                          ...(current.pluginConfigurations ?? {}),
+                                        }
+                                        if (value === true) {
+                                          // Seed the override with the plugin's
+                                          // current configuration so there is a
+                                          // concrete value to edit. Clearing it
+                                          // falls back to the plugin default.
+                                          if (!(plugin.id in nextConfigs)) {
+                                            nextConfigs[plugin.id] = plugin.configuration ?? ''
+                                          }
+                                          return {
+                                            ...current,
+                                            pluginBindings: [
+                                              ...currentBindings.filter((id) => id !== plugin.id),
+                                              plugin.id,
+                                            ],
+                                            pluginConfigurations: nextConfigs,
+                                          }
+                                        }
+                                        delete nextConfigs[plugin.id]
+                                        return {
+                                          ...current,
+                                          pluginBindings: currentBindings.filter(
+                                            (id) => id !== plugin.id,
+                                          ),
+                                          pluginConfigurations: nextConfigs,
+                                        }
+                                      })
+                                    }
+                                  />
+                                  <Label
+                                    htmlFor={`plugin-${plugin.id}`}
+                                    className="flex flex-col gap-1"
+                                  >
+                                    <span className="flex flex-wrap items-center gap-2">
+                                      <span className="font-medium">{plugin.name}</span>
+                                      <span className="font-mono text-xs text-muted-foreground">
+                                        {plugin.id} · v{plugin.version}
+                                      </span>
+                                      {!plugin.isEnabled ? (
+                                        <Badge variant="secondary">Disabled</Badge>
+                                      ) : null}
+                                    </span>
+                                    {plugin.capabilities.length > 0 ? (
+                                      <span className="flex flex-wrap gap-1">
+                                        {plugin.capabilities.map((capability) => (
+                                          <Badge
+                                            key={capability}
+                                            variant="secondary"
+                                            className="font-mono text-xs"
+                                          >
+                                            {capability}
+                                          </Badge>
+                                        ))}
+                                      </span>
+                                    ) : null}
+                                  </Label>
+                                </div>
+
+                                {checked ? (
+                                  <div className="space-y-1 pl-7">
+                                    <Label
+                                      htmlFor={`plugin-config-${plugin.id}`}
+                                      className="text-xs text-muted-foreground"
+                                    >
+                                      Configuration override (JSON)
+                                    </Label>
+                                    <JsonEditor
+                                      id={`plugin-config-${plugin.id}`}
+                                      ariaLabel={`Configuration override for ${plugin.name}`}
+                                      rows={6}
+                                      value={override}
+                                      placeholder={
+                                        plugin.configuration ??
+                                        '{\n  "limit": 100,\n  "period": "Minute"\n}'
+                                      }
+                                      onChange={(value) =>
+                                        setDraft((current) => {
+                                          const nextConfigs = {
+                                            ...(current.pluginConfigurations ?? {}),
+                                          }
+                                          if (value.trim() === '') delete nextConfigs[plugin.id]
+                                          else nextConfigs[plugin.id] = value
+                                          return { ...current, pluginConfigurations: nextConfigs }
+                                        })
+                                      }
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                      This overrides the plugin’s configuration for this
+                                      route. Clear the field to inherit the plugin default.
+                                    </p>
+                                  </div>
+                                ) : null}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+
                 {step.id === 'review' ? (
                   <div className="space-y-4">
                     <dl className="grid gap-3 sm:grid-cols-[180px_1fr] text-sm">
@@ -1284,6 +1430,20 @@ function RouteWizard({ mode, routeId }: { mode: 'create' | 'edit'; routeId?: str
                       <ReviewRow
                         label="Load balancing"
                         value={draft.loadBalancer.enabled ? draft.loadBalancer.algorithm : '—'}
+                      />
+                      <ReviewRow
+                        label="Plugins"
+                        value={
+                          (draft.pluginBindings ?? []).length > 0
+                            ? (draft.pluginBindings ?? [])
+                                .map(
+                                  (id) =>
+                                    plugins.data?.plugins.find((plugin) => plugin.id === id)
+                                      ?.name ?? id,
+                                )
+                                .join(', ')
+                            : '—'
+                        }
                       />
                       <ReviewRow
                         label="Downstream method"

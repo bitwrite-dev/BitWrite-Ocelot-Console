@@ -2,7 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { useApi } from '@/app-providers'
 import { ApiError } from '@/api'
-import type { ServiceListResponse, ServiceResponse } from '@/api'
+import type {
+  AvailablePluginListResponse,
+  PluginListResponse,
+  PluginResponse,
+  ServiceListResponse,
+  ServiceResponse,
+} from '@/api'
 
 /**
  * Query hooks for the Services page.
@@ -177,4 +183,97 @@ export function serviceErrorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
   return String(error)
+}
+
+export const pluginKeys = {
+  list: (page: number, pageSize: number) => ['plugins', 'list', page, pageSize] as const,
+  detail: (id: string) => ['plugins', 'detail', id] as const,
+  available: () => ['plugins', 'available'] as const,
+}
+
+export function usePlugins(page: number = 1, pageSize: number = 20) {
+  const api = useApi()
+
+  return useQuery({
+    queryKey: pluginKeys.list(page, pageSize),
+    queryFn: ({ signal }) =>
+      api.resources.plugins.list({ page, pageSize, signal }) as Promise<PluginListResponse>,
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** Plugins deployed on this host, installed or not. */
+export function useAvailablePlugins() {
+  const api = useApi()
+
+  return useQuery({
+    queryKey: pluginKeys.available(),
+    queryFn: ({ signal }) =>
+      api.resources.plugins.available({ signal }) as Promise<AvailablePluginListResponse>,
+  })
+}
+
+export function usePlugin(id: string | undefined) {
+  const api = useApi()
+
+  return useQuery({
+    queryKey: pluginKeys.detail(id ?? ''),
+    queryFn: ({ signal }) => api.resources.plugins.get(id!, { signal }),
+    enabled: Boolean(id),
+  })
+}
+
+/** Body accepted by `POST /api/v1/plugins`. */
+export interface InstallPluginBody {
+  id: string
+  name: string
+  version: string
+  description?: string | null
+  scope?: string
+  capabilityKeys?: string[] | null
+  configuration?: string | null
+}
+
+/**
+ * Mutations for the Plugins page.
+ *
+ * Every write changes both the plugin list and the effective route
+ * configuration (a bound plugin owns its route's rate limit), so both caches
+ * are invalidated rather than only the plugin list.
+ */
+export function usePluginMutations() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+
+  const invalidate = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['plugins'] }),
+      queryClient.invalidateQueries({ queryKey: ['routes'] }),
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+    ]).then(() => undefined)
+
+  return {
+    install: useMutation({
+      mutationFn: (body: InstallPluginBody) =>
+        api.resources.plugins.install(body) as Promise<PluginResponse>,
+      onSuccess: () => invalidate(),
+    }),
+    enable: useMutation({
+      mutationFn: (id: string) => api.resources.plugins.enable(id),
+      onSuccess: () => invalidate(),
+    }),
+    disable: useMutation({
+      mutationFn: (id: string) => api.resources.plugins.disable(id),
+      onSuccess: () => invalidate(),
+    }),
+    updateConfiguration: useMutation({
+      mutationFn: ({ id, configuration }: { id: string; configuration: string | null }) =>
+        api.resources.plugins.updateConfiguration(id, { configuration }),
+      onSuccess: () => invalidate(),
+    }),
+    uninstall: useMutation({
+      mutationFn: (id: string) => api.resources.plugins.uninstall(id),
+      onSuccess: () => invalidate(),
+    }),
+  }
 }

@@ -26,6 +26,7 @@ import type {
   LicenseResponse,
   ListUsersResponse,
   PermissionDefinitionResponse,
+  AvailablePluginListResponse,
   PluginListResponse,
   PluginResponse,
   PublicationListResponse,
@@ -278,12 +279,16 @@ export function createResources(http: HttpClient) {
   const plugins = {
     list: ({ signal, ...query }: PageParams = {}) =>
       http.get<PluginListResponse>('/api/v1/plugins', { query, signal }),
+    available: (o?: Options) =>
+      http.get<AvailablePluginListResponse>('/api/v1/plugins/available', o),
     get: (id: string, o?: Options) => http.get<PluginResponse>(`/api/v1/plugins/${id}`, o),
     install: (body: unknown, o?: Options) => http.post<PluginResponse>('/api/v1/plugins', body, o),
     enable: (id: string, o?: Options) => http.patch<PluginResponse>(`/api/v1/plugins/${id}/enable`, {}, o),
     disable: (id: string, o?: Options) => http.patch<PluginResponse>(`/api/v1/plugins/${id}/disable`, {}, o),
     upgrade: (id: string, body: unknown, o?: Options) =>
       http.put<PluginResponse>(`/api/v1/plugins/${id}/upgrade`, body, o),
+    updateConfiguration: (id: string, body: { configuration: string | null }, o?: Options) =>
+      http.put<PluginResponse>(`/api/v1/plugins/${id}/configuration`, body, o),
     uninstall: (id: string, o?: Options) => http.delete<void>(`/api/v1/plugins/${id}`, o),
   }
 

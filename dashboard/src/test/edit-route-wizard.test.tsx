@@ -57,10 +57,34 @@ const SERVICES = {
   pageSize: 100,
 }
 
+const PLUGINS = {
+  plugins: [
+    {
+      id: 'plugin-rate-limiting',
+      name: 'Rate Limiting',
+      version: '1.0.0',
+      description: 'Adds rate limiting.',
+      scope: 'Global',
+      isEnabled: true,
+      installedAt: '2026-01-01T00:00:00+00:00',
+      lastUpdated: null,
+      lastEnabled: null,
+      lastDisabled: null,
+      capabilities: ['plugin-rate-limiting'],
+      configuration: '{"limit":100,"period":"Minute"}',
+    },
+  ],
+  totalCount: 1,
+  page: 1,
+  pageSize: 100,
+}
+
 interface StubOptions {
   routeStatus?: number
   putStatus?: number
   validationErrors?: { field: string | null; code: string; message: string }[]
+  route?: unknown
+  plugins?: unknown
 }
 
 function stubFetch(options: StubOptions = {}) {
@@ -74,6 +98,10 @@ function stubFetch(options: StubOptions = {}) {
 
     if (path === '/api/v1/services') {
       return new Response(JSON.stringify(SERVICES), { status: 200 })
+    }
+
+    if (path === '/api/v1/plugins' && method === 'GET') {
+      return new Response(JSON.stringify(options.plugins ?? PLUGINS), { status: 200 })
     }
 
     if (path === '/api/v1/routes/validate' && method === 'POST') {
@@ -99,14 +127,14 @@ function stubFetch(options: StubOptions = {}) {
           { status: options.putStatus },
         )
       }
-      return new Response(JSON.stringify(STORED), { status: 200 })
+      return new Response(JSON.stringify(options.route ?? STORED), { status: 200 })
     }
 
     if (path === '/api/v1/routes/route-1') {
       if (options.routeStatus === 404) {
         return new Response(JSON.stringify({ error: 'Route not found' }), { status: 404 })
       }
-      return new Response(JSON.stringify(STORED), { status: 200 })
+      return new Response(JSON.stringify(options.route ?? STORED), { status: 200 })
     }
 
     return new Response('{}', { status: 200 })
@@ -160,7 +188,7 @@ async function waitForSeeded() {
 /** Walks from the first step to Review. */
 async function goToReview(user: ReturnType<typeof userEvent.setup>) {
   await waitForSeeded()
-  for (let step = 0; step < 7; step += 1) {
+  for (let step = 0; step < 8; step += 1) {
     await user.click(screen.getByRole('button', { name: 'Next' }))
   }
 }
@@ -178,6 +206,39 @@ describe('EditRouteWizardPage', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }))
     expect(screen.getByLabelText('Upstream path')).toHaveValue('/api/users')
     expect(screen.getByLabelText('Host')).toHaveValue('api.example.com')
+  })
+
+  it('shows and edits the per-route plugin configuration', async () => {
+    const route = {
+      ...STORED,
+      pluginBindings: ['plugin-rate-limiting'],
+      pluginConfigurations: {
+        'plugin-rate-limiting': '{"limit":5,"period":"Second"}',
+      },
+    }
+    const { impl, puts } = stubFetch({ route })
+    renderEdit(impl)
+    const user = userEvent.setup()
+
+    await waitForSeeded()
+    // Jump straight to the Plugins step from the rail.
+    await user.click(screen.getByRole('button', { name: /Plugins/ }))
+
+    // The bound plugin is checked, and its override is editable.
+    const editor = await screen.findByLabelText('Configuration override for Rate Limiting')
+    expect(editor).toHaveValue('{"limit":5,"period":"Second"}')
+
+    await user.clear(editor)
+    await user.type(editor, '{{"limit":9,"period":"Minute"}')
+
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await user.click(await screen.findByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({
+      pluginBindings: ['plugin-rate-limiting'],
+      pluginConfigurations: { 'plugin-rate-limiting': '{"limit":9,"period":"Minute"}' },
+    })
   })
 
   it('does not create a route, and replaces the stored one', async () => {
@@ -214,6 +275,8 @@ describe('EditRouteWizardPage', () => {
       acceptAnyServerCertificate: false,
       downstreamPathTemplate: null,
       timeoutSeconds: null,
+      pluginBindings: [],
+      pluginConfigurations: {},
       routeId: 'route-1',
     })
   })
@@ -246,6 +309,7 @@ describe('EditRouteWizardPage', () => {
     await user.click(screen.getByRole('button', { name: /QoS/ }))
     await user.click(screen.getByLabelText('Enable QoS settings'))
 
+    await user.click(screen.getByRole('button', { name: 'Next' }))
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))

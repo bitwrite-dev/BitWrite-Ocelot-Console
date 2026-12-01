@@ -160,6 +160,23 @@ export interface PluginResponse {
   lastUpdated: string | null
   lastEnabled: string | null
   lastDisabled: string | null
+  capabilities: string[]
+  configuration: string | null
+}
+
+export interface AvailablePluginListResponse {
+  plugins: AvailablePluginResponse[]
+}
+
+export interface AvailablePluginResponse {
+  id: string
+  name: string
+  version: string
+  description: string | null
+  scope: string
+  capabilities: string[]
+  configurationSchemaJson: string | null
+  defaultConfiguration: string | null
 }
 
 export interface PublicationListResponse {
@@ -496,6 +513,10 @@ export interface RouteResponse {
    * snapshot — and is told when there is nothing.
    */
   isDraft: boolean
+  /** Installed plugin IDs bound to this route. */
+  pluginBindings?: string[]
+  /** Per-route configuration overrides for bound plugins, keyed by plugin ID. */
+  pluginConfigurations?: Record<string, string> | null
 }
 
 /**
