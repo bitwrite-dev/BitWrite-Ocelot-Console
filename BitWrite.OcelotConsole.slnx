@@ -5,6 +5,7 @@
     <Project Path="src/BitWrite.OcelotConsole.Domain/BitWrite.OcelotConsole.Domain.csproj" />
     <Project Path="src/BitWrite.OcelotConsole.Infrastructure/BitWrite.OcelotConsole.Infrastructure.csproj" />
     <Project Path="src/BitWrite.OcelotConsole.Migration/BitWrite.OcelotConsole.Migration.csproj" />
+    <Project Path="src/BitWrite.OcelotConsole.Plugin.Abstractions/BitWrite.OcelotConsole.Plugin.Abstractions.csproj" />
     <Project Path="src/BitWrite.OcelotConsole.Runtime/BitWrite.OcelotConsole.Runtime.csproj" />
     <Project Path="src/BitWrite.OcelotConsole.SDK/BitWrite.OcelotConsole.SDK.csproj" />
   </Folder>
@@ -22,6 +23,7 @@
     <Project Path="tests/BitWrite.OcelotConsole.IntegrationTests/BitWrite.OcelotConsole.IntegrationTests.csproj" />
     <Project Path="tests/BitWrite.OcelotConsole.Gateway.Tests/BitWrite.OcelotConsole.Gateway.Tests.csproj" />
     <Project Path="tests/BitWrite.OcelotConsole.Infrastructure.Tests/BitWrite.OcelotConsole.Infrastructure.Tests.csproj" />
+    <Project Path="tests/BitWrite.OcelotConsole.Plugin.Abstractions.Tests/BitWrite.OcelotConsole.Plugin.Abstractions.Tests.csproj" />
     <Project Path="tests/BitWrite.OcelotConsole.SDK.Tests/BitWrite.OcelotConsole.SDK.Tests.csproj" />
   </Folder>
 </Solution>
