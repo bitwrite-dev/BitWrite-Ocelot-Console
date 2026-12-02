@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <RootNamespace>BitWrite.OcelotConsole.Plugin.Abstractions</RootNamespace>
+    <AssemblyName>BitWrite.OcelotConsole.Plugin.Abstractions</AssemblyName>
+
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <PackageId>BitWrite.OcelotConsole.Plugin.Abstractions</PackageId>
+    <Title>BitWrite Ocelot Console Plugin Abstractions</Title>
+    <Version>1.0.0-preview.1</Version>
+    <Authors>BitWrite</Authors>
+    <Description>Stable public abstractions for BitWrite Ocelot Console Plugins: identity, versioning, host and scope semantics, and diagnostics.</Description>
+    <PackageTags>bitwrite;ocelot;plugin;abstractions</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+</Project>
