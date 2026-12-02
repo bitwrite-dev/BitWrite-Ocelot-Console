@@ -1,3 +1,4 @@
+using System.Reflection;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
 
@@ -63,12 +64,13 @@ public sealed class PluginDiagnosticTests
     [Fact]
     public void PublicDiagnosticCodes_PassCodeValidation()
     {
-        var codes = new[]
-        {
-            PluginDiagnosticCodes.InvalidPluginId,
-            PluginDiagnosticCodes.InvalidCapabilityId,
-            PluginDiagnosticCodes.InvalidSemanticVersion,
-        };
+        var codes = typeof(PluginDiagnosticCodes)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(field => field.IsLiteral && field.FieldType == typeof(string))
+            .Select(field => (string)field.GetRawConstantValue()!)
+            .ToArray();
+
+        codes.Should().NotBeEmpty();
 
         foreach (var code in codes)
         {

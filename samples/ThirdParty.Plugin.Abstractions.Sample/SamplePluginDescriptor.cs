@@ -19,6 +19,28 @@ public static class SamplePluginDescriptor
 
     public static CapabilityId CapabilityId { get; } = CapabilityId.Create("com.example.sample-plugin.request-header");
 
+    public static PluginManifest Manifest { get; } = new()
+    {
+        ManifestVersion = PluginManifestSchemaVersion.Current.ToString(),
+        Id = Id.Value,
+        Name = "Third-party sample Plugin",
+        Version = Version.ToString(),
+        Publisher = "Example",
+        Compatibility = new PluginCompatibility
+        {
+            MinimumBitWriteVersion = "1.0.0",
+            SupportedTargetFrameworks = ["net10.0"],
+            SupportedOcelotVersions = ["18.0.0"],
+        },
+        Capabilities =
+        [
+            new PluginCapabilityReference { Id = CapabilityId.Value },
+        ],
+    };
+
+    public static PluginManifestValidationResult ManifestValidation { get; } =
+        PluginManifestValidator.Validate(Manifest);
+
     public static PluginDiagnostic Diagnostic { get; } = new(
         "sample.configuration.warning",
         DiagnosticSeverity.Warning,
