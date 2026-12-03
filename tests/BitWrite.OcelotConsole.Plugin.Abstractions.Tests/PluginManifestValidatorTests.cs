@@ -35,7 +35,7 @@ public sealed class PluginManifestValidatorTests
             },
             Capabilities =
             [
-                new PluginCapabilityReference { Id = ValidCapabilityId },
+                CreateCapability(),
             ],
         };
 
@@ -343,7 +343,7 @@ public sealed class PluginManifestValidatorTests
         var manifest = CreateValidManifest();
         manifest.Capabilities =
         [
-            new PluginCapabilityReference { Id = "not a valid id" },
+            CreateCapability(id: "not a valid id"),
         ];
 
         var result = PluginManifestValidator.Validate(manifest);
@@ -371,8 +371,8 @@ public sealed class PluginManifestValidatorTests
         var manifest = CreateValidManifest();
         manifest.Capabilities =
         [
-            new PluginCapabilityReference { Id = ValidCapabilityId },
-            new PluginCapabilityReference { Id = ValidCapabilityId },
+            CreateCapability(),
+            CreateCapability(),
         ];
 
         var result = PluginManifestValidator.Validate(manifest);
@@ -387,13 +387,309 @@ public sealed class PluginManifestValidatorTests
         var manifest = CreateValidManifest();
         manifest.Capabilities =
         [
-            new PluginCapabilityReference { Id = ValidCapabilityId },
-            new PluginCapabilityReference { Id = ValidCapabilityId.ToUpperInvariant() },
+            CreateCapability(id: ValidCapabilityId),
+            CreateCapability(id: ValidCapabilityId.ToUpperInvariant()),
         ];
 
         var result = PluginManifestValidator.Validate(manifest);
 
         result.IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Validate_RejectsMissingCapabilityName()
+    {
+        var manifest = CreateValidManifest();
+        var capability = CreateCapability();
+        capability.Name = null;
+        manifest.Capabilities = [capability];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.MissingCapabilityName &&
+                          diagnostic.Path == "capabilities[0].name");
+    }
+
+    [Fact]
+    public void Validate_RejectsUnknownCapabilityType()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities = [CreateCapability(type: CapabilityType.Unknown)];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidCapabilityType);
+    }
+
+    [Fact]
+    public void Validate_RejectsInvalidCapabilityHost()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities = [CreateCapability(host: PluginHost.None)];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidCapabilityHost);
+    }
+
+    [Fact]
+    public void Validate_RejectsConfigurationContributionOnGatewayRuntime()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                type: CapabilityType.ConfigurationContribution,
+                host: PluginHost.GatewayRuntime,
+                scopes: [ConfigurationScope.Gateway],
+                executionScope: ExecutionScope.Unspecified),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.UnsupportedCapabilityHost);
+    }
+
+    [Fact]
+    public void Validate_RejectsRuntimeCapabilityOnControlPlane()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                type: CapabilityType.Middleware,
+                host: PluginHost.ControlPlane,
+                scopes: [ConfigurationScope.Gateway]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.UnsupportedCapabilityHost);
+    }
+
+    [Fact]
+    public void Validate_RejectsMissingCapabilityContractVersion()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities = [CreateCapability(contractVersion: null)];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.MissingCapabilityContractVersion);
+    }
+
+    [Fact]
+    public void Validate_RejectsInvalidCapabilityContractVersion()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities = [CreateCapability(contractVersion: "1.0")];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidCapabilityContractVersion);
+    }
+
+    [Fact]
+    public void Validate_RejectsUnspecifiedConfigurationRequirement()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(requirement: ConfigurationRequirement.Unspecified),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidConfigurationRequirement);
+    }
+
+    [Fact]
+    public void Validate_RejectsMissingConfigurationScopes()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities = [CreateCapability(scopes: [])];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.MissingConfigurationScopes);
+    }
+
+    [Fact]
+    public void Validate_RejectsUnexpectedConfigurationScopes()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(requirement: ConfigurationRequirement.None, scopes: [ConfigurationScope.Route]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.UnexpectedConfigurationScopes);
+    }
+
+    [Fact]
+    public void Validate_RejectsInvalidConfigurationScope()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(scopes: [ConfigurationScope.Unspecified]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidConfigurationScope);
+    }
+
+    [Fact]
+    public void Validate_RejectsDuplicateConfigurationScopes()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(scopes: [ConfigurationScope.Route, ConfigurationScope.Route]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.DuplicateConfigurationScope);
+    }
+
+    [Fact]
+    public void Validate_RejectsGlobalScopeForGatewayRuntime()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(scopes: [ConfigurationScope.Global]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.UnsupportedConfigurationScope);
+    }
+
+    [Fact]
+    public void Validate_AllowsGlobalScopeForControlPlaneDiagnostics()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                type: CapabilityType.Diagnostics,
+                host: PluginHost.ControlPlane,
+                scopes: [ConfigurationScope.Global]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.IsValid.Should().BeTrue();
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Validate_RejectsUnspecifiedExecutionScopeForRuntimeCapability()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(executionScope: ExecutionScope.Unspecified),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidExecutionScope);
+    }
+
+    [Fact]
+    public void Validate_RejectsHostedServiceWithoutBackgroundExecutionScope()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                type: CapabilityType.HostedService,
+                scopes: [ConfigurationScope.Gateway],
+                executionScope: ExecutionScope.Request),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.UnsupportedExecutionScope);
+    }
+
+    [Fact]
+    public void Validate_AllowsConfigurationContributionWithoutExecutionScope()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                type: CapabilityType.ConfigurationContribution,
+                host: PluginHost.ControlPlane,
+                scopes: [ConfigurationScope.Global],
+                executionScope: ExecutionScope.Unspecified),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.IsValid.Should().BeTrue();
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Validate_RejectsConfigurationContributionWithRuntimeExecutionScope()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                type: CapabilityType.ConfigurationContribution,
+                host: PluginHost.ControlPlane,
+                scopes: [ConfigurationScope.Global],
+                executionScope: ExecutionScope.Request),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.UnsupportedExecutionScope);
+    }
+
+    [Fact]
+    public void Validate_AllowsMultipleCapabilities()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(),
+            CreateCapability(
+                id: "com.example.sample-plugin.diagnostics",
+                type: CapabilityType.Diagnostics,
+                host: PluginHost.ControlPlane,
+                scopes: [ConfigurationScope.Global]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.IsValid.Should().BeTrue();
+        result.Diagnostics.Should().BeEmpty();
     }
 
     [Fact]
@@ -583,6 +879,26 @@ public sealed class PluginManifestValidatorTests
                           diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
+    private static PluginCapabilityDescriptor CreateCapability(
+        string id = ValidCapabilityId,
+        CapabilityType type = CapabilityType.Middleware,
+        PluginHost host = PluginHost.GatewayRuntime,
+        string? contractVersion = "1.0.0",
+        ConfigurationRequirement requirement = ConfigurationRequirement.Optional,
+        IReadOnlyList<ConfigurationScope>? scopes = null,
+        ExecutionScope executionScope = ExecutionScope.Request) => new()
+        {
+            Id = id,
+            Name = "Request header",
+            Description = "Adds a request header.",
+            Type = type,
+            Host = host,
+            ContractVersion = contractVersion,
+            ConfigurationRequirement = requirement,
+            SupportedConfigurationScopes = scopes ?? [ConfigurationScope.Route],
+            ExecutionScope = executionScope,
+        };
+
     private static PluginManifest CreateValidManifest() => new()
     {
         ManifestVersion = "1.0",
@@ -604,7 +920,7 @@ public sealed class PluginManifestValidatorTests
         },
         Capabilities =
         [
-            new PluginCapabilityReference { Id = ValidCapabilityId },
+            CreateCapability(),
         ],
         Dependencies =
         [

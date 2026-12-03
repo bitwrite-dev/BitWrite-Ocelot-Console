@@ -34,7 +34,18 @@ public static class SamplePluginDescriptor
         },
         Capabilities =
         [
-            new PluginCapabilityReference { Id = CapabilityId.Value },
+            new PluginCapabilityDescriptor
+            {
+                Id = CapabilityId.Value,
+                Name = "Request header",
+                Description = "Adds a sample request header.",
+                Type = Type,
+                Host = Host,
+                ContractVersion = "1.0.0",
+                ConfigurationRequirement = ConfigurationRequirement.Optional,
+                SupportedConfigurationScopes = [Scope],
+                ExecutionScope = Lifetime,
+            },
         ],
     };
 

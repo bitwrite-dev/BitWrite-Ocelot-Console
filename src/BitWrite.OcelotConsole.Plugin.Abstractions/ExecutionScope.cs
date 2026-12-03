@@ -13,7 +13,8 @@ namespace BitWrite.OcelotConsole.Plugin.Abstractions;
 public enum ExecutionScope
 {
     /// <summary>
-    /// No scope is selected. This is not a valid execution scope.
+    /// No runtime execution scope is selected. This is valid only for a
+    /// ConfigurationContribution Capability; runtime Capabilities must select a scope.
     /// </summary>
     Unspecified = 0,
 

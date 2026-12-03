@@ -81,7 +81,7 @@ public sealed record PluginManifest
     /// <summary>
     /// Gets or sets the Capabilities declared by the Plugin.
     /// </summary>
-    public IReadOnlyList<PluginCapabilityReference>? Capabilities { get; set; }
+    public IReadOnlyList<PluginCapabilityDescriptor>? Capabilities { get; set; }
 
     /// <summary>
     /// Gets or sets the optional Plugin dependencies.
