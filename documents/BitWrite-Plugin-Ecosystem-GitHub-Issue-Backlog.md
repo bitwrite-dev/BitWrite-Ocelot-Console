@@ -414,7 +414,7 @@ Deprecation/retirement metadata.
 
 ## PE-01.03 --- Define Capability descriptor and host/scope semantics
 
-**Status:** In progress (issue #773) on `feature/pe-01-03-capability-descriptor`.
+**Status:** Completed (issue #773, PR #822, merge commit `dba63e2`).
 
 **Type:** Feature / Architecture · **Priority:** P0
 
@@ -439,6 +439,8 @@ Deprecation/retirement metadata.
     declarations.
 
 ## PE-01.04 --- Define Configuration Plugin public contracts
+
+**Status:** Implementation complete (issue #774) on `feature/pe-01-04-configuration-plugin-contracts`; 74 contract tests passing. Pending review/merge.
 
 **Type:** Feature · **Priority:** P0
 

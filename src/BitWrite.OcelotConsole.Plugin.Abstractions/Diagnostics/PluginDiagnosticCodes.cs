@@ -201,6 +201,81 @@ public static class PluginDiagnosticCodes
     public const string UnsupportedExecutionScope = "plugin.capability.executionScope.unsupported";
 
     /// <summary>
+    /// A Configuration Plugin Capability does not declare a configuration schema.
+    /// </summary>
+    public const string MissingConfigurationSchema = "plugin.configuration.schema.missing";
+
+    /// <summary>
+    /// A configuration schema scope is missing or not supported.
+    /// </summary>
+    public const string InvalidConfigurationSchemaScope = "plugin.configuration.schema.scope.invalid";
+
+    /// <summary>
+    /// A configuration schema scope does not match the requested scope.
+    /// </summary>
+    public const string ConfigurationSchemaScopeMismatch = "plugin.configuration.schema.scope.mismatch";
+
+    /// <summary>
+    /// A configuration schema version is missing.
+    /// </summary>
+    public const string MissingConfigurationSchemaVersion = "plugin.configuration.schema.version.missing";
+
+    /// <summary>
+    /// A configuration schema is not valid JSON or has an unsupported root shape.
+    /// </summary>
+    public const string InvalidConfigurationSchema = "plugin.configuration.schema.invalid";
+
+    /// <summary>
+    /// A configuration default value is not valid JSON or is not a JSON object.
+    /// </summary>
+    public const string InvalidConfigurationDefault = "plugin.configuration.default.invalid";
+
+    /// <summary>
+    /// A Configuration Plugin returned no contribution result.
+    /// </summary>
+    public const string MissingConfigurationContributionResult = "plugin.configuration.contribution.result.missing";
+
+    /// <summary>
+    /// A failed contribution result does not contain an error diagnostic.
+    /// </summary>
+    public const string MissingContributionFailureDiagnostic = "plugin.configuration.contribution.failure.diagnostic.missing";
+
+    /// <summary>
+    /// A successful contribution result contains an error diagnostic.
+    /// </summary>
+    public const string ContributionSuccessWithErrors = "plugin.configuration.contribution.success.error";
+
+    /// <summary>
+    /// A failed contribution result contains contributions that must not be applied.
+    /// </summary>
+    public const string ContributionFailureWithContributions = "plugin.configuration.contribution.failure.contributions";
+
+    /// <summary>
+    /// A contribution result contains a null contribution.
+    /// </summary>
+    public const string MissingConfigurationContribution = "plugin.configuration.contribution.missing";
+
+    /// <summary>
+    /// A configuration contribution key is missing or malformed.
+    /// </summary>
+    public const string InvalidConfigurationContributionKey = "plugin.configuration.contribution.key.invalid";
+
+    /// <summary>
+    /// A configuration contribution value is undefined.
+    /// </summary>
+    public const string InvalidConfigurationContributionValue = "plugin.configuration.contribution.value.invalid";
+
+    /// <summary>
+    /// A configuration contribution merge behavior is missing or not supported.
+    /// </summary>
+    public const string InvalidConfigurationMergeBehavior = "plugin.configuration.contribution.merge.invalid";
+
+    /// <summary>
+    /// A configuration contribution key is declared more than once.
+    /// </summary>
+    public const string DuplicateConfigurationContribution = "plugin.configuration.contribution.duplicate";
+
+    /// <summary>
     /// A dependency Plugin ID is missing or malformed.
     /// </summary>
     public const string InvalidDependencyPluginId = "plugin.manifest.dependency.id.invalid";
