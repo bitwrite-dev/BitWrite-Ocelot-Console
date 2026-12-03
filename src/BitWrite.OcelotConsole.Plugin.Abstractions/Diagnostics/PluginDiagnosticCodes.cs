@@ -131,6 +131,76 @@ public static class PluginDiagnosticCodes
     public const string DuplicateCapabilityId = "plugin.manifest.capability.duplicate";
 
     /// <summary>
+    /// A Capability name is missing.
+    /// </summary>
+    public const string MissingCapabilityName = "plugin.capability.name.missing";
+
+    /// <summary>
+    /// A Capability type is missing or not supported.
+    /// </summary>
+    public const string InvalidCapabilityType = "plugin.capability.type.invalid";
+
+    /// <summary>
+    /// A Capability host is missing or contains unsupported host flags.
+    /// </summary>
+    public const string InvalidCapabilityHost = "plugin.capability.host.invalid";
+
+    /// <summary>
+    /// A Capability type is not supported by its declared host.
+    /// </summary>
+    public const string UnsupportedCapabilityHost = "plugin.capability.host.unsupported";
+
+    /// <summary>
+    /// A Capability contract version is missing.
+    /// </summary>
+    public const string MissingCapabilityContractVersion = "plugin.capability.contractVersion.missing";
+
+    /// <summary>
+    /// A Capability contract version is not a valid Semantic Versioning 2.0.0 value.
+    /// </summary>
+    public const string InvalidCapabilityContractVersion = "plugin.capability.contractVersion.invalid";
+
+    /// <summary>
+    /// A Capability configuration requirement is missing or not supported.
+    /// </summary>
+    public const string InvalidConfigurationRequirement = "plugin.capability.configuration.requirement.invalid";
+
+    /// <summary>
+    /// A Capability that accepts configuration does not declare a supported scope.
+    /// </summary>
+    public const string MissingConfigurationScopes = "plugin.capability.configuration.scopes.missing";
+
+    /// <summary>
+    /// A Capability that does not accept configuration declares supported scopes.
+    /// </summary>
+    public const string UnexpectedConfigurationScopes = "plugin.capability.configuration.scopes.unexpected";
+
+    /// <summary>
+    /// A Capability configuration scope is missing or not supported.
+    /// </summary>
+    public const string InvalidConfigurationScope = "plugin.capability.configuration.scope.invalid";
+
+    /// <summary>
+    /// A Capability configuration scope is declared more than once.
+    /// </summary>
+    public const string DuplicateConfigurationScope = "plugin.capability.configuration.scope.duplicate";
+
+    /// <summary>
+    /// A Capability configuration scope is not supported by its declared host.
+    /// </summary>
+    public const string UnsupportedConfigurationScope = "plugin.capability.configuration.scope.unsupported";
+
+    /// <summary>
+    /// A Capability execution scope is missing or not supported.
+    /// </summary>
+    public const string InvalidExecutionScope = "plugin.capability.executionScope.invalid";
+
+    /// <summary>
+    /// A Capability execution scope is not supported by its type.
+    /// </summary>
+    public const string UnsupportedExecutionScope = "plugin.capability.executionScope.unsupported";
+
+    /// <summary>
     /// A dependency Plugin ID is missing or malformed.
     /// </summary>
     public const string InvalidDependencyPluginId = "plugin.manifest.dependency.id.invalid";
