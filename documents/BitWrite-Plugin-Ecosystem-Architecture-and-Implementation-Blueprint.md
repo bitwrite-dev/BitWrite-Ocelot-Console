@@ -3,11 +3,19 @@
 > **Document type:** Architecture Decision + Engineering Mission /
 > Implementation Specification\
 > **Status:** Approved direction for implementation planning\
-> **Repository baseline:** `bitwrite-dev/BitWrite-Ocelot-Console`,
-> branch `develop`\
-> **Source archive inspected:** `BitWrite-Ocelot-Console-develop.zip`\
-> **Archive commit identifier:**
-> `c936c4334aa8b9277620374d5b34f0ac4ecca542`\
+> **Repository:** `bitwrite-dev/BitWrite-Ocelot-Console`, branch `develop`\
+> **Historical documentation baseline:** source archive
+> `BitWrite-Ocelot-Console-develop.zip`, commit
+> `c936c4334aa8b9277620374d5b34f0ac4ecca542`. This is the source
+> inspected for this Blueprint, not necessarily the current `develop`
+> HEAD.\
+> **Last recorded `develop` integration state:** commit `b8aba7d`, the
+> PR #825 merge reported with this documentation. Re-check `develop`
+> before treating it as the current HEAD.\
+> **Previous audit source snapshot:** commit `5304d8e`, used only for
+> the read-only Plugin/Capability architecture audit. Its findings are
+> historical and are not a full audit of `b8aba7d` or the current
+> `develop` branch.\
 > **Current project target framework:** `.NET 10`\
 > **Current Gateway Ocelot package:** `18.0.0`\
 > **Primary audience:** AI coding agent, maintainers, and third-party
@@ -137,10 +145,50 @@ normal application Build/Deploy/restart. Configuration-only changes
 should be applied through the supported configuration refresh mechanism
 where safe.
 
+### 2.2 Direct replacement of the legacy Plugin implementation
+
+BitWrite Ocelot Console has not shipped an official release. There are
+no production installations or external consumers that require backward
+compatibility with the existing Plugin implementation.
+
+The legacy Plugin architecture must therefore be replaced directly, not
+preserved through compatibility work:
+
+-   No backward compatibility with `IOcelotPlugin`,
+    `Domain.Plugins.PluginManifest`, `PluginCapability`, the legacy
+    catalog/registry/loader, legacy configuration contribution, legacy
+    API/DTOs, or legacy Dashboard behavior is required.
+-   Legacy contracts, Domain/Application models, Infrastructure
+    registrations, API/DTOs, UI, samples, and tests must be removed or
+    rewritten against the new architecture.
+-   No adapter or compatibility layer may be added or maintained to
+    preserve legacy Plugin contracts.
+-   Existing development Redis data and Route bindings may be cleared or
+    replaced. No compatible conversion of legacy Plugin data is
+    required.
+-   API, DTO, persistence-model, and UI designs may change without
+    legacy compatibility guarantees.
+-   New tests must verify the public Plugin SDK and target behavior;
+    tests that merely preserve legacy behavior must be removed or
+    rewritten.
+-   This policy does not remove Snapshot/Publication or Plugin awareness
+    from them. Snapshot and Publication remain first-class and must be
+    reimplemented against the new Plugin architecture with no dependency
+    on legacy Plugin models or contracts.
+
 ## 3. Repository baseline: facts established from the inspected source
 
 This section records the baseline found in the uploaded `develop`
-source. It is not a description of the target architecture.
+source at commit
+`c936c4334aa8b9277620374d5b34f0ac4ecca542`. It is not a description of
+the target architecture and must not be confused with the last recorded
+`develop` integration state (`b8aba7d`) or the previous audit snapshot
+(`5304d8e`). Before implementation, re-inspect the current `develop`
+branch as required by `§18.1`.
+
+The previous audit was performed against the separate source snapshot
+`5304d8e`. It must not be treated as a complete audit of `b8aba7d` or of
+the latest repository state without a fresh repository review.
 
 ### 3.1 Solution and technology facts
 
@@ -579,7 +627,10 @@ implementation, but boundaries must remain.
                                                   diagnostics and lifecycle
 
   `BitWrite.OcelotConsole.Gateway.Ocelot`         Supported integration with Ocelot
-                                                  and registration/adapter APIs
+                                                  and registration APIs; its
+                                                  adapter is version-specific to
+                                                  Ocelot, not a legacy Plugin
+                                                  compatibility layer
 
   `BitWrite.OcelotConsole.SDK`                    Existing Management API Client;
                                                   keep distinct from Plugin authoring
@@ -601,7 +652,7 @@ src/
   BitWrite.OcelotConsole.Application/
   BitWrite.OcelotConsole.Infrastructure/
   BitWrite.OcelotConsole.Api/
-  BitWrite.OcelotConsole.Runtime/          # Existing Control Plane runtime adapters; clarify/rename if needed
+  BitWrite.OcelotConsole.Runtime/          # Existing Control Plane runtime integration; replace/rename legacy types
   BitWrite.OcelotConsole.SDK/              # Management API Client
 
   BitWrite.OcelotConsole.Plugin.Abstractions/
@@ -1047,7 +1098,9 @@ Start with the current repository baseline:
 
 Do not claim compatibility with other Ocelot versions just because the
 generated JSON appears similar. Support must be backed by a
-compatibility adapter and automated tests.
+version-specific Ocelot adapter and automated tests. This is not a
+legacy Plugin compatibility adapter and must not preserve old Plugin
+contracts.
 
 Future support may use a matrix:
 
@@ -1273,8 +1326,9 @@ Review current API/UI labels:
     configuration implementations from Gateway Runtime-installed
     capabilities.
 
-Do not break existing API consumers without a migration/deprecation
-plan.
+Because the product has no released API contract, redesign the API,
+DTOs, persistence model, and Dashboard directly. Do not preserve legacy
+Plugin API semantics or add compatibility shims for them.
 
 ------------------------------------------------------------------------
 
@@ -1427,11 +1481,12 @@ in one pass.
 3.  Create an architecture decision record for package boundaries and
     dependency direction.
 4.  Map all existing Plugin code and Dashboard/API use cases.
-5.  Preserve working behavior and identify migration risks.
+5.  Identify the product behavior to preserve, not the legacy Plugin
+    implementation that currently provides it.
 6.  Produce a dependency graph before adding new projects.
 
 **Exit criteria:** approved architecture diagram, package responsibility
-matrix, migration plan, and test plan.
+matrix, direct-replacement plan, and test plan.
 
 ### Phase 1 --- Public abstractions and manifest
 
@@ -1449,7 +1504,8 @@ matrix, migration plan, and test plan.
 **Exit criteria:** - Sample Plugin projects reference only public SDK
 packages. - No public contract leaks Domain/Application/Infrastructure
 types. - Contract tests verify manifest and capability validation. -
-Existing Configuration Plugin behavior remains covered.
+Rate Limiting product behavior is reimplemented against the public
+contracts, with no legacy contract test remaining.
 
 ### Phase 2 --- Configuration Plugin pipeline
 
@@ -1542,11 +1598,15 @@ absent or incompatible.
 4.  Add schema-based configuration editing/validation.
 5.  Add Gateway adoption/inventory visibility.
 6.  Add diagnostics and audit history.
-7.  Add migration for existing Redis Plugin records and Route bindings.
-8.  Maintain API compatibility or provide explicit versioned migration.
+7.  Replace existing Redis Plugin records and Route bindings with the
+    new lifecycle/capability model. Development data may be cleared; no
+    legacy data conversion is required.
+8.  Redesign the API, DTOs, and Dashboard without legacy Plugin
+    compatibility.
 
 **Exit criteria:** Operators can understand what is registered, what is
-deployed, what is configured, and what is active on each Gateway.
+deployed, what is configured, and what is active on each Gateway, with
+no legacy Plugin model or API remaining.
 
 ### Phase 7 --- Security, documentation, packaging, and release
 
@@ -1557,7 +1617,8 @@ deployed, what is configured, and what is active on each Gateway.
 5.  NuGet packaging and release automation.
 6.  Public developer documentation.
 7.  End-to-end samples and quick starts.
-8.  Migration guide from current `IOcelotPlugin`.
+8.  Removal/replacement guide for the current `IOcelotPlugin`
+    implementation.
 9.  Threat model and operational guide.
 10. Release checklist.
 
@@ -1566,22 +1627,31 @@ and operate Plugins using documented public contracts.
 
 ------------------------------------------------------------------------
 
-## 15. Migration requirements for existing implementation
+## 15. Direct replacement requirements for the legacy Plugin implementation
 
-Do not simply delete the current Plugin code. Migrate it.
+The current Plugin implementation is not a compatibility surface. It is
+legacy development code that must be replaced. Do not add adapters,
+deprecation shims, or compatibility layers.
 
 ### 15.1 Existing `IOcelotPlugin`
 
--   Treat it as the legacy Configuration Plugin contract.
--   Introduce the new public contract in a separate package.
--   Provide an adapter or migration path where practical.
--   Remove Domain dependency from Plugin packages.
+-   Treat it as legacy code to remove, not as a contract to support.
+-   Implement the new public Configuration Plugin contracts in their own
+    packages.
+-   Replace every production use of `IOcelotPlugin`,
+    `Domain.Plugins.PluginManifest`, `PluginRouteContext`,
+    `IPluginRegistry`, `PluginCatalog`, `PluginAssemblyLoader`, and
+    `PluginLoadContext`.
+-   Delete the legacy types, registrations, and their tests after the
+    replacement is complete.
+-   Do not create an adapter that lets legacy Plugins continue to run.
 -   Do not make Runtime Plugin implementations implement Configuration
     interfaces unless they actually provide those capabilities.
 
 ### 15.2 Existing Rate Limiting Plugin
 
-Refactor it into a proper example with explicit responsibilities.
+Rewrite the Rate Limiting sample directly against the public contracts.
+Do not migrate the old implementation for compatibility.
 
 The design must decide whether Rate Limiting is: - Configuration-only,
 relying on Ocelot's built-in rate limiting; or - Hybrid, with a Runtime
@@ -1595,9 +1665,12 @@ Fix the current mismatch between the sample Schema and parser. Every
 declared configuration field must be implemented or removed from the
 Schema.
 
+Remove the legacy sample project and its Domain reference, or replace it
+in place with a public-SDK sample. No legacy sample may remain.
+
 ### 15.3 Existing Plugin Aggregate and Redis persistence
 
-Review the current Aggregate and Redis record model. Separate: - Plugin
+Replace the current Aggregate and Redis record model. Separate: - Plugin
 package/manifest metadata. - Control Plane registration state. -
 Configuration state. - Capability declarations. - Runtime
 deployment/inventory (owned by Gateway reports). - Snapshot
@@ -1606,12 +1679,17 @@ lock/provenance.
 Do not store an assumed Gateway deployment state in the Control Plane
 Plugin Aggregate without a source of truth from Gateway inventory.
 
-Provide migration for existing Redis records. Preserve existing Plugin
-IDs and Route bindings where possible.
+No backward compatibility with legacy records is required. Existing
+development Redis data may be cleared or replaced. Remove
+`PluginCapability`, the legacy `PluginScope`/`CapabilityScope`
+conflation, and legacy `IOcelotPlugin` metadata from the target model.
+Do not preserve legacy Plugin IDs or Route bindings unless they are
+recreated under the new model.
 
 ### 15.4 Existing API and Dashboard
 
-Preserve current management functionality while changing semantics.
+Redesign the management API and Dashboard directly around the new Plugin
+and Capability model. No legacy API/DTO/UI compatibility is required.
 
 -   Do not show "Installed" when only Control Plane metadata is
     registered.
@@ -1621,6 +1699,9 @@ Preserve current management functionality while changing semantics.
 -   Surface missing runtime dependencies.
 -   Show actual Plugin versions reported by Gateways.
 -   Do not let a UI-only state imply a successful package deployment.
+-   Replace plugin-ID-based binding assumptions with capability binding.
+-   Remove legacy DTO fields, routes, and UI states rather than keeping
+    compatibility shims.
 
 ------------------------------------------------------------------------
 
@@ -1640,6 +1721,8 @@ The implementation is incomplete until tests cover the following.
 -   Duplicate and cyclic dependencies.
 -   Configuration schema validity.
 -   Public package dependency boundaries.
+-   Architecture tests proving legacy Plugin contracts and registrations
+    are absent from production and public packages.
 
 ### 16.2 Configuration pipeline tests
 
@@ -1749,7 +1832,10 @@ It is complete only when all of the following are true:
 -   [ ] Failed activation retains the last known-good release.
 -   [ ] Rollback restores the exact historical Plugin configuration and
     lock.
--   [ ] Existing Plugin data and Route bindings have a migration path.
+-   [ ] Legacy Plugin contracts, models, registrations, API/DTOs, UI,
+    samples, and tests are removed or rewritten.
+-   [ ] No adapter or compatibility layer preserves the legacy Plugin
+    architecture.
 -   [ ] Dashboard distinguishes Control Plane registration from Gateway
     deployment/activation.
 -   [ ] Security, trust, diagnostics, audit, and package provenance are
@@ -1786,7 +1872,7 @@ implementation work.
 4.  Make the smallest coherent change.
 5.  Build and run targeted tests after each meaningful change.
 6.  Run broader tests before closing a phase.
-7.  Update docs and migration notes with code changes.
+7.  Update docs and replacement notes with code changes.
 8.  Report exact commands and actual outcomes.
 9.  Do not mark a task complete when tests were not run.
 10. Do not move to a later phase while a foundational contract is
@@ -1812,7 +1898,12 @@ implementation work.
 -   Do not claim a Plugin is deployed/active based only on a Control
     Plane Redis record.
 -   Do not store secrets in Plugin JSON, Snapshot artifacts, or logs.
--   Avoid broad breaking changes without a migration strategy.
+-   Replace legacy Plugin architecture directly. No backward
+    compatibility, adapter, compatibility layer, or legacy data
+    conversion is required.
+-   Remove legacy Plugin code, API/DTOs, persistence models, UI, samples,
+    and tests rather than preserving them alongside the new
+    architecture.
 
 ### 18.4 Ocelot and framework constraints
 
@@ -1851,8 +1942,9 @@ Before coding, the agent should state:
 2.  **Gap:** why current implementation does not meet the target.
 3.  **Proposed change:** contracts and responsibilities.
 4.  **Affected projects/files:** exact list.
-5.  **Compatibility/migration impact:** existing API/data/package
-    implications.
+5.  **Replacement/compatibility impact:** which legacy Plugin
+    code/API/data is removed, and which public SDK or Ocelot
+    compatibility surfaces remain relevant.
 6.  **Tests:** expected new and existing tests.
 7.  **Acceptance criteria:** observable proof of completion.
 

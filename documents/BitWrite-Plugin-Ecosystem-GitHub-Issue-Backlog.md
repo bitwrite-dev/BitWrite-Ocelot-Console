@@ -4,8 +4,15 @@
 > Architecture & Implementation Blueprint.\
 > **Repository:** `bitwrite-dev/BitWrite-Ocelot-Console`\
 > **Target branch:** `develop`\
-> **Baseline recorded in architecture blueprint:** commit
-> `c936c4334aa8b9277620374d5b34f0ac4ecca542`\
+> **Historical baseline recorded in architecture blueprint:** commit
+> `c936c4334aa8b9277620374d5b34f0ac4ecca542` (source inspected for the
+> Blueprint; not necessarily the current `develop` HEAD)\
+> **Last recorded `develop` integration state:** commit `b8aba7d` (PR
+> #825 merge, as of the last documentation report; re-check before
+> treating it as current)\
+> **Previous audit source snapshot:** commit `5304d8e` (historical audit
+> scope only; not a full audit of `b8aba7d` or the current `develop`
+> branch)\
 > **Target framework / Ocelot baseline:** .NET 10 / Ocelot 18.0.0\
 > **Document role:** Tell an AI coding agent how to create a complete,
 > dependency-aware GitHub issue backlog. It is not an instruction to
@@ -54,6 +61,10 @@ Use these sources in this order:
     identified as recommendations and must not silently change approved
     decisions.
 
+The commit identifiers in this document are provenance, not claims
+about the current `develop` HEAD. Re-inspect the branch before creating
+issues or treating any recorded commit as current.
+
 If the current repository has changed since the recorded baseline:
 
 -   Re-check the relevant projects, types, APIs, tests, package
@@ -98,6 +109,13 @@ The following decisions are already approved:
     inventory and compatibility.
 -   Public Plugin SDK contracts must not expose internal
     Domain/Application/Infrastructure types.
+-   The legacy Plugin architecture is replaced directly. BitWrite
+    Ocelot Console has no official release, so no backward
+    compatibility, adapter, compatibility layer, or legacy data
+    conversion is required. Legacy contracts, models, registrations,
+    API/DTOs, UI, samples, and tests must be removed or rewritten.
+-   Snapshot and Publication remain Plugin-aware. Only their dependency
+    on legacy Plugin models and contracts is removed.
 -   Do not introduce MediatR or abstractions named Mediator, Message,
     IRequest, or IRequestHandler.
 
@@ -218,7 +236,9 @@ Every implementation issue must include:
 8.  **Dependencies:** planning keys and, after creation, GitHub issue
     links.
 9.  **Documentation impact:** if any.
-10. **Migration/compatibility impact:** if any.
+10. **Replacement/compatibility impact:** which legacy Plugin
+    code/API/data is removed, and which public SDK or Ocelot
+    compatibility surfaces remain relevant.
 
 Avoid vague tasks such as "improve Plugin architecture", "implement
 Runtime", or "fix Snapshot". Split them into deliverable outcomes.
@@ -230,8 +250,8 @@ Runtime", or "fix Snapshot". Split them into deliverable outcomes.
 # EPIC PE-EPIC-00 --- Plugin Ecosystem: Baseline, Architecture Decisions & Delivery Plan
 
 **Goal:** Confirm the implementation plan against the latest repository
-and lock package boundaries, compatibility rules, and migration strategy
-before foundational code changes begin.
+and lock package boundaries, compatibility rules, and the direct
+legacy-replacement strategy before foundational code changes begin.
 
 **Depends on:** None.
 
@@ -321,9 +341,9 @@ repository may have moved since the inspected archive.
 -   The decision is based on Ocelot 18.0.0 package/source, not
     assumptions.
 
-## PE-00.04 --- Define Plugin lifecycle, compatibility and migration decisions
+## PE-00.04 --- Define Plugin lifecycle, compatibility and direct-replacement decisions
 
-**Status:** Deferred (issue #770). ADR-0002 remains Proposed; do not treat it as approved.
+**Status:** Required (issue #770, previously deferred). Must be completed before legacy removal begins. ADR-0002 remains Proposed; do not treat it as approved.
 
 **Type:** Architecture · **Priority:** P0
 
@@ -334,15 +354,21 @@ repository may have moved since the inspected archive.
 -   Define Plugin and Capability lifecycle terms.
 -   Define compatibility dimensions: Plugin package, Manifest,
     Capability contract, SDK, BitWrite, .NET, Ocelot.
--   Define how existing `IOcelotPlugin`, Redis records, Route bindings,
-    API consumers, and Dashboard behavior will migrate.
+-   Define the direct-replacement inventory for legacy `IOcelotPlugin`,
+    Redis records, Route bindings, API/DTOs, Dashboard behavior,
+    samples, and tests.
+-   State explicitly that no backward compatibility, adapter,
+    compatibility layer, or legacy data conversion is required.
 -   Define required vs optional capability semantics.
 
 ### Acceptance criteria
 
 -   Lifecycle state diagrams are documented.
--   Compatibility policy is documented.
--   Existing-to-target migration mapping is documented.
+-   Compatibility policy is documented for the new architecture only.
+-   Legacy-to-target replacement inventory and deletion plan are
+    documented.
+-   No adapter or compatibility layer is permitted for legacy Plugin
+    contracts.
 -   Required/optional behavior is unambiguous.
 -   Any unresolved product decision is listed explicitly rather than
     assumed.
@@ -440,7 +466,7 @@ Deprecation/retirement metadata.
 
 ## PE-01.04 --- Define Configuration Plugin public contracts
 
-**Status:** Implementation complete (issue #774) on `feature/pe-01-04-configuration-plugin-contracts`; 74 contract tests passing. Pending review/merge.
+**Status:** Completed (issue #774, PR #823, merge commit `b143582`). 74 contract tests passing.
 
 **Type:** Feature · **Priority:** P0
 
@@ -463,7 +489,7 @@ Deprecation/retirement metadata.
 
 ## PE-01.05 --- Define Gateway Runtime Plugin public contracts
 
-**Status:** Implementation complete (issue #775) on `feature/pe-01-05-gateway-runtime-plugin-contracts`; 69 contract tests passing. Pending review/merge.
+**Status:** Completed (issue #775, PR #824, merge commit `ee6eaee`). 69 contract tests passing.
 
 **Type:** Feature · **Priority:** P0
 
@@ -489,7 +515,7 @@ Deprecation/retirement metadata.
 
 ## PE-01.06 --- Define capability dependency and ordering metadata
 
-**Status:** Implementation complete (issue #776) on `feature/pe-01-06-capability-dependency-ordering`; 197 Plugin Abstractions tests passing. Pending review/merge.
+**Status:** Completed (issue #776, PR #825, merge commit `b8aba7d`). 197 Plugin Abstractions tests passing.
 
 **Type:** Feature · **Priority:** P1
 
@@ -540,26 +566,33 @@ omission.
 
 **Depends on:** PE-EPIC-01.
 
-## PE-02.01 --- Replace legacy Domain Plugin contract with public-contract adapter
+## PE-02.01 --- Replace the legacy Domain Plugin pipeline with public Configuration Plugin contracts
 
 **Type:** Refactor · **Priority:** P0
 
 ### Scope
 
--   Adapt the existing Control Plane loader/catalog to the new public
-    Configuration Plugin contract.
--   Preserve existing Rate Limiting behavior during migration.
+-   Replace the existing Control Plane loader/catalog and configuration
+    contribution path with the new public Configuration Plugin contracts.
+-   Reimplement the Rate Limiting product behavior against the public
+    contracts; do not preserve the legacy implementation.
 -   Avoid exposing Domain types through the public SDK.
--   Provide a migration/deprecation strategy for legacy `IOcelotPlugin`.
+-   Remove the legacy `IOcelotPlugin` production path rather than
+    adapting or deprecating it.
+-   Split this issue if replacement and removal are too large for one
+    focused PR.
 
 ### Acceptance criteria
 
--   Control Plane can discover and execute a Plugin using the new public
+-   Control Plane discovers and executes a Plugin using the new public
     contract.
--   Existing sample behavior remains covered.
--   No new third-party Plugin needs a Domain project reference.
--   Legacy contract usage is either adapted or explicitly deprecated
-    with a migration path.
+-   Rate Limiting behavior is covered by new contract-based tests.
+-   No third-party Plugin needs a Domain project reference.
+-   Production no longer uses `IOcelotPlugin`,
+    `Domain.Plugins.PluginManifest`, `PluginRouteContext`,
+    `IPluginRegistry`, `PluginCatalog`, `PluginAssemblyLoader`, or
+    `PluginLoadContext`.
+-   No adapter or compatibility layer for the legacy contract exists.
 
 ## PE-02.02 --- Implement strict Manifest discovery and Plugin catalog validation
 
@@ -571,9 +604,11 @@ omission.
 -   Reject duplicate Plugin and Capability IDs.
 -   Report constructor/initialization/load failures rather than silently
     swallowing them.
--   Define deterministic discovery behavior.
+-   Define deterministic discovery behavior based on the public Manifest.
 -   Separate discovery/availability from persisted Control Plane
     registration state.
+-   Remove the legacy `PluginCatalog`, `PluginAssemblyLoader`,
+    `PluginLoadContext`, and `PluginsOptions` production path.
 -   Do not treat the current top-level DLL scan as a complete package
     manager.
 
@@ -583,6 +618,7 @@ omission.
 -   Duplicate identifiers produce actionable diagnostics.
 -   Catalog output is deterministic.
 -   Discovery status is visible to application services.
+-   Legacy loader/catalog types have no production references.
 -   Tests cover malformed manifests, load errors, duplicates, and
     unavailable dependencies.
 
@@ -655,17 +691,20 @@ omission.
 -   Conflicts cannot be silently overwritten.
 -   Precedence is documented and tested.
 
-## PE-02.06 --- Enforce required/optional Plugin binding resolution
+## PE-02.06 --- Enforce required/optional Capability binding resolution
 
 **Type:** Bug / Feature · **Priority:** P0
 
 ### Context
 
 Current configuration generation may silently skip a Plugin that is
-missing, disabled, or absent from the in-memory catalog.
+missing, disabled, or absent from the in-memory catalog. The current
+binding model is also plugin-ID based, while the target model binds
+capabilities.
 
 ### Scope
 
+-   Replace plugin-ID-based bindings with capability bindings.
 -   Validate every Route/Service/Gateway binding against
     installed/available Plugin and Capability state.
 -   Add required/optional semantics.
@@ -676,18 +715,21 @@ missing, disabled, or absent from the in-memory catalog.
 
 ### Acceptance criteria
 
--   Required missing/disabled Plugin causes validation failure.
--   Optional missing Plugin produces an explicit warning.
+-   Required missing/disabled Capability causes validation failure.
+-   Optional missing Capability produces an explicit warning.
 -   No required configuration contribution is silently omitted.
--   Tests cover missing, disabled, unknown, and optional bindings.
+-   No production path depends on legacy plugin-ID bindings.
+-   Tests cover missing, disabled, unknown, and optional capability
+    bindings.
 
-## PE-02.07 --- Refactor Rate Limiting sample as a contract-compliant Configuration Plugin
+## PE-02.07 --- Replace Rate Limiting sample with a contract-compliant Configuration Plugin
 
 **Type:** Refactor / Testing · **Priority:** P1
 
 ### Scope
 
--   Migrate sample to public SDK contracts.
+-   Rewrite the sample directly against public SDK contracts; do not
+    carry the legacy implementation forward.
 -   Resolve mismatch between advertised schema and fields actually
     consumed.
 -   Decide whether current sample is Configuration-only (native Ocelot
@@ -695,15 +737,76 @@ missing, disabled, or absent from the in-memory catalog.
     behavior.
 -   Do not claim Consumer-aware partitioning until Runtime support
     exists.
+-   Remove the legacy sample project and its Domain reference, or replace
+    it in place with a public-SDK sample.
 -   Add sample documentation.
 
 ### Acceptance criteria
 
 -   Sample references only public Plugin SDK packages.
+-   No `IOcelotPlugin`, Domain, or legacy sample code remains.
 -   Every schema field is implemented or removed.
 -   Valid sample configuration generates expected Ocelot 18 JSON.
 -   Invalid settings produce validation errors.
 -   Sample category/capabilities accurately describe delivered behavior.
+
+## PE-02.08 --- Final Legacy Cleanup & Architecture Enforcement
+
+**Type:** Refactor / Architecture Enforcement · **Priority:** P0
+
+**Depends on:** PE-02.01, PE-02.02, PE-02.06, PE-02.07, PE-03.07,
+PE-05.01, PE-05.03, PE-05.04, PE-05.06, PE-05.07, PE-05.08, PE-06.01,
+PE-06.02, PE-06.03, PE-06.05, PE-06.07.
+
+### Scope
+
+-   Perform a final repository-wide review for any legacy Plugin
+    architecture residue that remains after the owner issues are
+    complete.
+-   Remove only leftover references or implementation that the owner
+    issues did not remove. Do not reimplement, replace, or re-specify
+    work owned by those issues.
+-   Verify that no unintended dependency remains on legacy Plugin
+    contracts, models, loader, catalog, API, DTOs, Dashboard,
+    persistence, Snapshot/Publication, or samples.
+-   Add or complete architecture tests that fail if legacy Plugin
+    contracts, models, registrations, loader/catalog, API/DTO fields,
+    Dashboard states, persistence records, sample code, or compatibility
+    shims return.
+-   Review final implementation against the Blueprint and the
+    direct-replacement policy, and record the evidence.
+-   If an owner issue is incomplete, block this issue and report the gap
+    to that owner instead of taking over its scope.
+
+### Out of scope
+
+-   Replacing the legacy Configuration Plugin pipeline (PE-02.01).
+-   Replacing legacy discovery, loader, or catalog behavior (PE-02.02).
+-   Rewriting the Rate Limiting sample (PE-02.07).
+-   Implementing Plugin-aware Snapshot or Publication behavior
+    (PE-05.x).
+-   Replacing Plugin Domain/Persistence, API/commands, Dashboard catalog,
+    Route Wizard binding, or Plugin records/bindings (PE-06.x).
+-   Redesigning the approved architecture or adding new capabilities.
+-   Adding backward compatibility, an adapter, or a compatibility layer.
+
+### Acceptance criteria
+
+-   Every dependency issue listed above is complete before this issue
+    starts.
+-   A repository-wide review finds no unintended legacy Plugin reference
+    in production, tests, samples, Dashboard, API/DTOs, persistence,
+    Snapshot/Publication, or public packages.
+-   No adapter, compatibility layer, shim, or legacy data conversion
+    exists.
+-   Snapshot and Publication remain Plugin-aware and use only the new
+    Plugin model and contracts.
+-   Architecture tests enforce the absence of legacy Plugin artifacts
+    and prevent them from returning.
+-   The final build and relevant test suites pass.
+-   The final compliance review against the Blueprint is recorded; any
+    remaining owner-scoped work is reported back to its owning issue,
+    not absorbed into PE-02.08.
 
 ------------------------------------------------------------------------
 
@@ -860,7 +963,8 @@ first.
 -   Report compatibility and initialization status.
 -   Keep actual deployment state sourced from Gateway reports, not
     Control Plane assumptions.
--   Define backward compatibility for existing Gateway nodes.
+-   Replace any legacy Gateway registration payload or inventory field
+    that depends on the old Plugin model.
 
 ### Acceptance criteria
 
@@ -868,8 +972,9 @@ first.
 -   Inventory distinguishes installed, registered, initialized, and
     healthy states.
 -   Missing/failed capability is visible.
--   Existing Gateway registration behavior remains compatible through
-    migration/versioning.
+-   No backward compatibility with legacy Plugin inventory or
+    registration data is required.
+-   Legacy Plugin inventory fields have no production references.
 
 ------------------------------------------------------------------------
 
@@ -1008,8 +1113,9 @@ Define a Snapshot containing: - Standard `ocelot.json`. -
 `manifest.json` for Plugin/capability lock, compatibility, digests, and
 artifact hashes.
 
-Define format versioning, canonicalization, serialization, and backward
-compatibility.
+Define format versioning, canonicalization, and serialization. No
+backward compatibility with the legacy Snapshot content model is
+required.
 
 ### Acceptance criteria
 
@@ -1019,6 +1125,7 @@ compatibility.
 -   Manifest locks exact Plugin/capability versions and compatibility
     data.
 -   Format supports deterministic hashing.
+-   No legacy Plugin-as-internal-configuration fields remain.
 
 ## PE-05.02 --- Introduce unified pending-change tracking for Plugin state
 
@@ -1068,6 +1175,10 @@ Configuration draft flags but does not account for Plugin-only changes.
 -   Hash covers all artifact parts.
 -   Snapshot is immutable and reproducible.
 -   No raw secret appears in artifacts or logs.
+-   Lock metadata is generated from the public Manifest/Capability
+    model, not from legacy Plugin records or `PluginConfigurations`
+    heuristics.
+-   No legacy Plugin model is required to interpret the Snapshot.
 
 ## PE-05.04 --- Implement complete Plugin-aware Snapshot validation
 
@@ -1087,6 +1198,10 @@ lock completeness.
 -   Required capabilities cannot be silently omitted.
 -   Diagnostics identify Plugin, Capability, and failing configuration
     path.
+-   `PluginManifestValidator` and `CapabilityDependencyValidator` are
+    invoked by the production validation path.
+-   No legacy Plugin contract or legacy capability model is used for
+    validation.
 -   Tests cover missing, disabled, invalid, incompatible, and
     conflicting capabilities.
 
@@ -1132,7 +1247,8 @@ lock completeness.
 -   Preflight results identify affected Gateway and missing/incompatible
     capability.
 -   Multi-node inventory differences are tested.
--   Existing publication behavior has a migration path.
+-   Existing publication tests are rewritten for Plugin-aware behavior;
+    no legacy Plugin compatibility path is retained.
 
 ## PE-05.07 --- Make rollback restore exact Plugin lock and Runtime configuration
 
@@ -1151,6 +1267,8 @@ lock completeness.
     configuration.
 -   Plugin versions/digests match the historical lock.
 -   Incompatible rollback is rejected with clear diagnostics.
+-   Rollback never reinterprets historical artifacts through the legacy
+    Plugin model.
 -   Tests cover rollback after Plugin upgrade/configuration change.
 
 ## PE-05.08 --- Add Snapshot and Publication integration test matrix for Plugins
@@ -1167,7 +1285,9 @@ Rollback. - Existing non-Plugin Snapshot/Publication regression.
 ### Acceptance criteria
 
 -   Automated integration tests cover the above cases.
--   Existing Snapshot/Publication tests remain valid or are migrated.
+-   Existing Snapshot/Publication tests are rewritten for the new
+    Plugin-aware architecture; no legacy Plugin compatibility test is
+    retained.
 -   Test results are recorded in CI.
 
 ------------------------------------------------------------------------
@@ -1186,21 +1306,26 @@ validation are prerequisites for full Gateway status UI.
 
 ### Scope
 
--   Review Plugin Aggregate and Redis persistence.
+-   Replace the legacy Plugin Aggregate and Redis persistence with the
+    new Plugin/Capability model.
 -   Separate Manifest/metadata, Control Plane registration,
     configuration, Capability state, and Gateway-reported
     deployment/inventory.
 -   Do not store assumed Gateway deployment state without Gateway
     evidence.
+-   Remove `PluginCapability`, legacy `PluginScope`/`CapabilityScope`
+    conflation, and legacy `IOcelotPlugin` metadata.
 -   Define lifecycle transitions and invariants.
 
 ### Acceptance criteria
 
 -   Domain model distinguishes Control Plane availability from Gateway
     deployment.
--   Redis model/migration is documented.
+-   Redis model replacement is documented; no legacy data conversion is
+    required.
 -   State transitions are explicit and tested.
--   Existing Plugin records have a safe migration path.
+-   No legacy Plugin record model remains in production code.
+-   Development Redis data may be cleared or replaced.
 
 ## PE-06.02 --- Correct Plugin management API lifecycle semantics
 
@@ -1208,12 +1333,14 @@ validation are prerequisites for full Gateway status UI.
 
 ### Scope
 
--   Review Install, Enable, Disable, Upgrade, Uninstall endpoints and
-    commands.
+-   Redesign Install, Enable, Disable, Upgrade, Uninstall endpoints and
+    commands around the new lifecycle.
 -   Rename or redefine operations to reflect actual behavior.
 -   Do not imply that Control Plane registration installs a NuGet
     package into Gateway.
--   Preserve API compatibility or provide versioning/deprecation.
+-   Remove legacy API/DTO fields and command dependencies on
+    `IPluginRegistry`/`IOcelotPlugin`.
+-   Do not preserve legacy Plugin API compatibility.
 -   Return explicit validation and lifecycle diagnostics.
 
 ### Acceptance criteria
@@ -1223,7 +1350,9 @@ validation are prerequisites for full Gateway status UI.
     actual metadata/state.
 -   Uninstall semantics are explicit.
 -   API tests cover lifecycle transitions and invalid transitions.
--   Migration/deprecation notes are available.
+-   No API or command uses the legacy Plugin registry or contract.
+-   Replacement notes are available; no deprecation compatibility layer
+    is required.
 
 ## PE-06.03 --- Redesign Plugin catalog UI around Plugin and Capability state
 
@@ -1244,6 +1373,8 @@ Required by Draft/Published configuration indicators.
 -   Capability details are discoverable.
 -   Missing/incompatible Runtime packages are clearly shown.
 -   UI consumes actual API data rather than inferred local state.
+-   Legacy "Installed Plugin" and plugin-ID capability assumptions are
+    removed.
 
 ## PE-06.04 --- Implement schema-driven Plugin configuration editor
 
@@ -1286,6 +1417,8 @@ Required by Draft/Published configuration indicators.
 -   Invalid capability binding is blocked or explicitly marked invalid.
 -   Runtime availability is visible.
 -   Configuration preview matches Snapshot builder output.
+-   No legacy plugin-ID binding or compatibility state remains in the
+    wizard.
 -   Route Wizard tests cover missing and unsupported capabilities.
 
 ## PE-06.06 --- Add Gateway Plugin inventory and activation status views
@@ -1307,27 +1440,28 @@ Required by Draft/Published configuration indicators.
 -   Plugin activation failures are actionable.
 -   Multi-node status is clear.
 
-## PE-06.07 --- Migrate existing Plugin records and Route bindings
+## PE-06.07 --- Replace existing Plugin records and Route bindings
 
-**Type:** Migration / Testing · **Priority:** P1
+**Type:** Refactor / Testing · **Priority:** P1
 
 ### Scope
 
--   Migrate current Redis Plugin records and Route bindings to the new
+-   Replace current Redis Plugin records and Route bindings with the new
     lifecycle/capability model.
--   Preserve IDs and configuration where possible.
--   Handle legacy `IOcelotPlugin` metadata.
--   Provide rollback or backup strategy.
--   Document any manual intervention.
+-   Do not preserve legacy IDs, configuration, or bindings for
+    compatibility.
+-   Remove legacy `IOcelotPlugin` metadata and `PluginCapability` data
+    from the model.
+-   Clear or replace development Redis data where needed.
+-   Document any manual reset required for development environments.
 
 ### Acceptance criteria
 
--   Migration is idempotent.
--   Existing valid configuration is preserved.
--   Invalid/unsupported legacy bindings are reported, not silently
-    deleted.
--   Migration tests cover representative existing data.
--   Rollback/recovery procedure is documented.
+-   No legacy Plugin record or Route binding model remains.
+-   No legacy data conversion or compatibility layer is required.
+-   New tests use only the new lifecycle/capability model.
+-   Legacy Plugin metadata is not accepted by the new API.
+-   Development data reset procedure is documented.
 
 ------------------------------------------------------------------------
 
@@ -1438,7 +1572,8 @@ responsibilities.
     internal BitWrite source.
 -   All code samples compile.
 -   Package names and APIs match released SDK.
--   Migration guide from legacy Plugin contract is included.
+-   Removal/replacement guide for the legacy Plugin contract is included;
+    it must not present an adapter or compatibility path.
 
 ## PE-07.06 --- Provide complete sample Plugin projects
 
@@ -1541,8 +1676,20 @@ Important sequencing details:
 
 -   PE-00.03 must precede implementation of Ocelot-specific Runtime
     integration.
+-   PE-00.04 must define the direct-replacement inventory and deletion
+    policy before legacy removal begins.
 -   PE-01.01 through PE-01.05 must establish public contract boundaries
     before dependent implementation.
+-   PE-02.01 must replace the legacy Control Plane path before PE-02.08
+    performs final cleanup.
+-   PE-02.08 is a cross-epic final gate despite living under PE-EPIC-02.
+    It must run only after all of its owner issues complete:
+    PE-02.01, PE-02.02, PE-02.06, PE-02.07, PE-03.07, PE-05.01,
+    PE-05.03, PE-05.04, PE-05.06, PE-05.07, PE-05.08, PE-06.01,
+    PE-06.02, PE-06.03, PE-06.05, and PE-06.07.
+-   PE-02.08 must not absorb incomplete work from an owner issue. If any
+    owner issue is unfinished, stop PE-02.08 and return the gap to that
+    issue.
 -   PE-02.03 and PE-02.06 are prerequisites for reliable Plugin-aware
     Snapshot validation.
 -   PE-03.07 (Gateway inventory) is required before full Publication
@@ -1573,8 +1720,11 @@ dependency constraints.
 -   Use cancellation tokens for asynchronous APIs.
 -   Do not use `.Result` or `.Wait()` in async paths.
 -   Deterministic output, composition, ordering, and hashing.
--   Explicit migration strategy for existing API, Redis data, and Route
-    bindings.
+-   Direct-replacement rule: remove legacy Plugin contracts, models,
+    registrations, API/DTOs, UI, samples, and tests. Do not add an
+    adapter, compatibility layer, or legacy data conversion.
+-   Snapshot and Publication remain Plugin-aware; only their dependency
+    on legacy Plugin models is removed.
 -   Verify Ocelot 18 APIs before use.
 -   Tests must run against the exact supported package versions.
 -   In-process Plugins are trusted code, not sandboxed code.
@@ -1634,7 +1784,9 @@ No issue has an unresolved or circular dependency. - No two issues have
 materially overlapping scope. - Every implementation issue has testable
 acceptance criteria. - P0 work is ordered correctly. - No issue
 instructs the agent to reverse an approved architecture decision. - No
-implementation has been started.
+issue requires backward compatibility, an adapter, or a compatibility
+layer for the legacy Plugin architecture. - No implementation has been
+started.
 
 ## Step 7 --- Report only
 
@@ -1671,7 +1823,7 @@ architecture blueprint:
 > Create the Epic issues first, then create the implementation issues in
 > dependency order. Each issue must have a clear goal, current-code
 > context, bounded scope, out-of-scope notes, relevant source paths,
-> acceptance criteria, test expectations, migration impact, and
+> acceptance criteria, test expectations, replacement impact, and
 > dependencies. Link child issues to their Epics and dependencies to one
 > another.
 >
@@ -1681,6 +1833,13 @@ architecture blueprint:
 > Configuration/Runtime/Hybrid categories, multi-capability Plugins,
 > separate Control Plane and Gateway contracts, and Plugin-aware
 > immutable Snapshot/Publication.
+>
+> Apply the direct-replacement policy: the legacy Plugin architecture
+> has no released compatibility surface. Remove or rewrite its
+> contracts, models, registrations, API/DTOs, UI, samples, and tests.
+> Do not create adapters, compatibility layers, or legacy data
+> conversion. Snapshot/Publication remain Plugin-aware and must be
+> implemented against the new model.
 >
 > Treat the architecture blueprint as the target and the current
 > repository as the evidence for current state. If the code has changed,
@@ -1720,6 +1879,11 @@ The backlog-generation task is complete when:
 -   [ ] Issues reflect current source rather than blindly copying the
     old baseline.
 -   [ ] The approved architecture has not been silently changed.
+-   [ ] No issue requires backward compatibility, an adapter, or a
+    compatibility layer for the legacy Plugin architecture.
+-   [ ] Legacy removal/rewrite is explicitly owned by an issue.
+-   [ ] Snapshot and Publication remain Plugin-aware with no dependency
+    on legacy Plugin models.
 -   [ ] The backlog is ordered for incremental delivery.
 -   [ ] No code has been modified and no implementation has started.
 -   [ ] The product owner has a clear first issue to approve and start.
