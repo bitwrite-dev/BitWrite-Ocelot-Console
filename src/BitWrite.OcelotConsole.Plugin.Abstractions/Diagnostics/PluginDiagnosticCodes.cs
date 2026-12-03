@@ -24,4 +24,144 @@ public static class PluginDiagnosticCodes
     /// A version value is not a valid Semantic Versioning 2.0.0 value.
     /// </summary>
     public const string InvalidSemanticVersion = "plugin.version.invalid";
+
+    /// <summary>
+    /// A Plugin Manifest is missing.
+    /// </summary>
+    public const string MissingManifest = "plugin.manifest.missing";
+
+    /// <summary>
+    /// The Manifest schema version is missing.
+    /// </summary>
+    public const string MissingManifestVersion = "plugin.manifest.schemaVersion.missing";
+
+    /// <summary>
+    /// The Manifest schema version is not in the required <c>major.minor</c> form.
+    /// </summary>
+    public const string InvalidManifestVersion = "plugin.manifest.schemaVersion.invalid";
+
+    /// <summary>
+    /// The Manifest schema version is valid but is not supported by this host.
+    /// </summary>
+    public const string UnsupportedManifestVersion = "plugin.manifest.schemaVersion.unsupported";
+
+    /// <summary>
+    /// The Plugin name is missing.
+    /// </summary>
+    public const string MissingPluginName = "plugin.manifest.name.missing";
+
+    /// <summary>
+    /// The Plugin package version is missing.
+    /// </summary>
+    public const string MissingPackageVersion = "plugin.manifest.packageVersion.missing";
+
+    /// <summary>
+    /// The Plugin package version is not a valid Semantic Versioning 2.0.0 value.
+    /// </summary>
+    public const string InvalidPackageVersion = "plugin.manifest.packageVersion.invalid";
+
+    /// <summary>
+    /// The Plugin publisher is missing.
+    /// </summary>
+    public const string MissingPublisher = "plugin.manifest.publisher.missing";
+
+    /// <summary>
+    /// The Plugin license metadata is present but empty.
+    /// </summary>
+    public const string InvalidLicense = "plugin.manifest.license.invalid";
+
+    /// <summary>
+    /// A Manifest URL is not an absolute HTTP or HTTPS URL.
+    /// </summary>
+    public const string InvalidManifestUrl = "plugin.manifest.url.invalid";
+
+    /// <summary>
+    /// The Plugin package ID is malformed.
+    /// </summary>
+    public const string InvalidPackageId = "plugin.manifest.packageId.invalid";
+
+    /// <summary>
+    /// The Plugin package digest is present but empty.
+    /// </summary>
+    public const string InvalidPackageDigest = "plugin.manifest.packageDigest.invalid";
+
+    /// <summary>
+    /// The Plugin compatibility declaration is missing.
+    /// </summary>
+    public const string MissingCompatibility = "plugin.manifest.compatibility.missing";
+
+    /// <summary>
+    /// The minimum BitWrite version is missing.
+    /// </summary>
+    public const string MissingBitWriteVersion = "plugin.manifest.compatibility.bitwrite.missing";
+
+    /// <summary>
+    /// The minimum BitWrite version is not a valid Semantic Versioning 2.0.0 value.
+    /// </summary>
+    public const string InvalidBitWriteVersion = "plugin.manifest.compatibility.bitwrite.invalid";
+
+    /// <summary>
+    /// No supported target frameworks are declared.
+    /// </summary>
+    public const string MissingTargetFrameworks = "plugin.manifest.compatibility.framework.missing";
+
+    /// <summary>
+    /// A supported target framework is malformed.
+    /// </summary>
+    public const string InvalidTargetFramework = "plugin.manifest.compatibility.framework.invalid";
+
+    /// <summary>
+    /// No supported Ocelot versions are declared.
+    /// </summary>
+    public const string MissingOcelotVersions = "plugin.manifest.compatibility.ocelot.missing";
+
+    /// <summary>
+    /// A supported Ocelot version is not a valid Semantic Versioning 2.0.0 value.
+    /// </summary>
+    public const string InvalidOcelotVersion = "plugin.manifest.compatibility.ocelot.invalid";
+
+    /// <summary>
+    /// No Capabilities are declared.
+    /// </summary>
+    public const string MissingCapabilities = "plugin.manifest.capabilities.missing";
+
+    /// <summary>
+    /// A Capability ID is declared more than once in the Manifest.
+    /// </summary>
+    public const string DuplicateCapabilityId = "plugin.manifest.capability.duplicate";
+
+    /// <summary>
+    /// A dependency Plugin ID is missing or malformed.
+    /// </summary>
+    public const string InvalidDependencyPluginId = "plugin.manifest.dependency.id.invalid";
+
+    /// <summary>
+    /// A dependency Plugin ID is declared more than once in the Manifest.
+    /// </summary>
+    public const string DuplicateDependencyId = "plugin.manifest.dependency.duplicate";
+
+    /// <summary>
+    /// A Plugin declares a dependency on itself.
+    /// </summary>
+    public const string SelfDependency = "plugin.manifest.dependency.self";
+
+    /// <summary>
+    /// A dependency minimum version is not a valid Semantic Versioning 2.0.0 value.
+    /// </summary>
+    public const string InvalidDependencyVersion = "plugin.manifest.dependency.version.invalid";
+
+    /// <summary>
+    /// A deprecated Plugin does not declare a deprecation reason.
+    /// </summary>
+    public const string MissingDeprecationReason = "plugin.manifest.deprecation.reason.missing";
+
+    /// <summary>
+    /// A replacement Plugin ID is malformed.
+    /// </summary>
+    public const string InvalidReplacementPluginId = "plugin.manifest.deprecation.replacement.invalid";
+
+    /// <summary>
+    /// A retirement timestamp is not a valid ISO 8601 date and time.
+    /// </summary>
+    public const string InvalidRetirementDate = "plugin.manifest.deprecation.retireAfter.invalid";
 }
