@@ -343,7 +343,9 @@ repository may have moved since the inspected archive.
 
 ## PE-00.04 --- Define Plugin lifecycle, compatibility and direct-replacement decisions
 
-**Status:** Required (issue #770, previously deferred). Must be completed before legacy removal begins. ADR-0002 remains Proposed; do not treat it as approved.
+**Status:** Completed (issue #770; ADR-0003 accepted 2026-12-04). Direct-replacement decisions recorded; implementation remains in owner issues. ADR-0002 remains Proposed; do not treat it as approved.
+
+**Output:** `documents/adr/0003-plugin-lifecycle-compatibility-and-replacement.md` (Accepted 2026-12-04).
 
 **Type:** Architecture · **Priority:** P0
 
@@ -755,8 +757,8 @@ capabilities.
 **Type:** Refactor / Architecture Enforcement · **Priority:** P0
 
 **Depends on:** PE-02.01, PE-02.02, PE-02.06, PE-02.07, PE-03.07,
-PE-05.01, PE-05.03, PE-05.04, PE-05.06, PE-05.07, PE-05.08, PE-06.01,
-PE-06.02, PE-06.03, PE-06.05, PE-06.07.
+PE-05.01, PE-05.03, PE-05.04, PE-05.05, PE-05.06, PE-05.07, PE-05.08,
+PE-06.01, PE-06.02, PE-06.03, PE-06.05, PE-06.07.
 
 ### Scope
 
@@ -1217,6 +1219,9 @@ lock completeness.
 -   Validate extension configuration against installed capabilities.
 -   Activate Ocelot and Runtime configuration as one consistent release.
 -   Preserve last known-good state on failure.
+-   Replace the legacy `Runtime/Adapters/RuntimeAdapter.cs` snapshot
+    application path; do not retain a legacy Snapshot or Plugin
+    compatibility path.
 
 ### Acceptance criteria
 
@@ -1226,6 +1231,8 @@ lock completeness.
 -   Failed activation retains the previous active release.
 -   Gateway reports active Snapshot and failure diagnostics.
 -   Integration tests cover success and failure paths.
+-   No legacy Plugin adapter, compatibility layer, or legacy Snapshot
+    content interpretation is introduced.
 
 ## PE-05.06 --- Implement Publication preflight against target Gateway inventories
 
@@ -1685,8 +1692,8 @@ Important sequencing details:
 -   PE-02.08 is a cross-epic final gate despite living under PE-EPIC-02.
     It must run only after all of its owner issues complete:
     PE-02.01, PE-02.02, PE-02.06, PE-02.07, PE-03.07, PE-05.01,
-    PE-05.03, PE-05.04, PE-05.06, PE-05.07, PE-05.08, PE-06.01,
-    PE-06.02, PE-06.03, PE-06.05, and PE-06.07.
+    PE-05.03, PE-05.04, PE-05.05, PE-05.06, PE-05.07, PE-05.08,
+    PE-06.01, PE-06.02, PE-06.03, PE-06.05, and PE-06.07.
 -   PE-02.08 must not absorb incomplete work from an owner issue. If any
     owner issue is unfinished, stop PE-02.08 and return the gap to that
     issue.
