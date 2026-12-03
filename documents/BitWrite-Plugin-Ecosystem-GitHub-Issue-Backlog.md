@@ -489,6 +489,8 @@ Deprecation/retirement metadata.
 
 ## PE-01.06 --- Define capability dependency and ordering metadata
 
+**Status:** Implementation complete (issue #776) on `feature/pe-01-06-capability-dependency-ordering`; 197 Plugin Abstractions tests passing. Pending review/merge.
+
 **Type:** Feature · **Priority:** P1
 
 ### Scope
