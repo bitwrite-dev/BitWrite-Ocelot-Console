@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <RootNamespace>BitWrite.OcelotConsole.Plugin.Configuration</RootNamespace>
+    <AssemblyName>BitWrite.OcelotConsole.Plugin.Configuration</AssemblyName>
+
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <PackageId>BitWrite.OcelotConsole.Plugin.Configuration</PackageId>
+    <Title>BitWrite Ocelot Console Plugin Configuration</Title>
+    <Version>1.0.0-preview.1</Version>
+    <Authors>BitWrite</Authors>
+    <Description>Public Control Plane Configuration Plugin contracts for BitWrite Ocelot Console.</Description>
+    <PackageTags>bitwrite;ocelot;plugin;configuration;control-plane</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BitWrite.OcelotConsole.Plugin.Abstractions\BitWrite.OcelotConsole.Plugin.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>
