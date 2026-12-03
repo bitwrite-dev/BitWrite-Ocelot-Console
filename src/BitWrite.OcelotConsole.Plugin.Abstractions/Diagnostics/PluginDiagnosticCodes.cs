@@ -276,6 +276,41 @@ public static class PluginDiagnosticCodes
     public const string DuplicateConfigurationContribution = "plugin.configuration.contribution.duplicate";
 
     /// <summary>
+    /// A Runtime operation returned no result.
+    /// </summary>
+    public const string MissingRuntimeOperationResult = "plugin.runtime.operation.result.missing";
+
+    /// <summary>
+    /// A failed Runtime operation does not contain an error diagnostic.
+    /// </summary>
+    public const string MissingRuntimeOperationFailureDiagnostic = "plugin.runtime.operation.failure.diagnostic.missing";
+
+    /// <summary>
+    /// A successful Runtime operation contains an error diagnostic.
+    /// </summary>
+    public const string RuntimeOperationSuccessWithErrors = "plugin.runtime.operation.success.error";
+
+    /// <summary>
+    /// Runtime Capability registration failed.
+    /// </summary>
+    public const string RuntimeCapabilityRegistrationFailed = "plugin.runtime.capability.registration.failed";
+
+    /// <summary>
+    /// Runtime Capability startup failed.
+    /// </summary>
+    public const string RuntimeLifecycleStartFailed = "plugin.runtime.lifecycle.start.failed";
+
+    /// <summary>
+    /// Runtime Capability shutdown failed.
+    /// </summary>
+    public const string RuntimeLifecycleStopFailed = "plugin.runtime.lifecycle.stop.failed";
+
+    /// <summary>
+    /// A Runtime Capability reported an unhealthy state.
+    /// </summary>
+    public const string RuntimeHealthUnhealthy = "plugin.runtime.health.unhealthy";
+
+    /// <summary>
     /// A dependency Plugin ID is missing or malformed.
     /// </summary>
     public const string InvalidDependencyPluginId = "plugin.manifest.dependency.id.invalid";

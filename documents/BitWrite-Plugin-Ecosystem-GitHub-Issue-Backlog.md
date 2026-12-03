@@ -463,6 +463,8 @@ Deprecation/retirement metadata.
 
 ## PE-01.05 --- Define Gateway Runtime Plugin public contracts
 
+**Status:** Implementation complete (issue #775) on `feature/pe-01-05-gateway-runtime-plugin-contracts`; 69 contract tests passing. Pending review/merge.
+
 **Type:** Feature · **Priority:** P0
 
 ### Scope
