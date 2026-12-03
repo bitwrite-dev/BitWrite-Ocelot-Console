@@ -445,7 +445,236 @@ public static class PluginManifestValidator
             diagnostics);
         ValidateExecutionScope(capability, capabilityId, basePath, pluginId, diagnostics);
         ValidateHostTypeCombination(capability.Type, host, capabilityId, basePath, pluginId, diagnostics);
+        ValidateCapabilityDependencies(
+            capability.Dependencies,
+            capabilityId,
+            basePath,
+            pluginId,
+            diagnostics);
+        ValidateCapabilityOrdering(
+            capability.Ordering,
+            capabilityId,
+            basePath,
+            pluginId,
+            diagnostics);
     }
+
+    private static void ValidateCapabilityDependencies(
+        IReadOnlyList<CapabilityDependency>? dependencies,
+        CapabilityId? capabilityId,
+        string basePath,
+        PluginId? pluginId,
+        List<PluginDiagnostic> diagnostics)
+    {
+        if (dependencies is null)
+        {
+            return;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var index = 0; index < dependencies.Count; index++)
+        {
+            var dependency = dependencies[index];
+            var path = $"{basePath}.dependencies[{index}]";
+
+            if (dependency is null ||
+                !TryCreateCapabilityReferenceKey(
+                    dependency.Capability,
+                    out var providerPluginId,
+                    out var providerCapabilityId,
+                    out var key))
+            {
+                Add(
+                    diagnostics,
+                    PluginDiagnosticCodes.InvalidCapabilityDependencyReference,
+                    "A valid provider Plugin ID and Capability ID are required.",
+                    pluginId,
+                    $"{path}.capability",
+                    capabilityId);
+
+                continue;
+            }
+
+            var reference = $"{providerPluginId}/{providerCapabilityId}";
+
+            if (!seen.Add(key))
+            {
+                Add(
+                    diagnostics,
+                    PluginDiagnosticCodes.DuplicateCapabilityDependency,
+                    $"Capability dependency '{reference}' is declared more than once.",
+                    pluginId,
+                    $"{path}.capability",
+                    capabilityId);
+            }
+
+            if (pluginId is not null &&
+                capabilityId is not null &&
+                string.Equals(providerPluginId.Value, pluginId.Value, StringComparison.Ordinal) &&
+                string.Equals(providerCapabilityId.Value, capabilityId.Value, StringComparison.Ordinal))
+            {
+                Add(
+                    diagnostics,
+                    PluginDiagnosticCodes.SelfCapabilityDependency,
+                    "A Capability must not declare a dependency on itself.",
+                    pluginId,
+                    $"{path}.capability",
+                    capabilityId);
+            }
+
+            if (!string.IsNullOrWhiteSpace(dependency.MinimumContractVersion) &&
+                !SemanticVersion.TryParse(dependency.MinimumContractVersion, out _))
+            {
+                Add(
+                    diagnostics,
+                    PluginDiagnosticCodes.InvalidCapabilityDependencyVersion,
+                    "A Capability dependency minimum contract version must be a valid " +
+                    "Semantic Versioning 2.0.0 value.",
+                    pluginId,
+                    $"{path}.minimumContractVersion",
+                    capabilityId);
+            }
+        }
+    }
+
+    private static void ValidateCapabilityOrdering(
+        CapabilityOrdering? ordering,
+        CapabilityId? capabilityId,
+        string basePath,
+        PluginId? pluginId,
+        List<PluginDiagnostic> diagnostics)
+    {
+        if (ordering is null)
+        {
+            return;
+        }
+
+        var before = new HashSet<string>(StringComparer.Ordinal);
+        var after = new HashSet<string>(StringComparer.Ordinal);
+
+        ValidateCapabilityOrderingReferences(
+            ordering.Before,
+            "before",
+            before,
+            after,
+            capabilityId,
+            basePath,
+            pluginId,
+            diagnostics);
+        ValidateCapabilityOrderingReferences(
+            ordering.After,
+            "after",
+            after,
+            before,
+            capabilityId,
+            basePath,
+            pluginId,
+            diagnostics);
+    }
+
+    private static void ValidateCapabilityOrderingReferences(
+        IReadOnlyList<CapabilityReference>? references,
+        string listName,
+        HashSet<string> current,
+        HashSet<string> opposite,
+        CapabilityId? capabilityId,
+        string basePath,
+        PluginId? pluginId,
+        List<PluginDiagnostic> diagnostics)
+    {
+        if (references is null)
+        {
+            return;
+        }
+
+        for (var index = 0; index < references.Count; index++)
+        {
+            var path = $"{basePath}.ordering.{listName}[{index}]";
+
+            if (references[index] is null ||
+                !TryCreateCapabilityReferenceKey(
+                    references[index],
+                    out var targetPluginId,
+                    out var targetCapabilityId,
+                    out var key))
+            {
+                Add(
+                    diagnostics,
+                    PluginDiagnosticCodes.InvalidCapabilityOrderingReference,
+                    "A valid target Plugin ID and Capability ID are required.",
+                    pluginId,
+                    path,
+                    capabilityId);
+
+                continue;
+            }
+
+            var reference = $"{targetPluginId}/{targetCapabilityId}";
+
+            if (!current.Add(key))
+            {
+                Add(
+                    diagnostics,
+                    PluginDiagnosticCodes.DuplicateCapabilityOrdering,
+                    $"Capability ordering reference '{reference}' is declared more than once.",
+                    pluginId,
+                    path,
+                    capabilityId);
+            }
+
+            if (pluginId is not null &&
+                capabilityId is not null &&
+                string.Equals(targetPluginId.Value, pluginId.Value, StringComparison.Ordinal) &&
+                string.Equals(targetCapabilityId.Value, capabilityId.Value, StringComparison.Ordinal))
+            {
+                Add(
+                    diagnostics,
+                    PluginDiagnosticCodes.SelfCapabilityOrdering,
+                    "A Capability must not declare an ordering constraint against itself.",
+                    pluginId,
+                    path,
+                    capabilityId);
+            }
+
+            if (opposite.Contains(key))
+            {
+                Add(
+                    diagnostics,
+                    PluginDiagnosticCodes.ConflictingCapabilityOrdering,
+                    $"Capability ordering references '{reference}' in both before and after constraints.",
+                    pluginId,
+                    path,
+                    capabilityId);
+            }
+        }
+    }
+
+    private static bool TryCreateCapabilityReferenceKey(
+        CapabilityReference? reference,
+        out PluginId providerPluginId,
+        out CapabilityId providerCapabilityId,
+        out string key)
+    {
+        providerPluginId = null!;
+        providerCapabilityId = null!;
+        key = string.Empty;
+
+        if (reference is null ||
+            !PluginId.TryCreate(reference.PluginId, out var pluginId) ||
+            !CapabilityId.TryCreate(reference.CapabilityId, out var capabilityId))
+        {
+            return false;
+        }
+
+        providerPluginId = pluginId;
+        providerCapabilityId = capabilityId;
+        key = CreateCapabilityKey(pluginId, capabilityId);
+        return true;
+    }
+
+    private static string CreateCapabilityKey(PluginId pluginId, CapabilityId capabilityId) =>
+        string.Concat(pluginId.Value, "\u001f", capabilityId.Value);
 
     private static void ValidateCapabilityType(
         CapabilityType type,

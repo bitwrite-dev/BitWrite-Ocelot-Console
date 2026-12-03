@@ -693,6 +693,240 @@ public sealed class PluginManifestValidatorTests
     }
 
     [Fact]
+    public void Validate_AllowsCapabilityDependenciesAndOrdering()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                dependencies:
+                [
+                    new CapabilityDependency
+                    {
+                        Capability = new CapabilityReference
+                        {
+                            PluginId = "com.example.provider",
+                            CapabilityId = "com.example.provider.consumer-context",
+                        },
+                        MinimumContractVersion = "1.0.0",
+                    },
+                ],
+                ordering: new CapabilityOrdering
+                {
+                    Before =
+                    [
+                        new CapabilityReference
+                        {
+                            PluginId = "com.example.audit",
+                            CapabilityId = "com.example.audit.logging",
+                        },
+                    ],
+                    After =
+                    [
+                        new CapabilityReference
+                        {
+                            PluginId = "com.example.auth",
+                            CapabilityId = "com.example.auth.jwt",
+                        },
+                    ],
+                }),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.IsValid.Should().BeTrue();
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Validate_RejectsInvalidCapabilityDependencyReference()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                dependencies:
+                [
+                    new CapabilityDependency
+                    {
+                        Capability = new CapabilityReference
+                        {
+                            PluginId = "not a valid id",
+                            CapabilityId = "com.example.provider.consumer-context",
+                        },
+                    },
+                ]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidCapabilityDependencyReference);
+    }
+
+    [Fact]
+    public void Validate_RejectsInvalidCapabilityDependencyVersion()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                dependencies:
+                [
+                    new CapabilityDependency
+                    {
+                        Capability = CreateCapabilityReference(),
+                        MinimumContractVersion = "1.0",
+                    },
+                ]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidCapabilityDependencyVersion);
+    }
+
+    [Fact]
+    public void Validate_RejectsDuplicateCapabilityDependencies()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                dependencies:
+                [
+                    new CapabilityDependency { Capability = CreateCapabilityReference() },
+                    new CapabilityDependency { Capability = CreateCapabilityReference() },
+                ]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.DuplicateCapabilityDependency);
+    }
+
+    [Fact]
+    public void Validate_RejectsSelfCapabilityDependency()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                dependencies:
+                [
+                    new CapabilityDependency
+                    {
+                        Capability = new CapabilityReference
+                        {
+                            PluginId = ValidPluginId,
+                            CapabilityId = ValidCapabilityId,
+                        },
+                    },
+                ]),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.SelfCapabilityDependency);
+    }
+
+    [Fact]
+    public void Validate_RejectsInvalidCapabilityOrderingReference()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                ordering: new CapabilityOrdering
+                {
+                    Before =
+                    [
+                        new CapabilityReference
+                        {
+                            PluginId = "com.example.audit",
+                            CapabilityId = "not a valid id",
+                        },
+                    ],
+                }),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidCapabilityOrderingReference);
+    }
+
+    [Fact]
+    public void Validate_RejectsDuplicateCapabilityOrdering()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                ordering: new CapabilityOrdering
+                {
+                    Before = [CreateCapabilityReference(), CreateCapabilityReference()],
+                }),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.DuplicateCapabilityOrdering);
+    }
+
+    [Fact]
+    public void Validate_RejectsSelfCapabilityOrdering()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                ordering: new CapabilityOrdering
+                {
+                    After =
+                    [
+                        new CapabilityReference
+                        {
+                            PluginId = ValidPluginId,
+                            CapabilityId = ValidCapabilityId,
+                        },
+                    ],
+                }),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.SelfCapabilityOrdering);
+    }
+
+    [Fact]
+    public void Validate_RejectsConflictingCapabilityOrdering()
+    {
+        var release = CreateCapabilityReference();
+
+        var manifest = CreateValidManifest();
+        manifest.Capabilities =
+        [
+            CreateCapability(
+                ordering: new CapabilityOrdering
+                {
+                    Before = [release],
+                    After = [CreateCapabilityReference()],
+                }),
+        ];
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.ConflictingCapabilityOrdering);
+    }
+
+    [Fact]
     public void Validate_RejectsInvalidDependencyPluginId()
     {
         var manifest = CreateValidManifest();
@@ -886,7 +1120,9 @@ public sealed class PluginManifestValidatorTests
         string? contractVersion = "1.0.0",
         ConfigurationRequirement requirement = ConfigurationRequirement.Optional,
         IReadOnlyList<ConfigurationScope>? scopes = null,
-        ExecutionScope executionScope = ExecutionScope.Request) => new()
+        ExecutionScope executionScope = ExecutionScope.Request,
+        IReadOnlyList<CapabilityDependency>? dependencies = null,
+        CapabilityOrdering? ordering = null) => new()
         {
             Id = id,
             Name = "Request header",
@@ -897,7 +1133,15 @@ public sealed class PluginManifestValidatorTests
             ConfigurationRequirement = requirement,
             SupportedConfigurationScopes = scopes ?? [ConfigurationScope.Route],
             ExecutionScope = executionScope,
+            Dependencies = dependencies,
+            Ordering = ordering,
         };
+
+    private static CapabilityReference CreateCapabilityReference() => new()
+    {
+        PluginId = "com.example.provider",
+        CapabilityId = "com.example.provider.consumer-context",
+    };
 
     private static PluginManifest CreateValidManifest() => new()
     {

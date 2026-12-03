@@ -331,6 +331,76 @@ public static class PluginDiagnosticCodes
     public const string InvalidDependencyVersion = "plugin.manifest.dependency.version.invalid";
 
     /// <summary>
+    /// A Capability dependency reference is missing or malformed.
+    /// </summary>
+    public const string InvalidCapabilityDependencyReference = "plugin.capability.dependency.reference.invalid";
+
+    /// <summary>
+    /// A Capability dependency references the same provider more than once.
+    /// </summary>
+    public const string DuplicateCapabilityDependency = "plugin.capability.dependency.duplicate";
+
+    /// <summary>
+    /// A Capability declares a dependency on itself.
+    /// </summary>
+    public const string SelfCapabilityDependency = "plugin.capability.dependency.self";
+
+    /// <summary>
+    /// A Capability dependency minimum contract version is invalid.
+    /// </summary>
+    public const string InvalidCapabilityDependencyVersion = "plugin.capability.dependency.version.invalid";
+
+    /// <summary>
+    /// A required Capability dependency provider is unavailable.
+    /// </summary>
+    public const string MissingCapabilityDependency = "plugin.capability.dependency.missing";
+
+    /// <summary>
+    /// An optional Capability dependency provider is unavailable.
+    /// </summary>
+    public const string OptionalCapabilityDependencyMissing = "plugin.capability.dependency.optional.missing";
+
+    /// <summary>
+    /// A Capability dependency provider does not satisfy the minimum contract version.
+    /// </summary>
+    public const string CapabilityDependencyVersionMismatch = "plugin.capability.dependency.version.mismatch";
+
+    /// <summary>
+    /// More than one Plugin declares the same Capability identity.
+    /// </summary>
+    public const string DuplicateCapabilityProvider = "plugin.capability.provider.duplicate";
+
+    /// <summary>
+    /// A Capability ordering reference is missing or malformed.
+    /// </summary>
+    public const string InvalidCapabilityOrderingReference = "plugin.capability.ordering.reference.invalid";
+
+    /// <summary>
+    /// A Capability ordering reference is declared more than once.
+    /// </summary>
+    public const string DuplicateCapabilityOrdering = "plugin.capability.ordering.duplicate";
+
+    /// <summary>
+    /// A Capability declares an ordering constraint against itself.
+    /// </summary>
+    public const string SelfCapabilityOrdering = "plugin.capability.ordering.self";
+
+    /// <summary>
+    /// A Capability declares contradictory before and after ordering constraints.
+    /// </summary>
+    public const string ConflictingCapabilityOrdering = "plugin.capability.ordering.conflict";
+
+    /// <summary>
+    /// A Capability ordering target is unavailable.
+    /// </summary>
+    public const string MissingCapabilityOrderingTarget = "plugin.capability.ordering.target.missing";
+
+    /// <summary>
+    /// Capability dependencies and ordering constraints form a cycle.
+    /// </summary>
+    public const string CapabilityCompositionCycle = "plugin.capability.composition.cycle";
+
+    /// <summary>
     /// A deprecated Plugin does not declare a deprecation reason.
     /// </summary>
     public const string MissingDeprecationReason = "plugin.manifest.deprecation.reason.missing";

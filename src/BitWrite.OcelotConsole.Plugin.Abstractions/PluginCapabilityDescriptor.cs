@@ -72,4 +72,20 @@ public sealed record PluginCapabilityDescriptor
     /// configuration generation rather than inside a Gateway request lifetime.
     /// </remarks>
     public ExecutionScope ExecutionScope { get; set; }
+
+    /// <summary>
+    /// Gets or sets the provider Capabilities this Capability consumes.
+    /// </summary>
+    /// <remarks>
+    /// Dependencies are declarative identities and optional minimum contract
+    /// versions. They must not contain implementation types. Use
+    /// <see cref="CapabilityDependencyValidator"/> to resolve providers across
+    /// Manifests, reject missing required providers, and detect cycles.
+    /// </remarks>
+    public IReadOnlyList<CapabilityDependency>? Dependencies { get; set; }
+
+    /// <summary>
+    /// Gets or sets deterministic before/after ordering constraints.
+    /// </summary>
+    public CapabilityOrdering? Ordering { get; set; }
 }
