@@ -6,13 +6,19 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using FluentAssertions;
 using Moq;
 using Xunit;
+using DomainCapabilityBinding = BitWrite.OcelotConsole.Domain.Aggregates.Route.CapabilityBinding;
+using DomainCapabilityId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.CapabilityId;
 using DomainConfigurationHash = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.ConfigurationHash;
 using DomainGlobalConfig = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
 using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
+using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
+using DomainPluginCapability = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginCapability;
 using DomainRoute = BitWrite.OcelotConsole.Domain.Aggregates.Route.Route;
 using DomainService = BitWrite.OcelotConsole.Domain.Aggregates.Service.Service;
 using DomainValidationError = BitWrite.OcelotConsole.Domain.Services.ValidationError;
 using MinimalGlobalConfig = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
+using PluginCapabilityDescriptor = BitWrite.OcelotConsole.Plugin.Abstractions.PluginCapabilityDescriptor;
+using PluginManifest = BitWrite.OcelotConsole.Plugin.Abstractions.PluginManifest;
 
 namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Route;
 
@@ -20,6 +26,8 @@ public class RouteValidatorTests
 {
     private readonly Mock<IRouteRepository> _routeRepository;
     private readonly Mock<IServiceRepository> _serviceRepository;
+    private readonly Mock<IPluginRepository> _pluginRepository;
+    private readonly Mock<IConfigurationPluginCatalog> _pluginCatalog;
     private readonly Mock<IConfigurationBuilder> _configurationBuilder;
     private readonly Mock<IRouteConflictDetector> _conflictDetector;
     private readonly Mock<IConfigurationConsistencyValidator> _consistencyValidator;
@@ -31,6 +39,8 @@ public class RouteValidatorTests
     {
         _routeRepository = new Mock<IRouteRepository>();
         _serviceRepository = new Mock<IServiceRepository>();
+        _pluginRepository = new Mock<IPluginRepository>();
+        _pluginCatalog = new Mock<IConfigurationPluginCatalog>();
         _configurationBuilder = new Mock<IConfigurationBuilder>();
         _conflictDetector = new Mock<IRouteConflictDetector>();
         _consistencyValidator = new Mock<IConfigurationConsistencyValidator>();
@@ -40,6 +50,10 @@ public class RouteValidatorTests
         // Defaults for a route with nothing wrong with it.
         _routeRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<DomainRoute>());
+        _pluginRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>());
+        _pluginCatalog.SetupGet(c => c.Manifests)
+            .Returns(Array.Empty<BitWrite.OcelotConsole.Plugin.Abstractions.PluginManifest>());
         _conflictDetector.Setup(d => d.DetectConflicts(
                 It.IsAny<RouteKey>(),
                 It.IsAny<IEnumerable<(RouteId Id, RouteKey Key)>>(),
@@ -64,6 +78,8 @@ public class RouteValidatorTests
         _validator = new RouteValidator(
             _routeRepository.Object,
             _serviceRepository.Object,
+            _pluginRepository.Object,
+            _pluginCatalog.Object,
             _configurationBuilder.Object,
             _conflictDetector.Object,
             _consistencyValidator.Object,
@@ -73,7 +89,8 @@ public class RouteValidatorTests
 
     private RouteValidationInput ValidInput(
         RouteId? existingId = null,
-        IReadOnlyList<string>? features = null) =>
+        IReadOnlyList<string>? features = null,
+        IReadOnlyList<DomainCapabilityBinding>? capabilityBindings = null) =>
         new(
             new RouteConfiguration
             {
@@ -85,7 +102,8 @@ public class RouteValidatorTests
                 DownstreamTargets = new List<DownstreamTarget>
                 {
                     DownstreamTarget.Create("http", "localhost", 5001)
-                }
+                },
+                CapabilityBindings = capabilityBindings ?? Array.Empty<DomainCapabilityBinding>()
             },
             RouteKey.Create(DomainHttpMethod.Get, UpstreamPath.From("/api/test")),
             existingId,
@@ -94,6 +112,142 @@ public class RouteValidatorTests
     private void ServiceExists(ServiceId id) =>
         _serviceRepository.Setup(r => r.GetAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(DomainService.Create("svc"));
+
+    [Fact]
+    public async Task ValidateAsync_ShouldRejectARequiredMissingCapability()
+    {
+        _pluginCatalog.SetupGet(c => c.Manifests)
+            .Returns(new[] { Manifest("plugin-test", "capability.required") });
+        var input = ValidInput(capabilityBindings: new[]
+        {
+            new DomainCapabilityBinding(DomainCapabilityId.From("capability.required"), Required: true)
+        });
+        ServiceExists(input.Configuration.ServiceId);
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle(error =>
+            error.Field == "capabilityBindings[0]" &&
+            error.Code == "CAPABILITY_BINDING_REQUIRED_MISSING");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ShouldWarnForAnOptionalMissingCapability()
+    {
+        _pluginCatalog.SetupGet(c => c.Manifests)
+            .Returns(new[] { Manifest("plugin-test", "capability.optional") });
+        var input = ValidInput(capabilityBindings: new[]
+        {
+            new DomainCapabilityBinding(DomainCapabilityId.From("capability.optional"), Required: false)
+        });
+        ServiceExists(input.Configuration.ServiceId);
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+        result.Warnings.Should().ContainSingle(warning =>
+            warning.Field == "capabilityBindings[0]" &&
+            warning.Code == "CAPABILITY_BINDING_OPTIONAL_MISSING");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ShouldRejectAnUnknownOptionalCapability()
+    {
+        var input = ValidInput(capabilityBindings: new[]
+        {
+            new DomainCapabilityBinding(DomainCapabilityId.From("capability.unknown"), Required: false)
+        });
+        ServiceExists(input.Configuration.ServiceId);
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle(error =>
+            error.Field == "capabilityBindings[0]" &&
+            error.Code == "CAPABILITY_BINDING_UNKNOWN");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ShouldRejectARequiredDisabledCapability()
+    {
+        _pluginCatalog.SetupGet(c => c.Manifests)
+            .Returns(new[] { Manifest("plugin-test", "capability.disabled") });
+        _pluginRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<DomainPlugin> { Installed("capability.disabled", enabled: false) });
+        var input = ValidInput(capabilityBindings: new[]
+        {
+            new DomainCapabilityBinding(DomainCapabilityId.From("capability.disabled"), Required: true)
+        });
+        ServiceExists(input.Configuration.ServiceId);
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle(error =>
+            error.Field == "capabilityBindings[0]" &&
+            error.Code == "CAPABILITY_BINDING_REQUIRED_DISABLED");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ShouldWarnForAnOptionalDisabledCapability()
+    {
+        _pluginCatalog.SetupGet(c => c.Manifests)
+            .Returns(new[] { Manifest("plugin-test", "capability.disabled-optional") });
+        _pluginRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<DomainPlugin> { Installed("capability.disabled-optional", enabled: false) });
+        var input = ValidInput(capabilityBindings: new[]
+        {
+            new DomainCapabilityBinding(
+                DomainCapabilityId.From("capability.disabled-optional"),
+                Required: false)
+        });
+        ServiceExists(input.Configuration.ServiceId);
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeTrue();
+        result.Warnings.Should().ContainSingle(warning =>
+            warning.Field == "capabilityBindings[0]" &&
+            warning.Code == "CAPABILITY_BINDING_OPTIONAL_DISABLED");
+    }
+
+    private static PluginManifest Manifest(string pluginId, params string[] capabilityIds) =>
+        new()
+        {
+            Id = pluginId,
+            Capabilities = capabilityIds
+                .Select(capabilityId => new PluginCapabilityDescriptor
+                {
+                    Id = capabilityId,
+                    Name = capabilityId
+                })
+                .ToArray()
+        };
+
+    private static DomainPlugin Installed(string capabilityId, bool enabled)
+    {
+        var plugin = DomainPlugin.Install(
+            "plugin-test",
+            "Test",
+            "1.0.0",
+            capabilities: new[]
+            {
+                new DomainPluginCapability
+                {
+                    Key = capabilityId,
+                    Name = capabilityId
+                }
+            });
+
+        if (!enabled)
+        {
+            plugin.Disable();
+        }
+
+        return plugin;
+    }
 
     [Fact]
     public async Task ValidateAsync_ShouldBeValid_WhenNothingIsWrong()

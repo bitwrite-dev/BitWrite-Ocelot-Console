@@ -11,6 +11,7 @@ using Moq;
 using Xunit;
 using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
+using PublicCapabilityId = BitWrite.OcelotConsole.Plugin.Abstractions.CapabilityId;
 
 namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Plugins;
 
@@ -144,7 +145,7 @@ internal sealed class FakePlugin : IConfigurationPlugin
 
 internal sealed class FakeCapability : IConfigurationCapability
 {
-    public CapabilityId Id { get; } = CapabilityId.Create("plugin-rate-limiting");
+    public PublicCapabilityId Id { get; } = PublicCapabilityId.Create("plugin-rate-limiting");
 
     public ConfigurationSchema? GetSchema(ConfigurationScope scope) =>
         scope == ConfigurationScope.Route

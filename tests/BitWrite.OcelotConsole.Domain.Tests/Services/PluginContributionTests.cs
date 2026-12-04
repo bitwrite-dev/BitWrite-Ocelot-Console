@@ -161,9 +161,9 @@ public class PluginContributionTests
                 DownstreamTarget.Create("http", "localhost", 5001)
             },
             RateLimitOptions = routeRateLimit,
-            PluginBindings = new List<PluginBinding>
+            CapabilityBindings = new List<CapabilityBinding>
             {
-                new(PluginId.From("plugin-rate-limiting"), null)
+                new(CapabilityId.From("plugin-rate-limiting"), true, null)
             }
         };
 

@@ -36,7 +36,7 @@ public record RouteResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool IsDraft,
-    IReadOnlyList<PluginBinding> PluginBindings
+    IReadOnlyList<CapabilityBinding> CapabilityBindings
 );
 
 public record RouteListResponse(

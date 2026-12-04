@@ -118,6 +118,7 @@ describe('toCreateRequest', () => {
     const body = toCreateRequest(validDraft())
     expect(Object.keys(body).sort()).toEqual([
       'acceptAnyServerCertificate',
+      'capabilityBindings',
       'downstreamHttpVersion',
       'downstreamHttpVersionPolicy',
       'downstreamMethod',
@@ -126,8 +127,6 @@ describe('toCreateRequest', () => {
       'host',
       'key',
       'method',
-      'pluginBindings',
-      'pluginConfigurations',
       'priority',
       'routeId',
       'routeIsCaseSensitive',
@@ -137,6 +136,19 @@ describe('toCreateRequest', () => {
     ])
     // Host is nullable, so it is always sent — as null rather than omitted.
     expect(body.host).toBeNull()
+  })
+
+  it('sends capability bindings and omits a blank configuration', () => {
+    const draft = validDraft()
+    draft.capabilityBindings = [
+      { capabilityId: 'capability.rate-limit', required: true, configuration: '{"limit":5}' },
+      { capabilityId: 'capability.audit', required: false, configuration: '   ' },
+    ]
+
+    expect(toCreateRequest(draft).capabilityBindings).toEqual([
+      { capabilityId: 'capability.rate-limit', required: true, configuration: '{"limit":5}' },
+      { capabilityId: 'capability.audit', required: false },
+    ])
   })
 
   it('sends the transport defaults as null rather than omitting them', () => {

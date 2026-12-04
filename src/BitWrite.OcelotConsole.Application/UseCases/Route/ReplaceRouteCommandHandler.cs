@@ -67,7 +67,7 @@ public class ReplaceRouteCommandHandler
             delegatingHandlers: command.DelegatingHandlers,
             httpClientOptions: command.HttpClientOptions,
             timeoutSeconds: command.TimeoutSeconds,
-            pluginBindings: command.PluginBindings);
+            capabilityBindings: command.CapabilityBindings);
 
         await _routeRepository.UpdateAsync(route, cancellationToken);
 

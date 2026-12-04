@@ -48,6 +48,6 @@ public static class RouteConfigurationMapper
             DelegatingHandlers = route.DelegatingHandlers.ToList(),
             HttpClientOptions = route.HttpClientOptions,
             TimeoutSeconds = route.TimeoutSeconds,
-            PluginBindings = route.PluginBindings
+            CapabilityBindings = route.CapabilityBindings
         };
 }

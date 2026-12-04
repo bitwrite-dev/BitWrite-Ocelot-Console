@@ -277,7 +277,7 @@ public class RouteConfiguration
     public IReadOnlyList<string> DelegatingHandlers { get; init; } = Array.Empty<string>();
     public HttpClientOptions? HttpClientOptions { get; init; }
     public int? TimeoutSeconds { get; init; }
-    public IReadOnlyList<PluginBinding> PluginBindings { get; init; } = Array.Empty<PluginBinding>();
+    public IReadOnlyList<CapabilityBinding> CapabilityBindings { get; init; } = Array.Empty<CapabilityBinding>();
 }
 
 public class GlobalConfiguration

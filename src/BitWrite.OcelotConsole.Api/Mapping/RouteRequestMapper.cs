@@ -64,7 +64,7 @@ public static class RouteRequestMapper
         var claims = BuildTransformations(request.ClaimTransformations, "claimTransformations", ClaimTransform.Create, ClaimOptions.Create, mapping.Errors);
         var query = BuildTransformations(request.QueryTransformations, "queryTransformations", QueryTransform.Create, QueryOptions.Create, mapping.Errors);
 
-        var pluginBindings = BuildPluginBindings(request.PluginBindings, request.PluginConfigurations);
+        var capabilityBindings = BuildCapabilityBindings(request.CapabilityBindings, mapping.Errors);
 
         if (mapping.Errors.Count > 0)
         {
@@ -98,7 +98,7 @@ public static class RouteRequestMapper
             request.DelegatingHandlers,
             httpClientOptions,
             request.TimeoutSeconds,
-            PluginBindings: pluginBindings));
+            CapabilityBindings: capabilityBindings));
     }
 
     /// <summary>
@@ -136,7 +136,7 @@ public static class RouteRequestMapper
         var claims = BuildTransformations(request.ClaimTransformations, "claimTransformations", ClaimTransform.Create, ClaimOptions.Create, mapping.Errors);
         var query = BuildTransformations(request.QueryTransformations, "queryTransformations", QueryTransform.Create, QueryOptions.Create, mapping.Errors);
 
-        var pluginBindings = BuildPluginBindings(request.PluginBindings, request.PluginConfigurations);
+        var capabilityBindings = BuildCapabilityBindings(request.CapabilityBindings, mapping.Errors);
 
         if (mapping.Errors.Count > 0)
         {
@@ -171,7 +171,7 @@ public static class RouteRequestMapper
             request.DelegatingHandlers,
             httpClientOptions,
             request.TimeoutSeconds,
-            PluginBindings: pluginBindings));
+            CapabilityBindings: capabilityBindings));
     }
 
     /// <summary>
@@ -233,7 +233,7 @@ public static class RouteRequestMapper
             QoSOptions = qos,
             CacheOptions = cache,
             LoadBalancerOptions = loadBalancer,
-            PluginBindings = BuildPluginBindings(request.PluginBindings, request.PluginConfigurations)
+            CapabilityBindings = BuildCapabilityBindings(request.CapabilityBindings, mapping.Errors)
         };
 
         return RouteMappingResult<RouteValidationInput>.Ok(new RouteValidationInput(
@@ -371,35 +371,65 @@ public static class RouteRequestMapper
     }
 
     /// <summary>
-    /// Turns plugin id strings from the request into route plugin bindings. An
-    /// unknown id is not rejected here: the binding is validated when the route
-    /// is saved, so a draft can name a plugin that is installed before submit.
+    /// Turns capability binding requests into route bindings. Invalid or
+    /// duplicate capability IDs are reported against their request field rather
+    /// than being dropped, so a malformed binding cannot reach the aggregate
+    /// unnoticed.
     /// </summary>
-    private static IReadOnlyList<PluginBinding> BuildPluginBindings(
-        IReadOnlyList<string>? pluginIds,
-        IReadOnlyDictionary<string, string>? configurations = null)
+    private static IReadOnlyList<CapabilityBinding> BuildCapabilityBindings(
+        IReadOnlyList<ApiDtos.CapabilityBindingRequest>? requests,
+        List<RouteValidationError> errors)
     {
-        if (pluginIds == null) return Array.Empty<PluginBinding>();
+        if (requests == null) return Array.Empty<CapabilityBinding>();
 
-        var bindings = new List<PluginBinding>();
-        foreach (var id in pluginIds)
+        var bindings = new List<CapabilityBinding>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var index = 0; index < requests.Count; index++)
         {
-            if (string.IsNullOrWhiteSpace(id)) continue;
+            var request = requests[index];
+            var field = $"capabilityBindings[{index}].capabilityId";
+
+            if (request is null || string.IsNullOrWhiteSpace(request.CapabilityId))
+            {
+                errors.Add(new RouteValidationError(
+                    field,
+                    "INVALID_CAPABILITY_BINDING",
+                    "A capability binding must name a capability."));
+                continue;
+            }
+
+            CapabilityId capabilityId;
             try
             {
-                var trimmed = id.Trim();
-                string? configuration = null;
-                if (configurations != null && configurations.TryGetValue(trimmed, out var value))
-                    configuration = string.IsNullOrWhiteSpace(value) ? null : value;
-
-                bindings.Add(new PluginBinding(PluginId.From(trimmed), configuration));
+                capabilityId = CapabilityId.From(request.CapabilityId);
             }
-            catch
+            catch (Exception ex)
             {
-                // An id that no longer parses is dropped rather than failing the
-                // whole route request.
+                errors.Add(new RouteValidationError(
+                    field,
+                    "INVALID_CAPABILITY_ID",
+                    ex.Message));
+                continue;
             }
+
+            if (!seen.Add(capabilityId.Value))
+            {
+                errors.Add(new RouteValidationError(
+                    field,
+                    "DUPLICATE_CAPABILITY_BINDING",
+                    $"Capability '{capabilityId.Value}' is bound more than once."));
+                continue;
+            }
+
+            bindings.Add(new CapabilityBinding(
+                capabilityId,
+                request.Required,
+                string.IsNullOrWhiteSpace(request.Configuration)
+                    ? null
+                    : request.Configuration));
         }
+
         return bindings;
     }
 

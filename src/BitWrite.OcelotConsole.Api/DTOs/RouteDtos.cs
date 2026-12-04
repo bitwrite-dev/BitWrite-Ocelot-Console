@@ -72,21 +72,29 @@ public record CreateRouteRequest(
     HttpClientOptionsRequest? HttpClientOptions = null,
     [property: Range(1, 86400)] int? TimeoutSeconds = null,
     /// <summary>
-    /// The IDs of plugins bound to this route (for example a
-    /// <c>plugin-rate-limiting</c> plugin). Each plugin must already be installed
-    /// through the plugin API.
+    /// Capabilities bound to this route. Each binding names a capability, not a
+    /// Plugin, and declares whether the route requires it.
     /// </summary>
-    IReadOnlyList<string>? PluginBindings = null,
+    IReadOnlyList<CapabilityBindingRequest>? CapabilityBindings = null,
     /// <summary>
     /// The ID of an existing route being edited. When provided, the validation
     /// will exclude this route from conflict detection.
     /// </summary>
-    string? RouteId = null,
-    /// <summary>
-    /// Per-route configuration overrides, keyed by plugin ID. A value here takes
-    /// precedence over the plugin's own configuration for this route only.
-    /// </summary>
-    IReadOnlyDictionary<string, string>? PluginConfigurations = null
+    string? RouteId = null
+);
+
+/// <summary>
+/// One capability bound to a route.
+/// </summary>
+/// <remarks>
+/// A missing optional capability is a warning and the binding is omitted from
+/// generated configuration. A missing required capability is a validation error.
+/// Unknown capabilities are errors regardless of this flag.
+/// </remarks>
+public record CapabilityBindingRequest(
+    [Required][MaxLength(128)] string CapabilityId,
+    bool Required = true,
+    string? Configuration = null
 );
 
 /// <summary>How the gateway's HTTP client calls the downstream service.</summary>
@@ -146,16 +154,10 @@ public record UpdateRouteRequest(
     HttpClientOptionsRequest? HttpClientOptions = null,
     [property: Range(1, 86400)] int? TimeoutSeconds = null,
     /// <summary>
-    /// The IDs of plugins bound to this route (for example a
-    /// <c>plugin-rate-limiting</c> plugin). Each plugin must already be installed
-    /// through the plugin API.
+    /// Capabilities bound to this route. Each binding names a capability, not a
+    /// Plugin, and declares whether the route requires it.
     /// </summary>
-    IReadOnlyList<string>? PluginBindings = null,
-    /// <summary>
-    /// Per-route configuration overrides, keyed by plugin ID. A value here takes
-    /// precedence over the plugin's own configuration for this route only.
-    /// </summary>
-    IReadOnlyDictionary<string, string>? PluginConfigurations = null
+    IReadOnlyList<CapabilityBindingRequest>? CapabilityBindings = null
 );
 
 
@@ -221,10 +223,10 @@ public record RouteResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     /// <summary>
-    /// The IDs of plugins bound to this route (for example a
-    /// <c>plugin-rate-limiting</c> plugin).
+    /// Capabilities bound to this route, including whether each binding is
+    /// required or optional.
     /// </summary>
-    IReadOnlyList<string> PluginBindings,
+    IReadOnlyList<CapabilityBindingResponse> CapabilityBindings,
     /// <summary>
     /// Whether this route has changed since a snapshot last captured it.
     /// </summary>
@@ -232,12 +234,13 @@ public record RouteResponse(
     /// The create page counts these, so an operator reads how much of the
     /// configuration is still pending capture before sealing another snapshot.
     /// </remarks>
-    bool IsDraft,
-    /// <summary>
-    /// Per-route configuration overrides for bound plugins, keyed by plugin ID.
-    /// Only plugins with an override appear here.
-    /// </summary>
-    IReadOnlyDictionary<string, string?>? PluginConfigurations = null
+    bool IsDraft
+);
+
+public record CapabilityBindingResponse(
+    string CapabilityId,
+    bool Required,
+    string? Configuration
 );
 
 public record HttpClientOptionsResponse(
@@ -321,7 +324,8 @@ public record RouteValidationErrorResponse(
 /// </summary>
 public record RouteValidationResponse(
     bool IsValid,
-    List<RouteValidationErrorResponse> Errors
+    List<RouteValidationErrorResponse> Errors,
+    List<RouteValidationErrorResponse> Warnings
 );
 
 public record RoutePreviewResponse(

@@ -317,8 +317,7 @@ describe('CreateRouteWizardPage', () => {
       acceptAnyServerCertificate: false,
       downstreamPathTemplate: null,
       timeoutSeconds: null,
-      pluginBindings: [],
-      pluginConfigurations: {},
+      capabilityBindings: [],
       routeId: null,
     })
     expect(await screen.findByText('route detail')).toBeInTheDocument()

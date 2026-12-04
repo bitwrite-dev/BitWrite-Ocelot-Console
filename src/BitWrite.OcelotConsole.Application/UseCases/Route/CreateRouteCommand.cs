@@ -33,6 +33,6 @@ public record CreateRouteCommand(
     IReadOnlyList<string>? DelegatingHandlers = null,
     HttpClientOptions? HttpClientOptions = null,
     int? TimeoutSeconds = null,
-    IReadOnlyList<PluginBinding>? PluginBindings = null,
+    IReadOnlyList<CapabilityBinding>? CapabilityBindings = null,
     string CorrelationId = ""
 );
