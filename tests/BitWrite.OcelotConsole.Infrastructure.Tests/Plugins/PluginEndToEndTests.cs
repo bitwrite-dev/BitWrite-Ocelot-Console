@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Services;
@@ -36,6 +37,34 @@ public class PluginEndToEndTests
         emitted.RateLimitOptions!.EnableRateLimiting.Should().BeTrue();
         emitted.RateLimitOptions.Limit.Should().Be(42);
         emitted.RateLimitOptions.Period.Should().Be("Hour");
+    }
+
+    [Fact]
+    public void LoadedPlugin_EmitsOcelot18RateLimitJson()
+    {
+        var catalog = LoadCatalog();
+
+        var emitted = Build(
+            catalog,
+            pluginConfiguration: """{"limit":42,"period":"Hour"}""",
+            routeOverride: null);
+
+        var configuration = new OcelotConfiguration
+        {
+            Routes = new List<OcelotRouteConfiguration> { emitted }
+        };
+        var json = new ConfigurationCanonicalizer().CanonicalizeJson(configuration);
+
+        using var document = JsonDocument.Parse(json);
+        var rateLimit = document.RootElement
+            .GetProperty("routes")[0]
+            .GetProperty("rateLimitOptions");
+
+        rateLimit.EnumerateObject().Select(property => property.Name)
+            .Should().BeEquivalentTo("enableRateLimiting", "period", "limit");
+        rateLimit.GetProperty("enableRateLimiting").GetBoolean().Should().BeTrue();
+        rateLimit.GetProperty("period").GetString().Should().Be("Hour");
+        rateLimit.GetProperty("limit").GetInt32().Should().Be(42);
     }
 
     [Fact]

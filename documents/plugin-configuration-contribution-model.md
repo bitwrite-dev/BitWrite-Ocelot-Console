@@ -72,6 +72,9 @@ scope is rejected instead of being silently ignored.
 | `ocelot.global.base-url` | non-empty string | `GlobalConfiguration.BaseUrl` |
 | `ocelot.global.request-id-key` | non-empty string | `GlobalConfiguration.RequestIdKey` |
 
+The Configuration-only Rate Limiting sample is documented in
+[`Plugins/BitWrite.OcelotConsole.Plugin.RateLimiting/README.md`](../Plugins/BitWrite.OcelotConsole.Plugin.RateLimiting/README.md).
+
 Unknown keys and malformed payloads fail configuration building with
 `InvalidOperationException`. A key declared for one scope cannot be applied to
 another scope.
