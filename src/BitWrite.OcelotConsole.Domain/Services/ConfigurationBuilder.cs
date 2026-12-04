@@ -39,7 +39,8 @@ public class ConfigurationBuilder
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfiguration globalConfig,
         OcelotVersion ocelotVersion,
-        IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions = null)
+        IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions = null,
+        ConfigurationContributions? globalContributions = null)
     {
         // Refuses an installation that has not chosen a version, and a version
         // whose shapes are not established. Generating a file either way would
@@ -54,7 +55,7 @@ public class ConfigurationBuilder
             ocelotRoutes.Add(ocelotRoute);
         }
 
-        var ocelotGlobalConfig = BuildGlobalConfiguration(globalConfig);
+        var ocelotGlobalConfig = BuildGlobalConfiguration(globalConfig, globalContributions);
 
         return new OcelotConfiguration
         {
@@ -80,6 +81,11 @@ public class ConfigurationBuilder
         OcelotVersion ocelotVersion,
         IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions)
     {
+        var routeContributions = contributions is not null &&
+            contributions.TryGetValue(route.Id, out var resolvedContributions)
+            ? resolvedContributions
+            : null;
+
         var downstreamHostAndPorts = new List<OcelotHostAndPort>();
         OcelotLoadBalancerOptions? loadBalancerOptions = null;
 
@@ -125,17 +131,17 @@ public class ConfigurationBuilder
                     AllowedScopes = ParseScopes(route.AuthenticationOptions)
                 }
                 : null,
-            RateLimitOptions = BuildRateLimitOptions(route, contributions),
-            QoSOptions = route.QoSOptions != null
+            RateLimitOptions = BuildRateLimitOptions(route, routeContributions),
+            QoSOptions = routeContributions?.QoSOptions ?? (route.QoSOptions != null
                 ? new OcelotQoSOptions
                 {
                     TimeoutValue = route.QoSOptions.TimeoutSeconds ?? 30,
                     DurationOfBreak = route.QoSOptions.CircuitBreakerTimeoutSeconds ?? 30
                 }
-                : null,
-            FileCacheOptions = route.CacheOptions != null
+                : null),
+            FileCacheOptions = routeContributions?.FileCacheOptions ?? (route.CacheOptions != null
                 ? new OcelotFileCacheOptions { TtlSeconds = route.CacheOptions.TtlSeconds }
-                : null,
+                : null),
             // Authorization and the transformation blocks. A value the target
             // version cannot express throws rather than being dropped, so a
             // rule an operator configured never silently fails to apply.
@@ -143,9 +149,10 @@ public class ConfigurationBuilder
             AddClaimsToRequest = FeatureOptionEmitter.AddClaimsToRequest(route.ClaimOptions, ocelotVersion),
             UpstreamHeaderTransform = FeatureOptionEmitter.UpstreamHeaderTransform(route.HeaderOptions, ocelotVersion),
             DownstreamHeaderTransform = FeatureOptionEmitter.DownstreamHeaderTransform(route.HeaderOptions, ocelotVersion),
-            LoadBalancerOptions = loadBalancerOptions ?? (route.LoadBalancerOptions != null
-                ? new OcelotLoadBalancerOptions { Type = route.LoadBalancerOptions.Algorithm }
-                : null),
+            LoadBalancerOptions = routeContributions?.LoadBalancerOptions ?? (loadBalancerOptions ??
+                (route.LoadBalancerOptions != null
+                    ? new OcelotLoadBalancerOptions { Type = route.LoadBalancerOptions.Algorithm }
+                    : null)),
             // Transport and client behaviour. Ocelot's route-level `Timeout` is
             // separate from `QoSOptions.TimeoutValue`, which configures the
             // retry policy, so setting one never quietly changes the other.
@@ -157,7 +164,7 @@ public class ConfigurationBuilder
             DelegatingHandlers = route.DelegatingHandlers.Count > 0
                 ? route.DelegatingHandlers.ToArray()
                 : null,
-            HttpHandlerOptions = route.HttpClientOptions != null
+            HttpHandlerOptions = routeContributions?.HttpHandlerOptions ?? (route.HttpClientOptions != null
                 ? new OcelotHttpHandlerOptions
                 {
                     AllowAutoRedirect = route.HttpClientOptions.AllowAutoRedirect,
@@ -167,8 +174,8 @@ public class ConfigurationBuilder
                     UseProxy = route.HttpClientOptions.UseProxy,
                     UseTracing = route.HttpClientOptions.UseTracing
                 }
-                : null,
-            Timeout = route.TimeoutSeconds
+                : null),
+            Timeout = routeContributions?.Timeout ?? route.TimeoutSeconds
         };
 
         // Query transformation has no counterpart in the target version, so this
@@ -206,11 +213,9 @@ public class ConfigurationBuilder
     /// </summary>
     private static OcelotRateLimitOptions? BuildRateLimitOptions(
         RouteConfiguration route,
-        IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions)
+        ConfigurationContributions? routeContributions)
     {
-        if (contributions is not null &&
-            contributions.TryGetValue(route.Id, out var routeContributions) &&
-            routeContributions.RateLimitOptions is not null)
+        if (routeContributions?.RateLimitOptions is not null)
         {
             return routeContributions.RateLimitOptions;
         }
@@ -225,12 +230,14 @@ public class ConfigurationBuilder
             : null;
     }
 
-    private OcelotGlobalConfiguration BuildGlobalConfiguration(GlobalConfiguration globalConfig)
+    private OcelotGlobalConfiguration BuildGlobalConfiguration(
+        GlobalConfiguration globalConfig,
+        ConfigurationContributions? globalContributions)
     {
         return new OcelotGlobalConfiguration
         {
-            BaseUrl = globalConfig.BaseUrl ?? "http://localhost:5000",
-            RequestIdKey = globalConfig.RequestIdKey ?? "X-Request-Id"
+            BaseUrl = globalContributions?.BaseUrl ?? globalConfig.BaseUrl ?? "http://localhost:5000",
+            RequestIdKey = globalContributions?.RequestIdKey ?? globalConfig.RequestIdKey ?? "X-Request-Id"
         };
     }
 }

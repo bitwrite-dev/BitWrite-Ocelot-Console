@@ -87,6 +87,55 @@ public class PluginContributionTests
     }
 
     [Fact]
+    public void BuildConfiguration_ShouldApplyExtensibleRouteSettings()
+    {
+        var route = RouteWithBinding(routeRateLimit: null);
+        var contributions = new Dictionary<RouteId, ConfigurationContributions>
+        {
+            [route.Id] = new ConfigurationContributions
+            {
+                QoSOptions = new OcelotQoSOptions
+                {
+                    TimeoutValue = 10,
+                    DurationOfBreak = 20
+                },
+                FileCacheOptions = new OcelotFileCacheOptions { TtlSeconds = 30 },
+                LoadBalancerOptions = new OcelotLoadBalancerOptions { Type = "LeastConnection" },
+                HttpHandlerOptions = new OcelotHttpHandlerOptions { MaxConnectionsPerServer = 50 },
+                Timeout = 45
+            }
+        };
+
+        var emitted = Build(route, contributions);
+
+        emitted.QoSOptions.Should().BeEquivalentTo(new OcelotQoSOptions
+        {
+            TimeoutValue = 10,
+            DurationOfBreak = 20
+        });
+        emitted.FileCacheOptions!.TtlSeconds.Should().Be(30);
+        emitted.LoadBalancerOptions!.Type.Should().Be("LeastConnection");
+        emitted.HttpHandlerOptions!.MaxConnectionsPerServer.Should().Be(50);
+        emitted.Timeout.Should().Be(45);
+    }
+
+    [Fact]
+    public void BuildConfiguration_ShouldApplyGlobalSettings()
+    {
+        var route = RouteWithBinding(routeRateLimit: null);
+        var globalContributions = new ConfigurationContributions
+        {
+            BaseUrl = "https://gateway.example",
+            RequestIdKey = "X-Trace-Id"
+        };
+
+        var emitted = BuildConfiguration(route, contributions: null, globalContributions);
+
+        emitted.GlobalConfiguration.BaseUrl.Should().Be("https://gateway.example");
+        emitted.GlobalConfiguration.RequestIdKey.Should().Be("X-Trace-Id");
+    }
+
+    [Fact]
     public void BuildConfiguration_ShouldIgnoreEmptyContribution()
     {
         var route = RouteWithBinding(routeRateLimit: null);
@@ -132,11 +181,17 @@ public class PluginContributionTests
     private static OcelotRouteConfiguration Build(
         RouteConfiguration route,
         IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions) =>
+        BuildConfiguration(route, contributions, globalContributions: null).Routes.Single();
+
+    private static OcelotConfiguration BuildConfiguration(
+        RouteConfiguration route,
+        IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions,
+        ConfigurationContributions? globalContributions) =>
         new ConfigurationBuilder(new ConfigurationCanonicalizer())
             .BuildConfiguration(
                 new List<RouteConfiguration> { route },
                 new MinimalGlobalConfig(),
                 ConfigurationBuilder.BaselineVersion,
-                contributions)
-            .Routes.Single();
+                contributions,
+                globalContributions);
 }

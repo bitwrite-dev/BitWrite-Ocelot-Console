@@ -1,4 +1,3 @@
-using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
@@ -16,8 +15,6 @@ namespace BitWrite.OcelotConsole.Infrastructure.Adapters;
 
 public class ConfigurationBuilderAdapter : IConfigurationBuilder
 {
-    private const string RateLimitingContributionKey = "bitwrite.rate-limiting";
-
     private readonly ConfigurationBuilder _domainBuilder;
     private readonly IConfigurationPluginCatalog _catalog;
     private readonly ILogger<ConfigurationBuilderAdapter>? _logger;
@@ -38,8 +35,15 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         OcelotVersion ocelotVersion,
         IReadOnlyList<DomainPlugin>? plugins = null)
     {
-        var contributions = ResolveContributions(routes, plugins);
-        return _domainBuilder.BuildConfiguration(routes, globalConfig, ocelotVersion, contributions);
+        var routeContributions = ResolveRouteContributions(routes, plugins);
+        var globalContributions = ResolveGlobalContributions(plugins);
+
+        return _domainBuilder.BuildConfiguration(
+            routes,
+            globalConfig,
+            ocelotVersion,
+            routeContributions,
+            globalContributions);
     }
 
     public ConfigurationHash CalculateConfigurationHash(OcelotConfiguration configuration)
@@ -47,7 +51,7 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         return _domainBuilder.CalculateConfigurationHash(configuration);
     }
 
-    private IReadOnlyDictionary<RouteId, ConfigurationContributions> ResolveContributions(
+    private IReadOnlyDictionary<RouteId, ConfigurationContributions> ResolveRouteContributions(
         IReadOnlyList<RouteConfiguration> routes,
         IReadOnlyList<DomainPlugin>? plugins)
     {
@@ -78,80 +82,27 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                     continue;
                 }
 
-                var capability = plugin.ConfigurationCapabilities
-                    .FirstOrDefault(candidate => candidate.GetSchema(ConfigurationScope.Route) is not null);
-
-                if (capability is null)
-                {
-                    continue;
-                }
-
-                var schema = capability.GetSchema(ConfigurationScope.Route);
-                if (schema is null)
-                {
-                    continue;
-                }
-
                 var effectiveConfiguration = string.IsNullOrWhiteSpace(binding.Configuration)
                     ? installed.Configuration
                     : binding.Configuration;
+                var document = ParseConfiguration(effectiveConfiguration, binding.PluginId.Value);
+                var target = ConfigurationTarget.ForRoute(route.Id.ToString());
 
-                if (!ConfigurationDocument.TryFromJson(effectiveConfiguration, out var document, out var error))
+                foreach (var capability in plugin.ConfigurationCapabilities)
                 {
-                    throw new InvalidOperationException(
-                        $"Plugin '{binding.PluginId.Value}' has invalid configuration: {error}");
-                }
-
-                var requirement = (plugin.Manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
-                    .FirstOrDefault(candidate => string.Equals(
-                        candidate.Id,
-                        capability.Id.Value,
-                        StringComparison.Ordinal))
-                    ?.ConfigurationRequirement ?? ConfigurationRequirement.Unspecified;
-
-                if (!document.IsEmpty ||
-                    requirement is ConfigurationRequirement.Required or ConfigurationRequirement.Unspecified)
-                {
-                    var configurationValidation = ConfigurationSchemaValidator.ValidateConfiguration(
-                        schema,
-                        document,
-                        ConfigurationScope.Route,
-                        PublicPluginId.Create(plugin.Manifest.Id!),
-                        capability.Id);
-
-                    if (!configurationValidation.IsValid)
+                    var schema = capability.GetSchema(ConfigurationScope.Route);
+                    if (schema is null)
                     {
-                        throw new InvalidOperationException(
-                            $"Plugin '{binding.PluginId.Value}' has invalid configuration: " +
-                            string.Join("; ", configurationValidation.Diagnostics.Select(
-                                diagnostic => $"{diagnostic.Code} at {diagnostic.Path}: {diagnostic.Message}")));
+                        continue;
                     }
+
+                    ValidateConfiguration(plugin, capability, schema, document, ConfigurationScope.Route);
+                    var contributionResult = Contribute(plugin, capability, target, document);
+                    ApplyContributions(contributions, contributionResult, ConfigurationScope.Route);
                 }
-
-                var context = new ConfigurationContributionContext(
-                    PublicPluginId.Create(plugin.Manifest.Id!),
-                    capability.Id,
-                    ConfigurationTarget.ForRoute(route.Id.ToString()),
-                    document);
-
-                var contributionResult = capability
-                    .ContributeAsync(context, CancellationToken.None)
-                    .AsTask()
-                    .GetAwaiter()
-                    .GetResult();
-
-                var validation = ConfigurationContributionResultValidator.Validate(contributionResult, context);
-                if (!validation.IsValid)
-                {
-                    throw new InvalidOperationException(
-                        $"Plugin '{binding.PluginId.Value}' returned an invalid contribution result: " +
-                        string.Join("; ", validation.Diagnostics.Select(diagnostic => diagnostic.Message)));
-                }
-
-                ApplyContributions(contributions, contributionResult);
             }
 
-            if (contributions.RateLimitOptions is not null)
+            if (contributions.HasSettings)
             {
                 result[route.Id] = contributions;
             }
@@ -160,35 +111,140 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         return result;
     }
 
-    private static void ApplyContributions(
-        ConfigurationContributions target,
-        ConfigurationContributionResult result)
+    private ConfigurationContributions? ResolveGlobalContributions(
+        IReadOnlyList<DomainPlugin>? plugins)
     {
-        foreach (var contribution in result.Contributions)
+        if (plugins is null || plugins.Count == 0)
         {
-            if (!string.Equals(contribution.Key.Value, RateLimitingContributionKey, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException(
-                    $"Configuration contribution key '{contribution.Key.Value}' is not supported.");
-            }
+            return null;
+        }
 
-            if (contribution.Value.ValueKind != JsonValueKind.Object ||
-                !contribution.Value.TryGetProperty("limit", out var limitElement) ||
-                !limitElement.TryGetInt32(out var limit) ||
-                limit <= 0 ||
-                !contribution.Value.TryGetProperty("period", out var periodElement) ||
-                periodElement.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(periodElement.GetString()))
+        var contributions = new ConfigurationContributions();
+
+        foreach (var installed in plugins
+            .Where(plugin => plugin.IsEnabled)
+            .OrderBy(plugin => plugin.Id.Value, StringComparer.Ordinal))
+        {
+            var plugin = _catalog.Find(installed.Id.Value);
+            if (plugin is null)
             {
+                _logger?.LogWarning(
+                    "Plugin {PluginId} is installed but not available on this host.",
+                    installed.Id.Value);
                 continue;
             }
 
-            target.RateLimitOptions = new OcelotRateLimitOptions
+            var document = ParseConfiguration(installed.Configuration, installed.Id.Value);
+
+            foreach (var capability in plugin.ConfigurationCapabilities)
             {
-                EnableRateLimiting = true,
-                Limit = limit,
-                Period = periodElement.GetString()!
-            };
+                var schema = capability.GetSchema(ConfigurationScope.Global);
+                if (schema is null)
+                {
+                    continue;
+                }
+
+                ValidateConfiguration(plugin, capability, schema, document, ConfigurationScope.Global);
+                var contributionResult = Contribute(
+                    plugin,
+                    capability,
+                    ConfigurationTarget.Global,
+                    document);
+                ApplyContributions(contributions, contributionResult, ConfigurationScope.Global);
+            }
+        }
+
+        return contributions.HasSettings ? contributions : null;
+    }
+
+    private static ConfigurationDocument ParseConfiguration(string? json, string pluginId)
+    {
+        if (!ConfigurationDocument.TryFromJson(json, out var document, out var error))
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{pluginId}' has invalid configuration: {error}");
+        }
+
+        return document;
+    }
+
+    private static void ValidateConfiguration(
+        IConfigurationPlugin plugin,
+        IConfigurationCapability capability,
+        ConfigurationSchema schema,
+        ConfigurationDocument document,
+        ConfigurationScope scope)
+    {
+        var requirement = GetConfigurationRequirement(plugin, capability);
+        if (document.IsEmpty &&
+            requirement is ConfigurationRequirement.None or ConfigurationRequirement.Optional)
+        {
+            return;
+        }
+
+        var configurationValidation = ConfigurationSchemaValidator.ValidateConfiguration(
+            schema,
+            document,
+            scope,
+            PublicPluginId.Create(plugin.Manifest.Id!),
+            capability.Id);
+
+        if (!configurationValidation.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{plugin.Manifest.Id}' has invalid configuration: " +
+                string.Join("; ", configurationValidation.Diagnostics.Select(
+                    diagnostic => $"{diagnostic.Code} at {diagnostic.Path}: {diagnostic.Message}")));
         }
     }
+
+    private static ConfigurationContributionResult Contribute(
+        IConfigurationPlugin plugin,
+        IConfigurationCapability capability,
+        ConfigurationTarget target,
+        ConfigurationDocument document)
+    {
+        var context = new ConfigurationContributionContext(
+            PublicPluginId.Create(plugin.Manifest.Id!),
+            capability.Id,
+            target,
+            document);
+
+        var contributionResult = capability
+            .ContributeAsync(context, CancellationToken.None)
+            .AsTask()
+            .GetAwaiter()
+            .GetResult();
+
+        var validation = ConfigurationContributionResultValidator.Validate(contributionResult, context);
+        if (!validation.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{plugin.Manifest.Id}' returned an invalid contribution result: " +
+                string.Join("; ", validation.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        }
+
+        return contributionResult;
+    }
+
+    private static void ApplyContributions(
+        ConfigurationContributions target,
+        ConfigurationContributionResult result,
+        ConfigurationScope scope)
+    {
+        foreach (var contribution in result.Contributions)
+        {
+            OcelotContributionMapper.Apply(target, contribution, scope);
+        }
+    }
+
+    private static ConfigurationRequirement GetConfigurationRequirement(
+        IConfigurationPlugin plugin,
+        IConfigurationCapability capability) =>
+        (plugin.Manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
+            .FirstOrDefault(candidate => string.Equals(
+                candidate.Id,
+                capability.Id.Value,
+                StringComparison.Ordinal))
+            ?.ConfigurationRequirement ?? ConfigurationRequirement.Unspecified;
 }
