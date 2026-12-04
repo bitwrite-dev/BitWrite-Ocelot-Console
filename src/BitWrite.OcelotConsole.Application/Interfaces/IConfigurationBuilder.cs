@@ -4,6 +4,7 @@ using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.Service;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
+using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 using GlobalConfig = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
 
 namespace BitWrite.OcelotConsole.Application.Interfaces;
@@ -14,7 +15,7 @@ public interface IConfigurationBuilder
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfig globalConfig,
         OcelotVersion ocelotVersion,
-        IReadOnlyList<Plugin>? plugins = null);
+        IReadOnlyList<DomainPlugin>? plugins = null);
 
     ConfigurationHash CalculateConfigurationHash(OcelotConfiguration configuration);
 }

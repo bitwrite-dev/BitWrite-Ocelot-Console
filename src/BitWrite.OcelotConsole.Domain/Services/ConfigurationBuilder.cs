@@ -1,9 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.SystemSettings;
-using BitWrite.OcelotConsole.Domain.Plugins;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.FeatureConfig;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -28,14 +26,10 @@ public class ConfigurationBuilder
     public static OcelotVersion BaselineVersion => OcelotVersion.V18_0;
 
     private readonly ConfigurationCanonicalizer _canonicalizer;
-    private readonly IPluginRegistry? _pluginRegistry;
 
-    public ConfigurationBuilder(
-        ConfigurationCanonicalizer canonicalizer,
-        IPluginRegistry? pluginRegistry = null)
+    public ConfigurationBuilder(ConfigurationCanonicalizer canonicalizer)
     {
         _canonicalizer = canonicalizer;
-        _pluginRegistry = pluginRegistry;
     }
 
     /// <summary>
@@ -45,7 +39,7 @@ public class ConfigurationBuilder
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfiguration globalConfig,
         OcelotVersion ocelotVersion,
-        IReadOnlyList<Plugin>? plugins = null)
+        IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions = null)
     {
         // Refuses an installation that has not chosen a version, and a version
         // whose shapes are not established. Generating a file either way would
@@ -56,7 +50,7 @@ public class ConfigurationBuilder
 
         foreach (var route in routes)
         {
-            var ocelotRoute = BuildRouteConfiguration(route, version, plugins);
+            var ocelotRoute = BuildRouteConfiguration(route, version, contributions);
             ocelotRoutes.Add(ocelotRoute);
         }
 
@@ -81,7 +75,10 @@ public class ConfigurationBuilder
         return ConfigurationHash.FromBytes(hashBytes);
     }
 
-    private OcelotRouteConfiguration BuildRouteConfiguration(RouteConfiguration route, OcelotVersion ocelotVersion, IReadOnlyList<Plugin>? plugins = null)
+    private OcelotRouteConfiguration BuildRouteConfiguration(
+        RouteConfiguration route,
+        OcelotVersion ocelotVersion,
+        IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions)
     {
         var downstreamHostAndPorts = new List<OcelotHostAndPort>();
         OcelotLoadBalancerOptions? loadBalancerOptions = null;
@@ -128,7 +125,7 @@ public class ConfigurationBuilder
                     AllowedScopes = ParseScopes(route.AuthenticationOptions)
                 }
                 : null,
-            RateLimitOptions = BuildRateLimitOptions(route, plugins),
+            RateLimitOptions = BuildRateLimitOptions(route, contributions),
             QoSOptions = route.QoSOptions != null
                 ? new OcelotQoSOptions
                 {
@@ -203,19 +200,20 @@ public class ConfigurationBuilder
     }
 
     /// <summary>
-    /// Emits rate limiting for a route. A deployed plugin implementation bound to
-    /// the route contributes it; otherwise the route's own
+    /// Emits rate limiting for a route. A resolved plugin contribution takes
+    /// precedence; otherwise the route's own
     /// <see cref="RouteConfiguration.RateLimitOptions"/> is used.
     /// </summary>
-    private OcelotRateLimitOptions? BuildRateLimitOptions(
+    private static OcelotRateLimitOptions? BuildRateLimitOptions(
         RouteConfiguration route,
-        IReadOnlyList<Plugin>? plugins)
+        IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions)
     {
-        // A deployed plugin implementation owns the route's rate limit when it
-        // contributes one. This is the plugin-architecture path.
-        var contributions = ResolvePluginContributions(route, plugins);
-        if (contributions.RateLimitOptions is not null)
-            return contributions.RateLimitOptions;
+        if (contributions is not null &&
+            contributions.TryGetValue(route.Id, out var routeContributions) &&
+            routeContributions.RateLimitOptions is not null)
+        {
+            return routeContributions.RateLimitOptions;
+        }
 
         return route.RateLimitOptions != null
             ? new OcelotRateLimitOptions
@@ -225,36 +223,6 @@ public class ConfigurationBuilder
                 Limit = route.RateLimitOptions.Limit ?? 100
             }
             : null;
-    }
-
-    /// <summary>
-    /// Asks every bound, enabled plugin implementation to contribute to the
-    /// route. Installed plugins whose assembly is not deployed are skipped.
-    /// </summary>
-    private PluginRouteContributions ResolvePluginContributions(
-        RouteConfiguration route,
-        IReadOnlyList<Plugin>? plugins)
-    {
-        var contributions = new PluginRouteContributions();
-        if (plugins == null || _pluginRegistry == null) return contributions;
-
-        foreach (var binding in route.PluginBindings ?? Array.Empty<PluginBinding>())
-        {
-            var installed = plugins.FirstOrDefault(p => p.Id.Value == binding.PluginId.Value);
-            if (installed == null || !installed.IsEnabled) continue;
-
-            var implementation = _pluginRegistry.Find(binding.PluginId.Value);
-            if (implementation == null) continue;
-
-            var effectiveConfiguration = string.IsNullOrWhiteSpace(binding.Configuration)
-                ? installed.Configuration
-                : binding.Configuration;
-
-            implementation.ConfigureRoute(
-                new PluginRouteContext(route, effectiveConfiguration, contributions));
-        }
-
-        return contributions;
     }
 
     private OcelotGlobalConfiguration BuildGlobalConfiguration(GlobalConfiguration globalConfig)

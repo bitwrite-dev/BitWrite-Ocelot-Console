@@ -5,6 +5,7 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using StackExchange.Redis;
+using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 
@@ -17,7 +18,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
     {
     }
 
-    public async Task<Plugin?> GetAsync(PluginId id, CancellationToken cancellationToken = default)
+    public async Task<DomainPlugin?> GetAsync(PluginId id, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Plugin(id);
         var entries = await GetHashAsync(key);
@@ -37,7 +38,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             ? Array.Empty<PluginCapability>()
             : DeserializeCapabilities(capabilitiesJson).ToArray();
 
-        return Plugin.Reconstitute(
+        return DomainPlugin.Reconstitute(
             id,
             GetEntry(entries, "Name"),
             GetEntry(entries, "Version"),
@@ -94,7 +95,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         return dateTime.ToUnixTimeSeconds();
     }
 
-    public async Task<List<Plugin>> GetAllAsync(CancellationToken cancellationToken = default)
+    public async Task<List<DomainPlugin>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         var pluginIds = await Database.SortedSetRangeByScoreAsync(
             PluginsIndexKey,
@@ -103,7 +104,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             Exclude.None,
             Order.Descending);
 
-        var plugins = new List<Plugin>();
+        var plugins = new List<DomainPlugin>();
 
         foreach (var id in pluginIds)
         {
@@ -123,7 +124,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         return plugins;
     }
 
-    public async Task AddAsync(Plugin plugin, CancellationToken cancellationToken = default)
+    public async Task AddAsync(DomainPlugin plugin, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Plugin(plugin.Id);
         var entries = new HashEntry[]
@@ -147,7 +148,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         await Database.SortedSetAddAsync(PluginsIndexKey, plugin.Id.Value, ToUnixTimestamp(plugin.InstalledAt));
     }
 
-    public async Task UpdateAsync(Plugin plugin, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default)
     {
         await AddAsync(plugin, cancellationToken);
     }
@@ -170,9 +171,9 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
 
 public interface IPluginRepository
 {
-    Task<Plugin?> GetAsync(PluginId id, CancellationToken cancellationToken = default);
-    Task<List<Plugin>> GetAllAsync(CancellationToken cancellationToken = default);
-    Task AddAsync(Plugin plugin, CancellationToken cancellationToken = default);
-    Task UpdateAsync(Plugin plugin, CancellationToken cancellationToken = default);
+    Task<DomainPlugin?> GetAsync(PluginId id, CancellationToken cancellationToken = default);
+    Task<List<DomainPlugin>> GetAllAsync(CancellationToken cancellationToken = default);
+    Task AddAsync(DomainPlugin plugin, CancellationToken cancellationToken = default);
+    Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default);
     Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default);
 }

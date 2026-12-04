@@ -1,12 +1,12 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
-using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using FluentAssertions;
 using Moq;
 using Xunit;
+using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 using GlobalConfigAggregate = BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration.GlobalConfiguration;
 using GlobalConfigParam = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
 using OcelotHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
@@ -207,8 +207,8 @@ internal sealed class RealConfigurationBuilder : IConfigurationBuilder
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfigParam globalConfig,
         OcelotVersion ocelotVersion,
-        IReadOnlyList<Plugin>? plugins = null) =>
-        _inner.BuildConfiguration(routes, globalConfig, ocelotVersion, plugins);
+        IReadOnlyList<DomainPlugin>? plugins = null) =>
+        _inner.BuildConfiguration(routes, globalConfig, ocelotVersion, contributions: null);
 
     public ConfigurationHash CalculateConfigurationHash(OcelotConfiguration configuration) =>
         _inner.CalculateConfigurationHash(configuration);

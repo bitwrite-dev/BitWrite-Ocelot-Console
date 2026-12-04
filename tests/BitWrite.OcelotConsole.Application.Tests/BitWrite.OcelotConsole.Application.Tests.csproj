@@ -29,6 +29,8 @@
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Application\BitWrite.OcelotConsole.Application.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Infrastructure\BitWrite.OcelotConsole.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Plugin.Abstractions\BitWrite.OcelotConsole.Plugin.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Plugin.Configuration\BitWrite.OcelotConsole.Plugin.Configuration.csproj" />
   </ItemGroup>
 
 </Project>
