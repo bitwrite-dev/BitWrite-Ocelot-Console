@@ -11,13 +11,21 @@ public sealed class RateLimitingPlugin : IConfigurationPlugin
     public const string CapabilityKey = "plugin-rate-limiting";
     public const string ContributionKey = "bitwrite.rate-limiting";
 
+    private static readonly HashSet<string> SupportedPeriods = new(StringComparer.Ordinal)
+    {
+        "Second",
+        "Minute",
+        "Hour",
+        "Day"
+    };
+
     public PluginManifest Manifest { get; } = new()
     {
         ManifestVersion = "1.0",
         Id = PluginId,
         Name = "Rate Limiting",
         Version = "1.0.0",
-        Description = "Enforces a per-route request rate limit.",
+        Description = "Contributes Ocelot 18 rate limiting options for a route.",
         Publisher = "BitWrite",
         Compatibility = new PluginCompatibility
         {
@@ -31,7 +39,7 @@ public sealed class RateLimitingPlugin : IConfigurationPlugin
             {
                 Id = CapabilityKey,
                 Name = "Rate Limiting",
-                Description = "Contributes Ocelot rate limiting for a route.",
+                Description = "Configuration-only capability that contributes Ocelot RateLimitOptions. It does not run in the gateway or provide Consumer-aware partitioning.",
                 Type = CapabilityType.ConfigurationContribution,
                 Host = PluginHost.ControlPlane,
                 ContractVersion = "1.0.0",
@@ -78,26 +86,41 @@ public sealed class RateLimitingPlugin : IConfigurationPlugin
             }
             catch (JsonException)
             {
-                return ValueTask.FromResult(ConfigurationContributionResult.Failure(
-                    new PluginDiagnostic(
-                        PluginDiagnosticCodes.InvalidConfigurationContributionValue,
-                        DiagnosticSeverity.Error,
-                        DiagnosticStage.ConfigurationValidation,
-                        "Rate Limiting configuration must be valid JSON.",
-                        context.PluginId,
-                        context.CapabilityId,
-                        "configuration")));
+                return ValueTask.FromResult(Failure(
+                    context,
+                    "Rate Limiting configuration must be valid JSON.",
+                    "configuration"));
             }
 
-            if (settings is not { Limit: > 0 } || string.IsNullOrWhiteSpace(settings.Period))
+            if (settings is null)
             {
-                return ValueTask.FromResult(ConfigurationContributionResult.NoOp);
+                return ValueTask.FromResult(Failure(
+                    context,
+                    "Rate Limiting configuration must be a JSON object.",
+                    "configuration"));
+            }
+
+            if (settings.Limit is not > 0)
+            {
+                return ValueTask.FromResult(Failure(
+                    context,
+                    "Rate Limiting configuration requires a positive integer 'limit'.",
+                    "configuration/limit"));
+            }
+
+            var period = settings.Period;
+            if (string.IsNullOrWhiteSpace(period) || !SupportedPeriods.Contains(period))
+            {
+                return ValueTask.FromResult(Failure(
+                    context,
+                    "Rate Limiting configuration requires 'period' to be one of: Second, Minute, Hour, Day.",
+                    "configuration/period"));
             }
 
             var payload = JsonSerializer.SerializeToElement(new
             {
                 limit = settings.Limit,
-                period = settings.Period
+                period
             });
 
             return ValueTask.FromResult(ConfigurationContributionResult.Success(
@@ -105,6 +128,20 @@ public sealed class RateLimitingPlugin : IConfigurationPlugin
                     ConfigurationContributionKey.Create(ContributionKey),
                     payload)));
         }
+
+        private static ConfigurationContributionResult Failure(
+            ConfigurationContributionContext context,
+            string message,
+            string path) =>
+            ConfigurationContributionResult.Failure(
+                new PluginDiagnostic(
+                    PluginDiagnosticCodes.InvalidConfigurationContributionValue,
+                    DiagnosticSeverity.Error,
+                    DiagnosticStage.ConfigurationValidation,
+                    message,
+                    context.PluginId,
+                    context.CapabilityId,
+                    path));
     }
 
     private sealed record RateLimitSettings(int? Limit, string? Period);

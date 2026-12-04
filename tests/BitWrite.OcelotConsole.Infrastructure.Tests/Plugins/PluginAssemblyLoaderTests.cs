@@ -23,8 +23,14 @@ public class PluginAssemblyLoaderTests
         manifest.Id.Should().Be(RateLimitingPlugin.PluginId);
         manifest.Name.Should().Be("Rate Limiting");
         manifest.Version.Should().Be("1.0.0");
-        manifest.Capabilities.Should().Contain(capability =>
-            capability.Id == RateLimitingPlugin.CapabilityKey);
+        PluginCategoryResolver.Resolve(manifest).Should().Be(PluginCategory.Configuration);
+
+        var capability = manifest.Capabilities.Should().ContainSingle().Subject;
+        capability.Id.Should().Be(RateLimitingPlugin.CapabilityKey);
+        capability.Type.Should().Be(CapabilityType.ConfigurationContribution);
+        capability.Host.Should().Be(PluginHost.ControlPlane);
+        capability.ConfigurationRequirement.Should().Be(ConfigurationRequirement.Optional);
+        capability.SupportedConfigurationScopes.Should().Equal(ConfigurationScope.Route);
     }
 
     [Fact]
@@ -90,6 +96,22 @@ public class PluginAssemblyLoaderTests
 
         result.Succeeded.Should().BeFalse();
         result.Diagnostics.Should().Contain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Theory]
+    [InlineData("""{"limit":0,"period":"Minute"}""", "configuration/limit")]
+    [InlineData("""{"limit":10,"period":"Year"}""", "configuration/period")]
+    [InlineData("""{"limit":10}""", "configuration/period")]
+    [InlineData("null", "configuration")]
+    public async Task ContributeAsync_WithInvalidSettings_Fails(string configuration, string path)
+    {
+        var result = await ContributeAsync(configuration);
+
+        result.Succeeded.Should().BeFalse();
+        result.Contributions.Should().BeEmpty();
+        result.Diagnostics.Should().ContainSingle(diagnostic =>
+            diagnostic.Code == PluginDiagnosticCodes.InvalidConfigurationContributionValue &&
+            diagnostic.Path == path);
     }
 
     private static async Task<ConfigurationContributionResult> ContributeAsync(string? configuration)
