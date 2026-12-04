@@ -53,7 +53,7 @@ public class PluginEndToEndTests
     }
 
     [Fact]
-    public void OptionalPluginWithoutConfiguration_IsNotRejected()
+    public void OptionalPluginWithoutConfiguration_UsesPluginDefault()
     {
         var catalog = LoadCatalog();
 
@@ -62,7 +62,9 @@ public class PluginEndToEndTests
             pluginConfiguration: string.Empty,
             routeOverride: null);
 
-        emitted.RateLimitOptions.Should().BeNull();
+        emitted.RateLimitOptions.Should().NotBeNull();
+        emitted.RateLimitOptions!.Limit.Should().Be(100);
+        emitted.RateLimitOptions.Period.Should().Be("Minute");
     }
 
     [Fact]

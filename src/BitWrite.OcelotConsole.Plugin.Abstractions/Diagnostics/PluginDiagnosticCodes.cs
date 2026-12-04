@@ -281,6 +281,11 @@ public static class PluginDiagnosticCodes
     public const string DuplicateConfigurationContribution = "plugin.configuration.contribution.duplicate";
 
     /// <summary>
+    /// Multiple Configuration Plugins contributed incompatible values for the same key.
+    /// </summary>
+    public const string ConfigurationContributionConflict = "plugin.configuration.contribution.conflict";
+
+    /// <summary>
     /// A Runtime operation returned no result.
     /// </summary>
     public const string MissingRuntimeOperationResult = "plugin.runtime.operation.result.missing";
