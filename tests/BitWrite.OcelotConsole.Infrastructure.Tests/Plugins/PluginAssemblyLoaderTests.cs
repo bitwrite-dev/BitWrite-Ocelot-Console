@@ -11,14 +11,15 @@ namespace BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 public class PluginAssemblyLoaderTests
 {
     [Fact]
-    public void LoadFromAssembly_DiscoversRateLimitingPlugin()
+    public void DiscoverFromAssembly_DiscoversRateLimitingPlugin()
     {
         var loader = new ConfigurationPluginAssemblyLoader();
 
-        var plugins = loader.LoadFromAssembly(typeof(RateLimitingPlugin).Assembly.Location);
+        var discovery = loader.DiscoverFromAssembly(typeof(RateLimitingPlugin).Assembly.Location);
 
-        plugins.Should().ContainSingle();
-        var manifest = plugins.Single().Manifest;
+        var discovered = discovery.Plugins.Should().ContainSingle().Subject;
+        discovered.Plugin.Should().NotBeNull();
+        var manifest = discovered.Manifest!;
         manifest.Id.Should().Be(RateLimitingPlugin.PluginId);
         manifest.Name.Should().Be("Rate Limiting");
         manifest.Version.Should().Be("1.0.0");

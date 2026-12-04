@@ -7,5 +7,7 @@ public interface IConfigurationPluginCatalog
 {
     IReadOnlyList<PluginManifest> Manifests { get; }
 
+    PluginDiscoveryResult Discovery { get; }
+
     IConfigurationPlugin? Find(string pluginId);
 }
