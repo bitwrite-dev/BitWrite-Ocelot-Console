@@ -3,6 +3,8 @@ name: CI/CD Pipeline
 on:
   push:
     branches: [develop, main]
+    tags:
+      - 'v*'
   pull_request:
     branches: [develop, main]
 
@@ -275,6 +277,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: [lint-and-format, dotnet-test, security-scan]
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -287,14 +291,29 @@ jobs:
       - name: Restore & Build
         run: dotnet restore BitWrite.OcelotConsole.slnx && dotnet build --no-restore --configuration Release
 
+      - name: Validate release tag
+        run: |
+          plugin_version="$(sed -n 's:.*<BitWritePluginSdkVersion>\(.*\)</BitWritePluginSdkVersion>.*:\1:p' Directory.Build.props)"
+          if [[ "${GITHUB_REF_NAME#v}" != "$plugin_version" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} must match BitWritePluginSdkVersion ${plugin_version}" >&2
+            exit 1
+          fi
+
+      - name: Validate public NuGet packages
+        run: bash eng/validate-public-packages.sh
+
       - name: Pack NuGet packages
         run: |
+          dotnet pack src/BitWrite.OcelotConsole.Plugin.Abstractions/BitWrite.OcelotConsole.Plugin.Abstractions.csproj --configuration Release --output ./artifacts
+          dotnet pack src/BitWrite.OcelotConsole.Plugin.Configuration/BitWrite.OcelotConsole.Plugin.Configuration.csproj --configuration Release --output ./artifacts
+          dotnet pack src/BitWrite.OcelotConsole.Gateway.Abstractions/BitWrite.OcelotConsole.Gateway.Abstractions.csproj --configuration Release --output ./artifacts
           dotnet pack src/BitWrite.OcelotConsole.SDK/BitWrite.OcelotConsole.SDK.csproj --configuration Release --output ./artifacts
-          dotnet pack src/BitWrite.OcelotConsole.Migration/BitWrite.OcelotConsole.Migration.csproj --configuration Release --output ./artifacts
 
       - name: Push to NuGet
         run: |
-          for pkg in ./artifacts/*.nupkg; do
+          shopt -s nullglob
+          packages=(./artifacts/*.nupkg ./artifacts/*.snupkg)
+          for pkg in "${packages[@]}"; do
             dotnet nuget push "$pkg" --api-key ${{ secrets.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
           done
 
@@ -307,6 +326,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [lint-and-format, dotnet-test, security-scan, nuget-publish]
+    permissions:
+      contents: write
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4

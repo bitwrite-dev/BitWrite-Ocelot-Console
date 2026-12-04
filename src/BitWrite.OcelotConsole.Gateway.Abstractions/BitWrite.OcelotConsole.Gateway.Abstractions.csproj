@@ -15,7 +15,7 @@
 
     <PackageId>BitWrite.OcelotConsole.Gateway.Abstractions</PackageId>
     <Title>BitWrite Ocelot Console Gateway Abstractions</Title>
-    <Version>1.0.0-preview.1</Version>
+    <Version>$(BitWritePluginSdkVersion)</Version>
     <Authors>BitWrite</Authors>
     <Description>Public Gateway Runtime Plugin contracts for BitWrite Ocelot Console.</Description>
     <PackageTags>bitwrite;ocelot;plugin;gateway;runtime</PackageTags>
@@ -23,10 +23,20 @@
     <PackageProjectUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</PackageProjectUrl>
     <RepositoryUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\BitWrite.OcelotConsole.Plugin.Abstractions\BitWrite.OcelotConsole.Plugin.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
 </Project>

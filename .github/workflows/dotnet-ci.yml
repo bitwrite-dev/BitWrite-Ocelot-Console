@@ -85,6 +85,9 @@ jobs:
       - name: Test
         run: dotnet test --no-build -m:1 --logger "trx"
 
+      - name: Validate public NuGet packages
+        run: bash eng/validate-public-packages.sh
+
       - name: Upload test results
         # Only on failure. A run that passes does not need its output kept, and
         # the artefacts add up across a busy week.

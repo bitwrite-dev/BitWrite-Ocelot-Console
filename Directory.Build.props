@@ -4,5 +4,7 @@
          disable it so builds don't warn when offline. -->
     <NuGetAudit>false</NuGetAudit>
     <NoWarn>$(NoWarn);NU1900</NoWarn>
+
+    <BitWritePluginSdkVersion>1.0.0-preview.1</BitWritePluginSdkVersion>
   </PropertyGroup>
 </Project>

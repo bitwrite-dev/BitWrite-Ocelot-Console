@@ -539,6 +539,8 @@ Deprecation/retirement metadata.
 
 ## PE-01.07 --- Package and publish public SDK artifacts
 
+**Status:** Completed (issue #777; verified 2026-12-04). Public packages now produce `.nupkg` and `.snupkg` artifacts with README, XML documentation, and package validation; `eng/validate-public-packages.sh` validates contents and restores clean external samples, and the required .NET CI workflow runs it. The SDK package no longer references Domain. Workflow: `documents/plugin-sdk-packaging-and-prerelease-feed.md`.
+
 **Type:** Build / Release · **Priority:** P1
 
 ### Scope
