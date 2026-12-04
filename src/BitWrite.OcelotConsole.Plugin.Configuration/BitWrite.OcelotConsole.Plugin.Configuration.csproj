@@ -26,6 +26,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.7.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\BitWrite.OcelotConsole.Plugin.Abstractions\BitWrite.OcelotConsole.Plugin.Abstractions.csproj" />
   </ItemGroup>
 

@@ -28,6 +28,41 @@ public class PluginAssemblyLoaderTests
     }
 
     [Fact]
+    public void RateLimitingSchema_ValidatesDefaultsAndRejectsUnknownProperties()
+    {
+        var plugin = new RateLimitingPlugin();
+        var capability = plugin.ConfigurationCapabilities.Single();
+        var schema = capability.GetSchema(ConfigurationScope.Route);
+        var pluginId = PluginId.Create(RateLimitingPlugin.PluginId);
+
+        schema.Should().NotBeNull();
+        schema!.JsonSchema.Should().NotContain("clientIdHeader");
+        schema.JsonSchema.Should().NotContain("whitelist");
+
+        ConfigurationSchemaValidator.Validate(schema, ConfigurationScope.Route, pluginId, capability.Id)
+            .IsValid.Should().BeTrue();
+
+        ConfigurationSchemaValidator.ValidateConfiguration(
+                schema,
+                ConfigurationDocument.FromJson("""{"limit":9,"period":"Minute"}"""),
+                ConfigurationScope.Route,
+                pluginId,
+                capability.Id)
+            .IsValid.Should().BeTrue();
+
+        var invalid = ConfigurationSchemaValidator.ValidateConfiguration(
+            schema,
+            ConfigurationDocument.FromJson("""{"limit":9,"period":"Minute","clientIdHeader":"X"}"""),
+            ConfigurationScope.Route,
+            pluginId,
+            capability.Id);
+
+        invalid.IsValid.Should().BeFalse();
+        invalid.Diagnostics.Should().ContainSingle(diagnostic =>
+            diagnostic.Path == "configuration/clientIdHeader");
+    }
+
+    [Fact]
     public async Task ContributeAsync_WithValidConfiguration_ContributesRateLimitOptions()
     {
         var result = await ContributeAsync("""{"limit":9,"period":"Minute"}""");

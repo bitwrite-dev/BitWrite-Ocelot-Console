@@ -52,6 +52,74 @@ public class PluginEndToEndTests
         emitted.RateLimitOptions.Period.Should().Be("Second");
     }
 
+    [Fact]
+    public void OptionalPluginWithoutConfiguration_IsNotRejected()
+    {
+        var catalog = LoadCatalog();
+
+        var emitted = Build(
+            catalog,
+            pluginConfiguration: string.Empty,
+            routeOverride: null);
+
+        emitted.RateLimitOptions.Should().BeNull();
+    }
+
+    [Fact]
+    public void OptionalPluginWithInvalidSuppliedConfiguration_IsRejected()
+    {
+        var catalog = LoadCatalog();
+
+        var act = () => Build(
+            catalog,
+            pluginConfiguration: "{}",
+            routeOverride: null);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*plugin.configuration.value.invalid*configuration/limit*");
+    }
+
+    [Fact]
+    public void InvalidJsonConfiguration_IsRejectedBeforeBuildingTheSnapshot()
+    {
+        var catalog = LoadCatalog();
+
+        var act = () => Build(
+            catalog,
+            pluginConfiguration: "{not-json",
+            routeOverride: null);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Configuration JSON is not valid*");
+    }
+
+    [Fact]
+    public void InvalidPluginConfiguration_IsRejectedBeforeBuildingTheSnapshot()
+    {
+        var catalog = LoadCatalog();
+
+        var act = () => Build(
+            catalog,
+            pluginConfiguration: """{"limit":0,"period":"Minute"}""",
+            routeOverride: null);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*plugin.configuration.value.invalid*configuration/limit*");
+    }
+    [Fact]
+    public void InvalidRouteOverride_IsRejectedBeforeBuildingTheSnapshot()
+    {
+        var catalog = LoadCatalog();
+
+        var act = () => Build(
+            catalog,
+            pluginConfiguration: """{"limit":100,"period":"Minute"}""",
+            routeOverride: """{"limit":3,"period":"Year"}""");
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*plugin.configuration.value.invalid*configuration/period*");
+    }
+
     private static ConfigurationPluginCatalog LoadCatalog() =>
         new(new ConfigurationPluginAssemblyLoader()
             .DiscoverFromAssembly(typeof(RateLimitingPlugin).Assembly.Location));
