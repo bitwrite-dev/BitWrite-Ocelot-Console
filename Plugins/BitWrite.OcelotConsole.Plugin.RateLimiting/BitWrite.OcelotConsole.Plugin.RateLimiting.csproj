@@ -8,13 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!--
-      The plugin is loaded by the host at runtime, and the host already ships the
-      Domain assembly. Private="false" keeps a copy of Domain.dll out of this
-      plugin's output so both sides share a single type identity for
-      IOcelotPlugin instead of loading two copies in different load contexts.
-    -->
-    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" Private="false" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Plugin.Abstractions\BitWrite.OcelotConsole.Plugin.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Plugin.Configuration\BitWrite.OcelotConsole.Plugin.Configuration.csproj" />
   </ItemGroup>
 
 </Project>

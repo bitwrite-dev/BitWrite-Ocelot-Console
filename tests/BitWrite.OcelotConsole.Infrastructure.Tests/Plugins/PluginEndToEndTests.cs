@@ -1,9 +1,9 @@
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
-using BitWrite.OcelotConsole.Domain.Plugins;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Infrastructure.Adapters;
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
 using BitWrite.OcelotConsole.Plugin.RateLimiting;
 using FluentAssertions;
@@ -16,7 +16,7 @@ namespace BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 
 /// <summary>
 /// Loads the real RateLimiting plugin through the loader and drives it through
-/// the configuration builder, proving the whole chain works end to end.
+/// the configuration builder adapter, proving the whole chain works end to end.
 /// </summary>
 public class PluginEndToEndTests
 {
@@ -52,12 +52,12 @@ public class PluginEndToEndTests
         emitted.RateLimitOptions.Period.Should().Be("Second");
     }
 
-    private static PluginCatalog LoadCatalog() =>
-        new(new PluginAssemblyLoader()
+    private static ConfigurationPluginCatalog LoadCatalog() =>
+        new(new ConfigurationPluginAssemblyLoader()
             .LoadFromAssembly(typeof(RateLimitingPlugin).Assembly.Location));
 
     private static OcelotRouteConfiguration Build(
-        IPluginRegistry registry,
+        ConfigurationPluginCatalog catalog,
         string pluginConfiguration,
         string? routeOverride)
     {
@@ -83,7 +83,11 @@ public class PluginEndToEndTests
             "1.0.0",
             configuration: pluginConfiguration);
 
-        return new ConfigurationBuilder(new ConfigurationCanonicalizer(), registry)
+        var adapter = new ConfigurationBuilderAdapter(
+            new ConfigurationBuilder(new ConfigurationCanonicalizer()),
+            catalog);
+
+        return adapter
             .BuildConfiguration(
                 new List<RouteConfiguration> { route },
                 new MinimalGlobalConfig(),

@@ -1,6 +1,7 @@
-using BitWrite.OcelotConsole.Domain.Plugins;
-using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
+using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
+using BitWrite.OcelotConsole.Plugin.Configuration;
 using BitWrite.OcelotConsole.Plugin.RateLimiting;
 using FluentAssertions;
 using Xunit;
@@ -12,7 +13,7 @@ public class PluginAssemblyLoaderTests
     [Fact]
     public void LoadFromAssembly_DiscoversRateLimitingPlugin()
     {
-        var loader = new PluginAssemblyLoader();
+        var loader = new ConfigurationPluginAssemblyLoader();
 
         var plugins = loader.LoadFromAssembly(typeof(RateLimitingPlugin).Assembly.Location);
 
@@ -21,45 +22,50 @@ public class PluginAssemblyLoaderTests
         manifest.Id.Should().Be(RateLimitingPlugin.PluginId);
         manifest.Name.Should().Be("Rate Limiting");
         manifest.Version.Should().Be("1.0.0");
-        manifest.Capabilities.Should().Contain(RateLimitingPlugin.CapabilityKey);
+        manifest.Capabilities.Should().Contain(capability =>
+            capability.Id == RateLimitingPlugin.CapabilityKey);
     }
 
     [Fact]
-    public void ConfigureRoute_WithValidConfiguration_ContributesRateLimitOptions()
+    public async Task ContributeAsync_WithValidConfiguration_ContributesRateLimitOptions()
     {
-        var contributions = new PluginRouteContributions();
-        var context = new PluginRouteContext(
-            new RouteConfiguration(),
-            """{"limit":9,"period":"Minute"}""",
-            contributions);
+        var result = await ContributeAsync("""{"limit":9,"period":"Minute"}""");
 
-        new RateLimitingPlugin().ConfigureRoute(context);
-
-        contributions.RateLimitOptions.Should().NotBeNull();
-        contributions.RateLimitOptions!.EnableRateLimiting.Should().BeTrue();
-        contributions.RateLimitOptions.Limit.Should().Be(9);
-        contributions.RateLimitOptions.Period.Should().Be("Minute");
+        result.Succeeded.Should().BeTrue();
+        var contribution = result.Contributions.Should().ContainSingle().Subject;
+        contribution.Key.Value.Should().Be(RateLimitingPlugin.ContributionKey);
+        contribution.Value.GetProperty("limit").GetInt32().Should().Be(9);
+        contribution.Value.GetProperty("period").GetString().Should().Be("Minute");
     }
 
     [Fact]
-    public void ConfigureRoute_WithoutConfiguration_ContributesNothing()
+    public async Task ContributeAsync_WithoutConfiguration_ContributesNothing()
     {
-        var contributions = new PluginRouteContributions();
-        var context = new PluginRouteContext(new RouteConfiguration(), null, contributions);
+        var result = await ContributeAsync(null);
 
-        new RateLimitingPlugin().ConfigureRoute(context);
-
-        contributions.RateLimitOptions.Should().BeNull();
+        result.Succeeded.Should().BeTrue();
+        result.Contributions.Should().BeEmpty();
     }
 
     [Fact]
-    public void ConfigureRoute_WithInvalidConfiguration_ContributesNothing()
+    public async Task ContributeAsync_WithInvalidConfiguration_Fails()
     {
-        var contributions = new PluginRouteContributions();
-        var context = new PluginRouteContext(new RouteConfiguration(), "not-json", contributions);
+        var result = await ContributeAsync("\"not-an-object\"");
 
-        new RateLimitingPlugin().ConfigureRoute(context);
+        result.Succeeded.Should().BeFalse();
+        result.Diagnostics.Should().Contain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
 
-        contributions.RateLimitOptions.Should().BeNull();
+    private static async Task<ConfigurationContributionResult> ContributeAsync(string? configuration)
+    {
+        var plugin = new RateLimitingPlugin();
+        var capability = plugin.ConfigurationCapabilities.Single();
+        var context = new ConfigurationContributionContext(
+            PluginId.Create(RateLimitingPlugin.PluginId),
+            capability.Id,
+            ConfigurationTarget.ForRoute("route-1"),
+            ConfigurationDocument.FromJson(configuration));
+
+        return await capability.ContributeAsync(context, CancellationToken.None);
     }
 }
