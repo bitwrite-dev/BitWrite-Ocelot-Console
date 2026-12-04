@@ -50,6 +50,28 @@ Unknown keys and malformed payloads fail configuration building with
 `InvalidOperationException`. A key declared for one scope cannot be applied to
 another scope.
 
+## Precedence
+
+Configuration is resolved in this order, from lowest to highest precedence:
+
+1. Native Route or global configuration.
+2. The Plugin default declared by the Capability schema.
+3. The installed Plugin-wide configuration.
+4. The per-route resource override.
+5. Plugin contributions, applied after the native configuration.
+
+The Plugin default is used only when neither a Plugin-wide configuration nor a
+resource override is present. The resource override replaces the Plugin-wide
+configuration for that target; it is not merged with it. A Plugin contribution
+that maps to a field already present in the native configuration replaces that
+field.
+
+## Deterministic Order
+
+Contributions are collected per target and sorted by contribution key, then by
+Plugin ID, then by Capability ID, then by declaration order within a Capability.
+The output does not depend on Plugin discovery order or route binding order.
+
 ## Canonical Output
 
 Contributed values are written into the typed Ocelot 18 configuration model and
@@ -72,6 +94,16 @@ Schema before the Capability is invoked. Missing configuration is allowed for
 
 ## Conflict Policy
 
-This issue defines supported contribution targets and keys only. Deterministic
-merge and conflict behavior for multiple contributions to the same key is
-defined separately in PE-02.05.
+Multiple contributions to the same key are resolved explicitly:
+
+- Identical values are accepted once.
+- `Replace` with a different value is a conflict.
+- `Merge` recursively combines JSON objects.
+- `Merge` accepts overlapping scalar or array values only when they are equal.
+- `Merge` rejects overlapping values that differ.
+- A conflict fails configuration building with
+  `plugin.configuration.contribution.conflict` and names the key, Plugin, and
+  Capability identities. Values are not echoed in the diagnostic.
+
+Conflicts are never resolved by silently overwriting a contribution based on
+Plugin discovery or route binding order.

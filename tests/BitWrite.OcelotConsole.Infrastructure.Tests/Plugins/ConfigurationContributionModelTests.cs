@@ -6,6 +6,7 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Adapters;
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
+using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
 using BitWrite.OcelotConsole.Plugin.Configuration;
 using BitWrite.OcelotConsole.Plugin.RateLimiting;
 using FluentAssertions;
@@ -26,7 +27,7 @@ public class ConfigurationContributionModelTests
         var qos = new StaticContributionPlugin(
             "plugin-qos",
             ConfigurationScope.Route,
-            ("ocelot.route.qos", """{"timeoutValue":10,"durationOfBreak":20}"""));
+            new ContributionSpec("ocelot.route.qos", """{"timeoutValue":10,"durationOfBreak":20}"""));
 
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { rateLimiting, qos });
         var route = Route(
@@ -68,10 +69,10 @@ public class ConfigurationContributionModelTests
         var plugin = new StaticContributionPlugin(
             "plugin-route-settings",
             ConfigurationScope.Route,
-            ("ocelot.route.cache", """{"ttlSeconds":30}"""),
-            ("ocelot.route.load-balancer", """{"type":"LeastConnection"}"""),
-            ("ocelot.route.http-handler", """{"maxConnectionsPerServer":50}"""),
-            ("ocelot.route.timeout", "45"));
+            new ContributionSpec("ocelot.route.cache", """{"ttlSeconds":30}"""),
+            new ContributionSpec("ocelot.route.load-balancer", """{"type":"LeastConnection"}"""),
+            new ContributionSpec("ocelot.route.http-handler", """{"maxConnectionsPerServer":50}"""),
+            new ContributionSpec("ocelot.route.timeout", "45"));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
         var route = Route(new PluginBinding(DomainPluginId.From("plugin-route-settings"), "{}"));
         var installed = new[]
@@ -97,8 +98,8 @@ public class ConfigurationContributionModelTests
         var global = new StaticContributionPlugin(
             "plugin-global",
             ConfigurationScope.Global,
-            ("ocelot.global.base-url", "\"https://gateway.example\""),
-            ("ocelot.global.request-id-key", "\"X-Trace-Id\""));
+            new ContributionSpec("ocelot.global.base-url", "\"https://gateway.example\""),
+            new ContributionSpec("ocelot.global.request-id-key", "\"X-Trace-Id\""));
 
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { global });
         var installed = new[]
@@ -118,7 +119,7 @@ public class ConfigurationContributionModelTests
         var plugin = new StaticContributionPlugin(
             "plugin-unknown",
             ConfigurationScope.Route,
-            ("ocelot.route.unknown", "{}"));
+            new ContributionSpec("ocelot.route.unknown", "{}"));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
         var route = Route(new PluginBinding(DomainPluginId.From("plugin-unknown"), "{}"));
         var installed = new[]
@@ -138,7 +139,7 @@ public class ConfigurationContributionModelTests
         var plugin = new StaticContributionPlugin(
             "plugin-wrong-scope",
             ConfigurationScope.Route,
-            ("ocelot.global.base-url", "\"https://gateway.example\""));
+            new ContributionSpec("ocelot.global.base-url", "\"https://gateway.example\""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
         var route = Route(new PluginBinding(DomainPluginId.From("plugin-wrong-scope"), "{}"));
         var installed = new[]
@@ -150,6 +151,165 @@ public class ConfigurationContributionModelTests
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*'ocelot.global.base-url' targets 'Global'*");
+    }
+
+    [Fact]
+    public void ConflictingRouteContributions_AreRejected()
+    {
+        var first = new StaticContributionPlugin(
+            "plugin-conflict-a",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.timeout", "45"));
+        var second = new StaticContributionPlugin(
+            "plugin-conflict-b",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.timeout", "60"));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { first, second });
+        var route = Route(
+            new PluginBinding(DomainPluginId.From("plugin-conflict-a"), "{}"),
+            new PluginBinding(DomainPluginId.From("plugin-conflict-b"), "{}"));
+        var installed = new[]
+        {
+            PluginAggregate.Install("plugin-conflict-a", "Conflict A", "1.0.0", configuration: "{}"),
+            PluginAggregate.Install("plugin-conflict-b", "Conflict B", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, new[] { route }, installed);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{PluginDiagnosticCodes.ConfigurationContributionConflict}*ocelot.route.timeout*");
+    }
+
+    [Fact]
+    public void ConflictingGlobalContributions_AreRejected()
+    {
+        var first = new StaticContributionPlugin(
+            "plugin-global-a",
+            ConfigurationScope.Global,
+            new ContributionSpec("ocelot.global.base-url", "\"https://a.example\""));
+        var second = new StaticContributionPlugin(
+            "plugin-global-b",
+            ConfigurationScope.Global,
+            new ContributionSpec("ocelot.global.base-url", "\"https://b.example\""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { first, second });
+        var installed = new[]
+        {
+            PluginAggregate.Install("plugin-global-a", "Global A", "1.0.0", configuration: "{}"),
+            PluginAggregate.Install("plugin-global-b", "Global B", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, Array.Empty<RouteConfiguration>(), installed);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{PluginDiagnosticCodes.ConfigurationContributionConflict}*ocelot.global.base-url*");
+    }
+
+    [Fact]
+    public void MergeContributions_WithNonOverlappingProperties_AreCombined()
+    {
+        var first = new StaticContributionPlugin(
+            "plugin-merge-a",
+            ConfigurationScope.Route,
+            new ContributionSpec(
+                "ocelot.route.http-handler",
+                """{"maxConnectionsPerServer":50}""",
+                ConfigurationMergeBehavior.Merge));
+        var second = new StaticContributionPlugin(
+            "plugin-merge-b",
+            ConfigurationScope.Route,
+            new ContributionSpec(
+                "ocelot.route.http-handler",
+                """{"useTracing":true}""",
+                ConfigurationMergeBehavior.Merge));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { first, second });
+        var route = Route(
+            new PluginBinding(DomainPluginId.From("plugin-merge-a"), "{}"),
+            new PluginBinding(DomainPluginId.From("plugin-merge-b"), "{}"));
+        var installed = new[]
+        {
+            PluginAggregate.Install("plugin-merge-a", "Merge A", "1.0.0", configuration: "{}"),
+            PluginAggregate.Install("plugin-merge-b", "Merge B", "1.0.0", configuration: "{}")
+        };
+
+        var emitted = Build(catalog, new[] { route }, installed).Routes.Single();
+
+        emitted.HttpHandlerOptions.Should().NotBeNull();
+        emitted.HttpHandlerOptions!.MaxConnectionsPerServer.Should().Be(50);
+        emitted.HttpHandlerOptions.UseTracing.Should().BeTrue();
+    }
+
+    [Fact]
+    public void MergeContributions_WithOverlappingDifferentValues_AreRejected()
+    {
+        var first = new StaticContributionPlugin(
+            "plugin-merge-conflict-a",
+            ConfigurationScope.Route,
+            new ContributionSpec(
+                "ocelot.route.http-handler",
+                """{"maxConnectionsPerServer":50}""",
+                ConfigurationMergeBehavior.Merge));
+        var second = new StaticContributionPlugin(
+            "plugin-merge-conflict-b",
+            ConfigurationScope.Route,
+            new ContributionSpec(
+                "ocelot.route.http-handler",
+                """{"maxConnectionsPerServer":60}""",
+                ConfigurationMergeBehavior.Merge));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { first, second });
+        var route = Route(
+            new PluginBinding(DomainPluginId.From("plugin-merge-conflict-a"), "{}"),
+            new PluginBinding(DomainPluginId.From("plugin-merge-conflict-b"), "{}"));
+        var installed = new[]
+        {
+            PluginAggregate.Install("plugin-merge-conflict-a", "Merge Conflict A", "1.0.0", configuration: "{}"),
+            PluginAggregate.Install("plugin-merge-conflict-b", "Merge Conflict B", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, new[] { route }, installed);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{PluginDiagnosticCodes.ConfigurationContributionConflict}*maxConnectionsPerServer*");
+    }
+
+    [Fact]
+    public void ContributionOrder_DoesNotDependOnBindingOrder()
+    {
+        var timeout = new StaticContributionPlugin(
+            "plugin-order-timeout",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.timeout", "45"));
+        var cache = new StaticContributionPlugin(
+            "plugin-order-cache",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.cache", """{"ttlSeconds":30}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { timeout, cache });
+        var installed = new[]
+        {
+            PluginAggregate.Install("plugin-order-timeout", "Timeout", "1.0.0", configuration: "{}"),
+            PluginAggregate.Install("plugin-order-cache", "Cache", "1.0.0", configuration: "{}")
+        };
+
+        var first = Build(
+            catalog,
+            new[]
+            {
+                Route(
+                    new PluginBinding(DomainPluginId.From("plugin-order-timeout"), "{}"),
+                    new PluginBinding(DomainPluginId.From("plugin-order-cache"), "{}"))
+            },
+            installed);
+        var second = Build(
+            catalog,
+            new[]
+            {
+                Route(
+                    new PluginBinding(DomainPluginId.From("plugin-order-cache"), "{}"),
+                    new PluginBinding(DomainPluginId.From("plugin-order-timeout"), "{}"))
+            },
+            installed);
+        var canonicalizer = new ConfigurationCanonicalizer();
+
+        canonicalizer.CanonicalizeJson(first).Should().Be(canonicalizer.CanonicalizeJson(second));
     }
 
     private static OcelotConfiguration Build(
@@ -182,6 +342,11 @@ public class ConfigurationContributionModelTests
             PluginBindings = bindings
         };
 
+    private sealed record ContributionSpec(
+        string Key,
+        string Json,
+        ConfigurationMergeBehavior MergeBehavior = ConfigurationMergeBehavior.Replace);
+
     private sealed class StaticContributionPlugin : IConfigurationPlugin
     {
         private readonly StaticContributionCapability _capability;
@@ -189,7 +354,7 @@ public class ConfigurationContributionModelTests
         public StaticContributionPlugin(
             string pluginId,
             ConfigurationScope scope,
-            params (string Key, string Json)[] contributions)
+            params ContributionSpec[] contributions)
         {
             Manifest = TestPluginManifest.Create(pluginId) with
             {
@@ -221,12 +386,12 @@ public class ConfigurationContributionModelTests
     private sealed class StaticContributionCapability : IConfigurationCapability
     {
         private readonly ConfigurationScope _scope;
-        private readonly IReadOnlyList<(string Key, string Json)> _contributions;
+        private readonly IReadOnlyList<ContributionSpec> _contributions;
 
         public StaticContributionCapability(
             string capabilityId,
             ConfigurationScope scope,
-            IReadOnlyList<(string Key, string Json)> contributions)
+            IReadOnlyList<ContributionSpec> contributions)
         {
             Id = CapabilityId.Create(capabilityId);
             _scope = scope;
@@ -250,12 +415,13 @@ public class ConfigurationContributionModelTests
             CancellationToken cancellationToken)
         {
             var contributions = new List<ConfigurationContribution>();
-            foreach (var (key, json) in _contributions)
+            foreach (var contribution in _contributions)
             {
-                using var document = JsonDocument.Parse(json);
+                using var document = JsonDocument.Parse(contribution.Json);
                 contributions.Add(new ConfigurationContribution(
-                    ConfigurationContributionKey.Create(key),
-                    document.RootElement.Clone()));
+                    ConfigurationContributionKey.Create(contribution.Key),
+                    document.RootElement.Clone(),
+                    contribution.MergeBehavior));
             }
 
             return ValueTask.FromResult(ConfigurationContributionResult.Success(contributions));

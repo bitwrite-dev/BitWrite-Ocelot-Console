@@ -64,6 +64,8 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         foreach (var route in routes)
         {
             var contributions = new ConfigurationContributions();
+            var sources = new List<ConfigurationContributionSource>();
+            var sequence = 0;
 
             foreach (var binding in route.PluginBindings ?? Array.Empty<PluginBinding>())
             {
@@ -82,10 +84,6 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                     continue;
                 }
 
-                var effectiveConfiguration = string.IsNullOrWhiteSpace(binding.Configuration)
-                    ? installed.Configuration
-                    : binding.Configuration;
-                var document = ParseConfiguration(effectiveConfiguration, binding.PluginId.Value);
                 var target = ConfigurationTarget.ForRoute(route.Id.ToString());
 
                 foreach (var capability in plugin.ConfigurationCapabilities)
@@ -96,11 +94,23 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                         continue;
                     }
 
+                    var document = ResolveEffectiveConfiguration(
+                        plugin,
+                        schema,
+                        installed.Configuration,
+                        binding.Configuration);
                     ValidateConfiguration(plugin, capability, schema, document, ConfigurationScope.Route);
                     var contributionResult = Contribute(plugin, capability, target, document);
-                    ApplyContributions(contributions, contributionResult, ConfigurationScope.Route);
+                    CollectContributions(
+                        sources,
+                        plugin,
+                        capability,
+                        contributionResult,
+                        ref sequence);
                 }
             }
+
+            ApplyResolvedContributions(contributions, sources, ConfigurationScope.Route);
 
             if (contributions.HasSettings)
             {
@@ -120,6 +130,8 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         }
 
         var contributions = new ConfigurationContributions();
+        var sources = new List<ConfigurationContributionSource>();
+        var sequence = 0;
 
         foreach (var installed in plugins
             .Where(plugin => plugin.IsEnabled)
@@ -134,8 +146,6 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                 continue;
             }
 
-            var document = ParseConfiguration(installed.Configuration, installed.Id.Value);
-
             foreach (var capability in plugin.ConfigurationCapabilities)
             {
                 var schema = capability.GetSchema(ConfigurationScope.Global);
@@ -144,17 +154,47 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                     continue;
                 }
 
+                var document = ResolveEffectiveConfiguration(
+                    plugin,
+                    schema,
+                    installed.Configuration,
+                    resourceOverride: null);
                 ValidateConfiguration(plugin, capability, schema, document, ConfigurationScope.Global);
                 var contributionResult = Contribute(
                     plugin,
                     capability,
                     ConfigurationTarget.Global,
                     document);
-                ApplyContributions(contributions, contributionResult, ConfigurationScope.Global);
+                CollectContributions(
+                    sources,
+                    plugin,
+                    capability,
+                    contributionResult,
+                    ref sequence);
             }
         }
 
+        ApplyResolvedContributions(contributions, sources, ConfigurationScope.Global);
+
         return contributions.HasSettings ? contributions : null;
+    }
+
+    private static ConfigurationDocument ResolveEffectiveConfiguration(
+        IConfigurationPlugin plugin,
+        ConfigurationSchema schema,
+        string? pluginConfiguration,
+        string? resourceOverride)
+    {
+        // Precedence: resource override, then Plugin-wide configuration, then
+        // the Plugin default. Each layer replaces the previous one rather than
+        // merging, so an explicit configuration is never silently completed.
+        var configuration = !string.IsNullOrWhiteSpace(resourceOverride)
+            ? resourceOverride
+            : !string.IsNullOrWhiteSpace(pluginConfiguration)
+                ? pluginConfiguration
+                : schema.DefaultConfiguration;
+
+        return ParseConfiguration(configuration, plugin.Manifest.Id!);
     }
 
     private static ConfigurationDocument ParseConfiguration(string? json, string pluginId)
@@ -227,12 +267,29 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         return contributionResult;
     }
 
-    private static void ApplyContributions(
-        ConfigurationContributions target,
+    private static void CollectContributions(
+        List<ConfigurationContributionSource> target,
+        IConfigurationPlugin plugin,
+        IConfigurationCapability capability,
         ConfigurationContributionResult result,
-        ConfigurationScope scope)
+        ref int sequence)
     {
         foreach (var contribution in result.Contributions)
+        {
+            target.Add(new ConfigurationContributionSource(
+                plugin.Manifest.Id!,
+                capability.Id.Value,
+                sequence++,
+                contribution));
+        }
+    }
+
+    private static void ApplyResolvedContributions(
+        ConfigurationContributions target,
+        IReadOnlyList<ConfigurationContributionSource> sources,
+        ConfigurationScope scope)
+    {
+        foreach (var contribution in ConfigurationContributionResolver.Resolve(sources))
         {
             OcelotContributionMapper.Apply(target, contribution, scope);
         }
