@@ -86,6 +86,12 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                     continue;
                 }
 
+                var schema = capability.GetSchema(ConfigurationScope.Route);
+                if (schema is null)
+                {
+                    continue;
+                }
+
                 var effectiveConfiguration = string.IsNullOrWhiteSpace(binding.Configuration)
                     ? installed.Configuration
                     : binding.Configuration;
@@ -94,6 +100,32 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                 {
                     throw new InvalidOperationException(
                         $"Plugin '{binding.PluginId.Value}' has invalid configuration: {error}");
+                }
+
+                var requirement = (plugin.Manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
+                    .FirstOrDefault(candidate => string.Equals(
+                        candidate.Id,
+                        capability.Id.Value,
+                        StringComparison.Ordinal))
+                    ?.ConfigurationRequirement ?? ConfigurationRequirement.Unspecified;
+
+                if (!document.IsEmpty ||
+                    requirement is ConfigurationRequirement.Required or ConfigurationRequirement.Unspecified)
+                {
+                    var configurationValidation = ConfigurationSchemaValidator.ValidateConfiguration(
+                        schema,
+                        document,
+                        ConfigurationScope.Route,
+                        PublicPluginId.Create(plugin.Manifest.Id!),
+                        capability.Id);
+
+                    if (!configurationValidation.IsValid)
+                    {
+                        throw new InvalidOperationException(
+                            $"Plugin '{binding.PluginId.Value}' has invalid configuration: " +
+                            string.Join("; ", configurationValidation.Diagnostics.Select(
+                                diagnostic => $"{diagnostic.Code} at {diagnostic.Path}: {diagnostic.Message}")));
+                    }
                 }
 
                 var context = new ConfigurationContributionContext(

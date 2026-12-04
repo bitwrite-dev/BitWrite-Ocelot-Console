@@ -117,9 +117,7 @@ public sealed class RateLimitingPlugin : IConfigurationPlugin
           "type": "object",
           "properties": {
             "limit": { "type": "integer", "minimum": 1 },
-            "period": { "type": "string", "enum": ["Second", "Minute", "Hour", "Day"] },
-            "clientIdHeader": { "type": "string" },
-            "whitelist": { "type": "array", "items": { "type": "string" } }
+            "period": { "type": "string", "enum": ["Second", "Minute", "Hour", "Day"] }
           },
           "required": ["limit", "period"],
           "additionalProperties": false

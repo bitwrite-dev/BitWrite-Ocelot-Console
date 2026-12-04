@@ -231,6 +231,11 @@ public static class PluginDiagnosticCodes
     public const string InvalidConfigurationDefault = "plugin.configuration.default.invalid";
 
     /// <summary>
+    /// A configuration value does not satisfy the Plugin configuration schema.
+    /// </summary>
+    public const string InvalidConfigurationValue = "plugin.configuration.value.invalid";
+
+    /// <summary>
     /// A Configuration Plugin returned no contribution result.
     /// </summary>
     public const string MissingConfigurationContributionResult = "plugin.configuration.contribution.result.missing";
