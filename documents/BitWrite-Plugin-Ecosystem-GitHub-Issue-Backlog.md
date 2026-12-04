@@ -823,6 +823,8 @@ first.
 
 ## PE-03.01 --- Create Gateway Runtime Abstractions package
 
+**Status:** Completed (issue #785; verified 2026-12-04). `BitWrite.OcelotConsole.Gateway.Abstractions` packs as `1.0.0-preview.1` with only a `Plugin.Abstractions` dependency; 69 contract/boundary tests pass and the package contains XML documentation. ADR-0002 remains Proposed; PE-03.02 is not started.
+
 **Type:** Feature · **Priority:** P0
 
 ### Scope
