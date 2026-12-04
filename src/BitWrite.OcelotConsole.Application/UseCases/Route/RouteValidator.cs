@@ -18,7 +18,8 @@ public sealed record RouteValidationError(string? Field, string Code, string Mes
 
 public sealed record RouteValidationResult(
     bool IsValid,
-    IReadOnlyList<RouteValidationError> Errors);
+    IReadOnlyList<RouteValidationError> Errors,
+    IReadOnlyList<RouteValidationError> Warnings);
 
 /// <summary>
 /// Everything the checks below need, independent of whether the route already
@@ -64,6 +65,8 @@ public class RouteValidator
 
     private readonly IRouteRepository _routeRepository;
     private readonly IServiceRepository _serviceRepository;
+    private readonly IPluginRepository _pluginRepository;
+    private readonly IConfigurationPluginCatalog _pluginCatalog;
     private readonly IConfigurationBuilder _configurationBuilder;
     private readonly IRouteConflictDetector _routeConflictDetector;
     private readonly IConfigurationConsistencyValidator _consistencyValidator;
@@ -73,6 +76,8 @@ public class RouteValidator
     public RouteValidator(
         IRouteRepository routeRepository,
         IServiceRepository serviceRepository,
+        IPluginRepository pluginRepository,
+        IConfigurationPluginCatalog pluginCatalog,
         IConfigurationBuilder configurationBuilder,
         IRouteConflictDetector routeConflictDetector,
         IConfigurationConsistencyValidator consistencyValidator,
@@ -81,6 +86,8 @@ public class RouteValidator
     {
         _routeRepository = routeRepository;
         _serviceRepository = serviceRepository;
+        _pluginRepository = pluginRepository;
+        _pluginCatalog = pluginCatalog;
         _configurationBuilder = configurationBuilder;
         _routeConflictDetector = routeConflictDetector;
         _consistencyValidator = consistencyValidator;
@@ -94,6 +101,7 @@ public class RouteValidator
     {
         var configuration = input.Configuration;
         var errors = new List<RouteValidationError>();
+        var warnings = new List<RouteValidationError>();
 
         // 1. The service must exist, or the route points at nothing.
         var service = await _serviceRepository.GetAsync(configuration.ServiceId, cancellationToken);
@@ -125,7 +133,23 @@ public class RouteValidator
             error.Code,
             error.Message)));
 
-        // 4. Build the Ocelot configuration, so the shape is validated too.
+        // 4. Capability bindings must resolve against installed and available
+        // Plugin state. Required missing/disabled targets are errors; optional
+        // omissions are warnings. Unknown capabilities are always errors.
+        var plugins = await _pluginRepository.GetAllAsync(cancellationToken);
+        var bindingResolution = CapabilityBindingResolver.Resolve(
+            configuration.CapabilityBindings,
+            plugins,
+            _pluginCatalog);
+        errors.AddRange(bindingResolution.Errors);
+        warnings.AddRange(bindingResolution.Warnings);
+
+        if (bindingResolution.Errors.Count > 0)
+        {
+            return new RouteValidationResult(false, errors, warnings);
+        }
+
+        // 5. Build the Ocelot configuration, so the shape is validated too.
         //
         // A value the target version cannot express is reported against its own
         // field rather than failing the build, so the wizard can send the
@@ -137,16 +161,18 @@ public class RouteValidator
             ocelotConfig = _configurationBuilder.BuildConfiguration(
                 new List<RouteConfiguration> { configuration },
                 new MinimalGlobalConfig { BaseUrl = "", RequestIdKey = "" },
-                OcelotVersion.V18_0);
+                OcelotVersion.V18_0,
+                plugins);
         }
         catch (NotExpressibleException ex)
         {
             return new RouteValidationResult(
                 false,
-                new[] { new RouteValidationError(ex.Field, "NOT_EXPRESSIBLE", ex.Message) });
+                new[] { new RouteValidationError(ex.Field, "NOT_EXPRESSIBLE", ex.Message) },
+                warnings);
         }
 
-        // 5. Every capability in use has to exist for the target Ocelot version.
+        // 6. Every capability in use has to exist for the target Ocelot version.
         var capabilityErrors = _consistencyValidator.ValidateGlobalConfiguration(
             // The baseline the configuration was generated for.
             OcelotVersion.V18_0,
@@ -156,7 +182,7 @@ public class RouteValidator
             error.Code,
             error.Message)));
 
-        // 6. The built configuration must survive canonicalisation and hashing.
+        // 7. The built configuration must survive canonicalisation and hashing.
         try
         {
             var canonicalJson = _canonicalizer.CanonicalizeJson(ocelotConfig);
@@ -171,7 +197,7 @@ public class RouteValidator
             errors.Add(new RouteValidationError(null, "CONFIGURATION_INVALID", ex.Message));
         }
 
-        return new RouteValidationResult(errors.Count == 0, errors);
+        return new RouteValidationResult(errors.Count == 0, errors, warnings);
     }
 
     /// <summary>

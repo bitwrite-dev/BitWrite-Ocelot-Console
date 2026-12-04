@@ -36,7 +36,8 @@ public class ValidateRouteCommandHandler
         {
             return new RouteValidationResult(
                 false,
-                new[] { new RouteValidationError(null, "ROUTE_NOT_FOUND", $"Route {command.Id} not found") });
+                new[] { new RouteValidationError(null, "ROUTE_NOT_FOUND", $"Route {command.Id} not found") },
+                Array.Empty<RouteValidationError>());
         }
 
         return await _validator.ValidateAsync(ToInput(route), cancellationToken);

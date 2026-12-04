@@ -98,7 +98,7 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
                 GetEntry(entries, "QueryOptions"),
                 QueryTransform.Create,
                 QueryOptions.Create),
-            pluginBindings: DeserializePluginBindings(GetEntry(entries, "PluginBindings"))
+            capabilityBindings: DeserializeCapabilityBindings(GetEntry(entries, "CapabilityBindings"))
         );
 
     }
@@ -172,8 +172,11 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
             new("HeaderOptions", Serialize(route.HeaderOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
             new("ClaimOptions", Serialize(route.ClaimOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
             new("QueryOptions", Serialize(route.QueryOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
-            new("PluginBindings", RedisSerializer.Serialize(route.PluginBindings
-                .Select(b => new PluginBindingRecord(b.PluginId.Value, b.Configuration))
+            new("CapabilityBindings", RedisSerializer.Serialize(route.CapabilityBindings
+                .Select(b => new CapabilityBindingRecord(
+                    b.CapabilityId.Value,
+                    b.Required,
+                    b.Configuration))
                 .ToList())),
             new("CreatedAt", route.CreatedAt.ToString("O")),
             new("UpdatedAt", route.UpdatedAt.ToString("O"))
@@ -362,9 +365,9 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         return RedisSerializer.Deserialize<List<string>>(json);
     }
 
-    private static List<PluginBinding> DeserializePluginBindings(string json)
+    private static List<CapabilityBinding> DeserializeCapabilityBindings(string json)
     {
-        var bindings = new List<PluginBinding>();
+        var bindings = new List<CapabilityBinding>();
         if (string.IsNullOrWhiteSpace(json)) return bindings;
 
         try
@@ -374,32 +377,39 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
 
             foreach (var element in document.RootElement.EnumerateArray())
             {
-                string? id = null;
-                string? configuration = null;
+                if (element.ValueKind != JsonValueKind.Object) continue;
 
-                if (element.ValueKind == JsonValueKind.String)
-                {
-                    // Legacy format: a bare array of plugin ids.
-                    id = element.GetString();
-                }
-                else if (element.ValueKind == JsonValueKind.Object)
-                {
-                    if (element.TryGetProperty("pluginId", out var idProperty))
-                        id = idProperty.GetString();
-                    if (element.TryGetProperty("configuration", out var configProperty) &&
-                        configProperty.ValueKind == JsonValueKind.String)
-                        configuration = configProperty.GetString();
-                }
+                if (!element.TryGetProperty("capabilityId", out var idProperty))
+                    continue;
 
+                var id = idProperty.GetString();
                 if (string.IsNullOrWhiteSpace(id)) continue;
+
+                var required = true;
+                if (element.TryGetProperty("required", out var requiredProperty) &&
+                    requiredProperty.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    required = requiredProperty.GetBoolean();
+                }
+
+                string? configuration = null;
+                if (element.TryGetProperty("configuration", out var configProperty) &&
+                    configProperty.ValueKind == JsonValueKind.String)
+                {
+                    configuration = configProperty.GetString();
+                }
+
                 try
                 {
-                    bindings.Add(new PluginBinding(PluginId.From(id.Trim()), configuration));
+                    bindings.Add(new CapabilityBinding(
+                        CapabilityId.From(id.Trim()),
+                        required,
+                        configuration));
                 }
                 catch
                 {
-                    // Skip a plugin id that no longer parses so the route stays
-                    // readable instead of failing the whole read.
+                    // Skip a capability id that no longer parses so the route
+                    // stays readable instead of failing the whole read.
                 }
             }
         }
@@ -411,7 +421,10 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         return bindings;
     }
 
-    private sealed record PluginBindingRecord(string PluginId, string? Configuration);
+    private sealed record CapabilityBindingRecord(
+        string CapabilityId,
+        bool Required,
+        string? Configuration);
 
     private static int? ParseStoredTimeout(string? value) =>
         int.TryParse(value, out var seconds) && seconds > 0 ? seconds : null;

@@ -134,7 +134,8 @@ public class RoutesController : BaseApiController
         {
             return Ok(new ApiDtos.RouteValidationResponse(
                 false,
-                mapping.Errors.Select(ToValidationErrorResponse).ToList()));
+                mapping.Errors.Select(ToValidationErrorResponse).ToList(),
+                new List<ApiDtos.RouteValidationErrorResponse>()));
         }
 
         var result = await _validateRouteDraftCommandHandler.HandleAsync(
@@ -213,7 +214,8 @@ public class RoutesController : BaseApiController
         AppRoute.RouteValidationResult result) =>
         new(
             result.IsValid,
-            result.Errors.Select(ToValidationErrorResponse).ToList());
+            result.Errors.Select(ToValidationErrorResponse).ToList(),
+            result.Warnings.Select(ToValidationErrorResponse).ToList());
 
     private static ApiDtos.RouteValidationErrorResponse ToValidationErrorResponse(
         AppRoute.RouteValidationError error) =>
@@ -467,11 +469,13 @@ public class RoutesController : BaseApiController
             route.TimeoutSeconds,
             route.CreatedAt,
             route.UpdatedAt,
-            route.PluginBindings.Select(b => b.PluginId.Value).ToList(),
-            route.IsDraft,
-            route.PluginBindings
-                .Where(b => !string.IsNullOrWhiteSpace(b.Configuration))
-                .ToDictionary(b => b.PluginId.Value, b => b.Configuration));
+            route.CapabilityBindings
+                .Select(b => new ApiDtos.CapabilityBindingResponse(
+                    b.CapabilityId.Value,
+                    b.Required,
+                    b.Configuration))
+                .ToList(),
+            route.IsDraft);
 
     private static ApiDtos.TransformationsResponse? ToTransformationsResponse<TTransform>(
         IReadOnlyList<TTransform>? add,

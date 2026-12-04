@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Services;
@@ -56,58 +57,64 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         IReadOnlyList<DomainPlugin>? plugins)
     {
         var result = new Dictionary<RouteId, ConfigurationContributions>();
-        if (plugins is null || plugins.Count == 0)
-        {
-            return result;
-        }
 
         foreach (var route in routes)
         {
             var contributions = new ConfigurationContributions();
             var sources = new List<ConfigurationContributionSource>();
             var sequence = 0;
+            var resolution = CapabilityBindingResolver.Resolve(
+                route.CapabilityBindings,
+                plugins,
+                _catalog);
 
-            foreach (var binding in route.PluginBindings ?? Array.Empty<PluginBinding>())
+            if (resolution.Errors.Count > 0)
             {
-                var installed = plugins.FirstOrDefault(plugin => plugin.Id.Value == binding.PluginId.Value);
-                if (installed is null || !installed.IsEnabled)
+                throw new InvalidOperationException(
+                    string.Join("; ", resolution.Errors.Select(error => error.Message)));
+            }
+
+            foreach (var warning in resolution.Warnings)
+            {
+                _logger?.LogWarning("{WarningCode}: {WarningMessage}", warning.Code, warning.Message);
+            }
+
+            foreach (var resolved in resolution.Resolved)
+            {
+                var capability = resolved.Capability;
+                if (capability is null)
                 {
                     continue;
                 }
 
-                var plugin = _catalog.Find(binding.PluginId.Value);
-                if (plugin is null)
+                var schema = capability.GetSchema(ConfigurationScope.Route);
+                if (schema is null)
                 {
-                    _logger?.LogWarning(
-                        "Plugin {PluginId} is installed but not available on this host.",
-                        binding.PluginId.Value);
                     continue;
                 }
 
-                var target = ConfigurationTarget.ForRoute(route.Id.ToString());
-
-                foreach (var capability in plugin.ConfigurationCapabilities)
-                {
-                    var schema = capability.GetSchema(ConfigurationScope.Route);
-                    if (schema is null)
-                    {
-                        continue;
-                    }
-
-                    var document = ResolveEffectiveConfiguration(
-                        plugin,
-                        schema,
-                        installed.Configuration,
-                        binding.Configuration);
-                    ValidateConfiguration(plugin, capability, schema, document, ConfigurationScope.Route);
-                    var contributionResult = Contribute(plugin, capability, target, document);
-                    CollectContributions(
-                        sources,
-                        plugin,
-                        capability,
-                        contributionResult,
-                        ref sequence);
-                }
+                var document = ResolveEffectiveConfiguration(
+                    resolved.Plugin,
+                    schema,
+                    resolved.InstalledPlugin.Configuration,
+                    resolved.Binding.Configuration);
+                ValidateConfiguration(
+                    resolved.Plugin,
+                    capability,
+                    schema,
+                    document,
+                    ConfigurationScope.Route);
+                var contributionResult = Contribute(
+                    resolved.Plugin,
+                    capability,
+                    ConfigurationTarget.ForRoute(route.Id.ToString()),
+                    document);
+                CollectContributions(
+                    sources,
+                    resolved.Plugin,
+                    capability,
+                    contributionResult,
+                    ref sequence);
             }
 
             ApplyResolvedContributions(contributions, sources, ConfigurationScope.Route);

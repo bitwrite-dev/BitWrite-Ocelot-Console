@@ -106,6 +106,13 @@ export interface TransportDraft {
   timeoutSeconds: string
 }
 
+export interface CapabilityBindingDraft {
+  capabilityId: string
+  required: boolean
+  /** Omitted when the binding inherits the plugin's configuration. */
+  configuration?: string
+}
+
 export interface RouteDraft {
   key: string
   method: string
@@ -133,15 +140,10 @@ export interface RouteDraft {
    */
   transport?: TransportDraft
   /**
-   * IDs of the installed plugins bound to this route. Optional so a partial
-   * draft still type-checks; a missing value reads as "no bindings".
+   * Capabilities bound to this route. Optional so a partial draft still
+   * type-checks; a missing value reads as "no bindings".
    */
-  pluginBindings?: string[]
-  /**
-   * Per-route configuration overrides for bound plugins, keyed by plugin ID.
-   * Optional; a missing entry falls back to the plugin's own configuration.
-   */
-  pluginConfigurations?: Record<string, string>
+  capabilityBindings?: CapabilityBindingDraft[]
   /** The ID of the route being edited. When provided, the validation will exclude this route from conflict detection. */
   routeId?: string
 }
@@ -211,8 +213,7 @@ export const emptyRouteDraft = (): RouteDraft => ({
   headers: { add: '', transform: '' },
   authorization: { policies: [], requirements: {} },
   claims: { add: '', transform: '' },
-  pluginBindings: [],
-  pluginConfigurations: {},
+  capabilityBindings: [],
 })
 
 /** The versions Ocelot accepts for a downstream request. */
@@ -662,14 +663,13 @@ const plugins: WizardStep = {
   requires: [6],
   validate: (draft) => {
     const errors: string[] = []
-    const configurations = draft.pluginConfigurations ?? {}
-    for (const [pluginId, value] of Object.entries(configurations)) {
+    for (const binding of draft.capabilityBindings ?? []) {
       // A blank override means "use the plugin's own configuration".
-      if (value.trim() === '') continue
+      if (!binding.configuration || binding.configuration.trim() === '') continue
       try {
-        JSON.parse(value)
+        JSON.parse(binding.configuration)
       } catch {
-        errors.push(`Configuration for '${pluginId}' is not valid JSON`)
+        errors.push(`Configuration for '${binding.capabilityId}' is not valid JSON`)
       }
     }
     return errors
@@ -743,10 +743,12 @@ export interface CreateRouteRequestBody {
   }
   delegatingHandlers?: string[]
   httpClientOptions?: Record<string, unknown>
-  /** Installed plugin IDs bound to this route. An empty list clears bindings. */
-  pluginBindings?: string[]
-  /** Per-route configuration overrides keyed by plugin ID. Only non-blank entries are sent. */
-  pluginConfigurations?: Record<string, string>
+  /** Capabilities bound to this route. An empty list clears bindings. */
+  capabilityBindings?: Array<{
+    capabilityId: string
+    required: boolean
+    configuration?: string
+  }>
   /** Excludes the route being edited from conflict detection. */
   routeId?: string | null
   [key: string]: unknown
@@ -853,16 +855,15 @@ export function toCreateRequest(draft: RouteDraft): CreateRouteRequestBody {
       ? { loadBalancerOptions: { algorithm: draft.loadBalancer.algorithm } }
       : {}),
     // Always sent so an edit can remove the last binding; an empty list means
-    // "no plugins", which is exactly what clearing the selection means.
-    pluginBindings: draft.pluginBindings ?? [],
-    // Only overrides for plugins that are actually bound, and only when the
-    // value is non-blank (a blank override means "use the plugin default").
-    pluginConfigurations: Object.fromEntries(
-      Object.entries(draft.pluginConfigurations ?? {}).filter(
-        ([id, value]) =>
-          (draft.pluginBindings ?? []).includes(id) && value.trim() !== '',
-      ),
-    ),
+    // "no capabilities", which is exactly what clearing the selection means.
+    capabilityBindings: (draft.capabilityBindings ?? []).map((binding) => ({
+      capabilityId: binding.capabilityId,
+      required: binding.required,
+      // A blank override means "use the plugin default", so it is omitted.
+      ...(binding.configuration?.trim()
+        ? { configuration: binding.configuration }
+        : {}),
+    })),
     routeId: draft.routeId?.trim() || null,
   }
 }
@@ -887,8 +888,7 @@ const FIELD_TO_STEP: Record<string, StepId> = {
   qosOptions: 'qos',
   cacheOptions: 'advanced',
   loadBalancerOptions: 'advanced',
-  pluginBindings: 'plugins',
-  pluginConfigurations: 'plugins',
+  capabilityBindings: 'plugins',
 }
 
 /**
@@ -899,9 +899,16 @@ const FIELD_TO_STEP: Record<string, StepId> = {
  */
 export function stepForField(field: string | null): StepId {
   if (field === null) return 'review'
-  // A field like `downstreamTargets[0]` points at the step that owns the list.
-  const base = field.replace(/\[\d+\]$/, '')
-  return FIELD_TO_STEP[field] ?? FIELD_TO_STEP[base] ?? 'review'
+  // A field like `downstreamTargets[0].host` points at the step that owns the
+  // list, so indexes and nested property names are stripped before lookup.
+  const withoutIndex = field.replace(/\[\d+\]/g, '')
+  const base = withoutIndex.replace(/\.[^.]+$/, '')
+  return (
+    FIELD_TO_STEP[field] ??
+    FIELD_TO_STEP[withoutIndex] ??
+    FIELD_TO_STEP[base] ??
+    'review'
+  )
 }
 
 /**
@@ -1033,8 +1040,11 @@ export function draftFromRoute(route: RouteResponse): RouteDraft {
     }
   }
 
-  draft.pluginBindings = [...(route.pluginBindings ?? [])]
-  draft.pluginConfigurations = { ...(route.pluginConfigurations ?? {}) }
+  draft.capabilityBindings = (route.capabilityBindings ?? []).map((binding) => ({
+    capabilityId: binding.capabilityId,
+    required: binding.required,
+    ...(binding.configuration ? { configuration: binding.configuration } : {}),
+  }))
   draft.routeId = route.id
 
   return draft

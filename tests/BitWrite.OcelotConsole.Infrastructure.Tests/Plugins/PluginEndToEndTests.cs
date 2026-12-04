@@ -122,6 +122,29 @@ public class PluginEndToEndTests
             .WithMessage("*plugin.configuration.value.invalid*configuration/period*");
     }
 
+    private static PluginAggregate Install(
+        ConfigurationPluginCatalog catalog,
+        string? configuration)
+    {
+        var implementation = catalog.Find(PluginIdValue);
+        var capabilities = implementation?.Manifest.Capabilities?
+            .Where(capability => capability.Id is not null)
+            .Select(capability => new BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginCapability
+            {
+                Key = capability.Id!,
+                Name = capability.Name ?? capability.Id!,
+                Description = capability.Description
+            })
+            .ToList();
+
+        return PluginAggregate.Install(
+            PluginIdValue,
+            "Rate Limiting",
+            "1.0.0",
+            capabilities: capabilities,
+            configuration: configuration);
+    }
+
     private static ConfigurationPluginCatalog LoadCatalog() =>
         new(new ConfigurationPluginAssemblyLoader()
             .DiscoverFromAssembly(typeof(RateLimitingPlugin).Assembly.Location));
@@ -141,17 +164,13 @@ public class PluginEndToEndTests
             {
                 DownstreamTarget.Create("http", "localhost", 5001)
             },
-            PluginBindings = new List<PluginBinding>
+            CapabilityBindings = new List<CapabilityBinding>
             {
-                new(PluginId.From(PluginIdValue), routeOverride)
+                new(CapabilityId.From(PluginIdValue), true, routeOverride)
             }
         };
 
-        var installed = PluginAggregate.Install(
-            PluginIdValue,
-            "Rate Limiting",
-            "1.0.0",
-            configuration: pluginConfiguration);
+        var installed = Install(catalog, pluginConfiguration);
 
         var adapter = new ConfigurationBuilderAdapter(
             new ConfigurationBuilder(new ConfigurationCanonicalizer()),

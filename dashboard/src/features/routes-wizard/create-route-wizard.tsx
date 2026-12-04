@@ -1261,45 +1261,52 @@ function RouteWizard({ mode, routeId }: { mode: 'create' | 'edit'; routeId?: str
                         </p>
                         <div className="space-y-3">
                           {(plugins.data?.plugins ?? []).map((plugin) => {
-                            const checked = (draft.pluginBindings ?? []).includes(plugin.id)
-                            const override = draft.pluginConfigurations?.[plugin.id] ?? ''
+                            const boundCapabilities = (draft.capabilityBindings ?? []).filter(
+                              (binding) => plugin.capabilities.includes(binding.capabilityId),
+                            )
+                            const checked = boundCapabilities.length > 0
+                            const override =
+                              boundCapabilities.find(
+                                (binding) => binding.configuration !== undefined,
+                              )?.configuration ?? ''
                             return (
                               <div key={plugin.id} className="space-y-3 rounded-md border p-3">
                                 <div className="flex items-start gap-3">
                                   <Checkbox
                                     id={`plugin-${plugin.id}`}
                                     checked={checked}
-                                    disabled={!plugin.isEnabled}
+                                    disabled={!plugin.isEnabled || plugin.capabilities.length === 0}
                                     onCheckedChange={(value) =>
                                       setDraft((current) => {
-                                        const currentBindings = current.pluginBindings ?? []
-                                        const nextConfigs = {
-                                          ...(current.pluginConfigurations ?? {}),
-                                        }
+                                        const currentBindings = current.capabilityBindings ?? []
+                                        const selected = new Set(plugin.capabilities)
                                         if (value === true) {
-                                          // Seed the override with the plugin's
-                                          // current configuration so there is a
-                                          // concrete value to edit. Clearing it
-                                          // falls back to the plugin default.
-                                          if (!(plugin.id in nextConfigs)) {
-                                            nextConfigs[plugin.id] = plugin.configuration ?? ''
-                                          }
+                                          const existing = new Set(
+                                            currentBindings.map((binding) => binding.capabilityId),
+                                          )
+                                          const added = plugin.capabilities
+                                            .filter((capabilityId) => !existing.has(capabilityId))
+                                            .map((capabilityId) => ({
+                                              capabilityId,
+                                              required: true,
+                                              // Seed the override with the plugin's
+                                              // current configuration so there is a
+                                              // concrete value to edit. Clearing it
+                                              // falls back to the plugin default.
+                                              ...(plugin.configuration
+                                                ? { configuration: plugin.configuration }
+                                                : {}),
+                                            }))
                                           return {
                                             ...current,
-                                            pluginBindings: [
-                                              ...currentBindings.filter((id) => id !== plugin.id),
-                                              plugin.id,
-                                            ],
-                                            pluginConfigurations: nextConfigs,
+                                            capabilityBindings: [...currentBindings, ...added],
                                           }
                                         }
-                                        delete nextConfigs[plugin.id]
                                         return {
                                           ...current,
-                                          pluginBindings: currentBindings.filter(
-                                            (id) => id !== plugin.id,
+                                          capabilityBindings: currentBindings.filter(
+                                            (binding) => !selected.has(binding.capabilityId),
                                           ),
-                                          pluginConfigurations: nextConfigs,
                                         }
                                       })
                                     }
@@ -1352,12 +1359,24 @@ function RouteWizard({ mode, routeId }: { mode: 'create' | 'edit'; routeId?: str
                                       }
                                       onChange={(value) =>
                                         setDraft((current) => {
-                                          const nextConfigs = {
-                                            ...(current.pluginConfigurations ?? {}),
+                                          const selected = new Set(plugin.capabilities)
+                                          return {
+                                            ...current,
+                                            capabilityBindings: (
+                                              current.capabilityBindings ?? []
+                                            ).map((binding) => {
+                                              if (!selected.has(binding.capabilityId)) {
+                                                return binding
+                                              }
+                                              const next = { ...binding }
+                                              if (value.trim() === '') {
+                                                delete next.configuration
+                                              } else {
+                                                next.configuration = value
+                                              }
+                                              return next
+                                            }),
                                           }
-                                          if (value.trim() === '') delete nextConfigs[plugin.id]
-                                          else nextConfigs[plugin.id] = value
-                                          return { ...current, pluginConfigurations: nextConfigs }
                                         })
                                       }
                                     />
@@ -1434,14 +1453,17 @@ function RouteWizard({ mode, routeId }: { mode: 'create' | 'edit'; routeId?: str
                       <ReviewRow
                         label="Plugins"
                         value={
-                          (draft.pluginBindings ?? []).length > 0
-                            ? (draft.pluginBindings ?? [])
-                                .map(
-                                  (id) =>
-                                    plugins.data?.plugins.find((plugin) => plugin.id === id)
-                                      ?.name ?? id,
-                                )
-                                .join(', ')
+                          (draft.capabilityBindings ?? []).length > 0
+                            ? [
+                                ...new Set(
+                                  (draft.capabilityBindings ?? []).map(
+                                    (binding) =>
+                                      plugins.data?.plugins.find((plugin) =>
+                                        plugin.capabilities.includes(binding.capabilityId),
+                                      )?.name ?? binding.capabilityId,
+                                  ),
+                                ),
+                              ].join(', ')
                             : '—'
                         }
                       />
@@ -1549,6 +1571,23 @@ function RouteWizard({ mode, routeId }: { mode: 'create' | 'edit'; routeId?: str
                       <p className="text-sm text-muted-foreground">
                         The API accepts this configuration.
                       </p>
+                    ) : null}
+
+                    {validateDraft.data?.isValid &&
+                    (validateDraft.data.warnings ?? []).length > 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium text-amber-600">Warnings:</p>
+                        <ul className="space-y-1">
+                          {(validateDraft.data.warnings ?? []).map((warning) => (
+                            <li
+                              key={`${warning.field ?? 'route'}-${warning.code}`}
+                              className="text-sm text-muted-foreground"
+                            >
+                              {warning.message}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     ) : null}
 
                     <details className="rounded-md border p-3">

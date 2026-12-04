@@ -21,7 +21,8 @@ public class RouteRequestMapperAuthTests
         AuthenticationOptionsRequest? authentication = null,
         TransformationsRequest? headers = null,
         TransformationsRequest? claims = null,
-        TransformationsRequest? query = null) =>
+        TransformationsRequest? query = null,
+        IReadOnlyList<CapabilityBindingRequest>? capabilityBindings = null) =>
         new(
             "users-list",
             "GET",
@@ -37,7 +38,8 @@ public class RouteRequestMapperAuthTests
             null,
             headers,
             claims,
-            query);
+            query,
+            CapabilityBindings: capabilityBindings);
 
     [Fact]
     public void ToCreateCommand_ShouldCarryAuthorization()
@@ -189,5 +191,73 @@ public class RouteRequestMapperAuthTests
             .Should().Be("users.read");
         mapping.Value.AuthenticationOptions.Properties.Should().NotContainKey("policies");
         mapping.Value.AuthorizationOptions!.Policies.Should().ContainSingle("RequireAdmin");
+    }
+
+    [Fact]
+    public void ToCreateCommand_ShouldCarryCapabilityBindings()
+    {
+        var request = Request(capabilityBindings: new[]
+        {
+            new CapabilityBindingRequest("plugin-rate-limiting", Required: true, """{"limit":5}"""),
+            new CapabilityBindingRequest("plugin-audit", Required: false)
+        });
+
+        var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
+
+        mapping.Success.Should().BeTrue();
+        var bindings = mapping.Value!.CapabilityBindings;
+        bindings.Should().HaveCount(2);
+        bindings[0].CapabilityId.Value.Should().Be("plugin-rate-limiting");
+        bindings[0].Required.Should().BeTrue();
+        bindings[0].Configuration.Should().Be("""{"limit":5}""");
+        bindings[1].Required.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ToCreateCommand_ShouldReportAnInvalidCapabilityId()
+    {
+        var request = Request(capabilityBindings: new[]
+        {
+            new CapabilityBindingRequest("not a capability")
+        });
+
+        var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
+
+        mapping.Success.Should().BeFalse();
+        mapping.Errors.Should().ContainSingle(error =>
+            error.Field == "capabilityBindings[0].capabilityId" &&
+            error.Code == "INVALID_CAPABILITY_ID");
+    }
+
+    [Fact]
+    public void ToCreateCommand_ShouldReportADuplicateCapability()
+    {
+        var request = Request(capabilityBindings: new[]
+        {
+            new CapabilityBindingRequest("plugin-rate-limiting"),
+            new CapabilityBindingRequest("plugin-rate-limiting")
+        });
+
+        var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
+
+        mapping.Success.Should().BeFalse();
+        mapping.Errors.Should().ContainSingle(error =>
+            error.Field == "capabilityBindings[1].capabilityId" &&
+            error.Code == "DUPLICATE_CAPABILITY_BINDING");
+    }
+
+    [Fact]
+    public void ToValidationInput_ShouldCarryCapabilityBindings()
+    {
+        var request = Request(capabilityBindings: new[]
+        {
+            new CapabilityBindingRequest("plugin-rate-limiting", Required: false)
+        });
+
+        var mapping = RouteRequestMapper.ToValidationInput(request);
+
+        mapping.Success.Should().BeTrue();
+        mapping.Value!.Configuration.CapabilityBindings.Should().ContainSingle()
+            .Which.Required.Should().BeFalse();
     }
 }

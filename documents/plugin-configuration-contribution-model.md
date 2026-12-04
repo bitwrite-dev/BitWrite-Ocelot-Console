@@ -11,6 +11,32 @@ The contribution model is independent of any single Plugin. More than one
 Configuration Plugin can contribute supported settings to the same Route or to
 the global configuration without adding a new hard-coded property per Plugin.
 
+## Capability Binding
+
+A Route binds a Capability, not a Plugin. Each binding carries:
+
+- the stable Capability ID;
+- whether the binding is required or optional;
+- an optional per-route configuration override.
+
+Binding optionality is separate from a Capability's
+`ConfigurationRequirement` and from Capability or Plugin dependency
+optionality.
+
+Resolution follows the ADR 0003 resource-binding rules:
+
+| Binding state | Required binding | Optional binding |
+| --- | --- | --- |
+| Capability available and enabled | Valid. | Valid. |
+| Capability missing or disabled | Validation failure. | Warning; the binding is omitted. |
+| Capability unknown or undeclared | Validation failure. | Validation failure. |
+| Configuration invalid | Validation failure. | Validation failure. |
+
+Required configuration contributions are never silently omitted. Unknown
+Capabilities are always errors, even when the binding is optional. Validation
+results expose required/optional state and optional omissions as warnings, and
+the API response carries the binding state back to the caller.
+
 ## Supported Targets
 
 The host supports contribution targets that have been verified for Ocelot 18
@@ -70,7 +96,7 @@ field.
 
 Contributions are collected per target and sorted by contribution key, then by
 Plugin ID, then by Capability ID, then by declaration order within a Capability.
-The output does not depend on Plugin discovery order or route binding order.
+The output does not depend on Plugin discovery order or capability binding order.
 
 ## Canonical Output
 
@@ -106,4 +132,4 @@ Multiple contributions to the same key are resolved explicitly:
   Capability identities. Values are not echoed in the diagnostic.
 
 Conflicts are never resolved by silently overwriting a contribution based on
-Plugin discovery or route binding order.
+Plugin discovery or capability binding order.

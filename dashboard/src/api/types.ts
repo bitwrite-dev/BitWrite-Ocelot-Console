@@ -513,10 +513,14 @@ export interface RouteResponse {
    * snapshot — and is told when there is nothing.
    */
   isDraft: boolean
-  /** Installed plugin IDs bound to this route. */
-  pluginBindings?: string[]
-  /** Per-route configuration overrides for bound plugins, keyed by plugin ID. */
-  pluginConfigurations?: Record<string, string> | null
+  /** Capabilities bound to this route, including whether each is required. */
+  capabilityBindings: CapabilityBindingResponse[]
+}
+
+export interface CapabilityBindingResponse {
+  capabilityId: string
+  required: boolean
+  configuration: string | null
 }
 
 /**
@@ -535,6 +539,7 @@ export interface RouteValidationError {
 export interface RouteValidationResponse {
   isValid: boolean
   errors: RouteValidationError[]
+  warnings: RouteValidationError[]
 }
 
 /**

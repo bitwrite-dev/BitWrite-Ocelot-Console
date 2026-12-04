@@ -211,10 +211,13 @@ describe('EditRouteWizardPage', () => {
   it('shows and edits the per-route plugin configuration', async () => {
     const route = {
       ...STORED,
-      pluginBindings: ['plugin-rate-limiting'],
-      pluginConfigurations: {
-        'plugin-rate-limiting': '{"limit":5,"period":"Second"}',
-      },
+      capabilityBindings: [
+        {
+          capabilityId: 'plugin-rate-limiting',
+          required: true,
+          configuration: '{"limit":5,"period":"Second"}',
+        },
+      ],
     }
     const { impl, puts } = stubFetch({ route })
     renderEdit(impl)
@@ -236,8 +239,13 @@ describe('EditRouteWizardPage', () => {
 
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(puts[0]).toMatchObject({
-      pluginBindings: ['plugin-rate-limiting'],
-      pluginConfigurations: { 'plugin-rate-limiting': '{"limit":9,"period":"Minute"}' },
+      capabilityBindings: [
+        {
+          capabilityId: 'plugin-rate-limiting',
+          required: true,
+          configuration: '{"limit":9,"period":"Minute"}',
+        },
+      ],
     })
   })
 
@@ -275,8 +283,7 @@ describe('EditRouteWizardPage', () => {
       acceptAnyServerCertificate: false,
       downstreamPathTemplate: null,
       timeoutSeconds: null,
-      pluginBindings: [],
-      pluginConfigurations: {},
+      capabilityBindings: [],
       routeId: 'route-1',
     })
   })

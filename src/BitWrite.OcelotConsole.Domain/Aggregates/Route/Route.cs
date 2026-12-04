@@ -145,12 +145,12 @@ public class Route
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
     /// <summary>
-    /// Plugins bound to this route. A bound plugin contributes its configuration
+    /// Configuration capabilities bound to this route. A bound capability contributes its configuration
     /// to the generated gateway configuration for this route (for example a
     /// <c>plugin-rate-limiting</c> plugin supplies this route's rate limit).
     /// </summary>
-    public IReadOnlyList<PluginBinding> PluginBindings => _pluginBindings.AsReadOnly();
-    private readonly List<PluginBinding> _pluginBindings = new();
+    public IReadOnlyList<CapabilityBinding> CapabilityBindings => _capabilityBindings.AsReadOnly();
+    private readonly List<CapabilityBinding> _capabilityBindings = new();
 
     public RouteKey RouteKey => RouteKey.Create(Method, UpstreamPath, Host);
 
@@ -175,7 +175,7 @@ public class Route
         IReadOnlyList<string>? delegatingHandlers = null,
         HttpClientOptions? httpClientOptions = null,
         int? timeoutSeconds = null,
-        IReadOnlyList<PluginBinding>? pluginBindings = null)
+        IReadOnlyList<CapabilityBinding>? capabilityBindings = null)
     {
         if (downstreamTargets == null || downstreamTargets.Count == 0)
             throw new DomainException("Route must have at least one downstream target", "NO_DOWNSTREAM_TARGETS");
@@ -206,7 +206,7 @@ public class Route
         route.SetDelegatingHandlers(delegatingHandlers);
         route.SetHttpClientOptions(httpClientOptions);
         route.SetTimeout(timeoutSeconds);
-        route.SetPluginBindings(pluginBindings);
+        route.SetCapabilityBindings(capabilityBindings);
 
         route.AddDomainEvent(new RouteCreated(route.Id, route.RouteKey, route.ServiceId));
         return route;
@@ -252,7 +252,7 @@ public class Route
         HeaderOptions? headerOptions = null,
         ClaimOptions? claimOptions = null,
         QueryOptions? queryOptions = null,
-        IReadOnlyList<PluginBinding>? pluginBindings = null)
+        IReadOnlyList<CapabilityBinding>? capabilityBindings = null)
     {
         if (downstreamTargets is null || downstreamTargets.Count == 0)
             throw new DomainException("Route must have at least one downstream target", "NO_DOWNSTREAM_TARGETS");
@@ -301,11 +301,11 @@ public class Route
             }
         }
 
-        if (pluginBindings != null)
+        if (capabilityBindings != null)
         {
-            foreach (var binding in pluginBindings)
+            foreach (var binding in capabilityBindings)
             {
-                instance._pluginBindings.Add(binding);
+                instance._capabilityBindings.Add(binding);
             }
         }
 
@@ -546,7 +546,7 @@ public class Route
         IReadOnlyList<string>? delegatingHandlers = null,
         HttpClientOptions? httpClientOptions = null,
         int? timeoutSeconds = null,
-        IReadOnlyList<PluginBinding>? pluginBindings = null)
+        IReadOnlyList<CapabilityBinding>? capabilityBindings = null)
     {
         if (downstreamTargets == null || downstreamTargets.Count == 0)
             throw new DomainException("Route must have at least one downstream target", "NO_DOWNSTREAM_TARGETS");
@@ -589,7 +589,7 @@ public class Route
         SetDelegatingHandlers(delegatingHandlers);
         SetHttpClientOptions(httpClientOptions);
         SetTimeout(timeoutSeconds);
-        SetPluginBindings(pluginBindings);
+        SetCapabilityBindings(capabilityBindings);
 
         MarkDirty();
         AddDomainEvent(new RouteUpdated(Id));
@@ -759,20 +759,20 @@ public class Route
     }
 
     /// <summary>
-    /// Replaces the plugins bound to this route.
+    /// Replaces the capabilities bound to this route.
     /// </summary>
-    public void SetPluginBindings(IReadOnlyList<PluginBinding>? bindings, string correlationId = "")
+    public void SetCapabilityBindings(IReadOnlyList<CapabilityBinding>? bindings, string correlationId = "")
     {
-        _pluginBindings.Clear();
+        _capabilityBindings.Clear();
         if (bindings != null)
         {
             foreach (var binding in bindings)
             {
-                if (binding.PluginId == null)
-                    throw new DomainException("A plugin binding must name a plugin", "INVALID_PLUGIN_BINDING");
-                if (_pluginBindings.Any(b => b.PluginId.Value == binding.PluginId.Value))
-                    throw new DomainException($"Plugin '{binding.PluginId.Value}' is already bound to this route", "DUPLICATE_PLUGIN_BINDING");
-                _pluginBindings.Add(binding);
+                if (binding.CapabilityId == null)
+                    throw new DomainException("A capability binding must name a capability", "INVALID_CAPABILITY_BINDING");
+                if (_capabilityBindings.Any(b => b.CapabilityId.Value == binding.CapabilityId.Value))
+                    throw new DomainException($"Capability '{binding.CapabilityId.Value}' is already bound to this route", "DUPLICATE_CAPABILITY_BINDING");
+                _capabilityBindings.Add(binding);
             }
         }
 
@@ -781,13 +781,16 @@ public class Route
 }
 
 /// <summary>
-/// A plugin bound to a route.
+/// A capability bound to a route.
 /// </summary>
 /// <remarks>
 /// <see cref="Configuration"/> is an optional per-route override. When it is
 /// present it takes precedence over the plugin's own configuration, so two
-/// routes can bind the same plugin with different values (for example a
+/// routes can bind the same capability with different values (for example a
 /// different rate limit). When it is absent the plugin's own configuration is
 /// used.
 /// </remarks>
-public sealed record PluginBinding(PluginId PluginId, string? Configuration = null);
+public sealed record CapabilityBinding(
+    CapabilityId CapabilityId,
+    bool Required = true,
+    string? Configuration = null);
