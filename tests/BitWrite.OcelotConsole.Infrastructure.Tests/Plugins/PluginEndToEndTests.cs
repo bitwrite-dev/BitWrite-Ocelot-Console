@@ -54,7 +54,7 @@ public class PluginEndToEndTests
 
     private static ConfigurationPluginCatalog LoadCatalog() =>
         new(new ConfigurationPluginAssemblyLoader()
-            .LoadFromAssembly(typeof(RateLimitingPlugin).Assembly.Location));
+            .DiscoverFromAssembly(typeof(RateLimitingPlugin).Assembly.Location));
 
     private static OcelotRouteConfiguration Build(
         ConfigurationPluginCatalog catalog,

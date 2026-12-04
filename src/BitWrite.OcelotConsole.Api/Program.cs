@@ -77,15 +77,12 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
                 ConnectionMultiplexer.Connect(builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379"));
 
-            // Plugin host: discover public configuration plugin assemblies once and
-            // keep the catalog for the lifetime of the process. Configuration
-            // building and the plugin endpoints consume it.
-            var pluginsOptions = builder.Configuration
-                .GetSection(PluginsOptions.SectionName)
-                .Get<PluginsOptions>() ?? new PluginsOptions();
+            var pluginOptions = builder.Configuration
+                .GetSection(ConfigurationPluginOptions.SectionName)
+                .Get<ConfigurationPluginOptions>() ?? new ConfigurationPluginOptions();
             builder.Services.AddSingleton(sp =>
                 ConfigurationPluginCatalog.FromDirectory(
-                    pluginsOptions.Directory,
+                    pluginOptions.Directory,
                     builder.Environment.ContentRootPath,
                     sp.GetService<ILogger<ConfigurationPluginCatalog>>()));
             builder.Services.AddSingleton<AppInterfaces.IConfigurationPluginCatalog>(sp =>
