@@ -53,7 +53,7 @@ public class SystemSettingsCommandHandlerTests
         var response = await _handler.HandleAsync(new GetSystemSettingsQuery());
 
         // 18 only. 19 and 20 would promise a shape that has not been established.
-        response.AvailableOcelotVersions.Should().Equal("18.0.0");
+        response.AvailableOcelotVersions.Should().Equal("20.0.0");
     }
 
     [Fact]
@@ -62,10 +62,10 @@ public class SystemSettingsCommandHandlerTests
         NeverStored();
 
         var response = await _handler.HandleAsync(
-            new CompleteFirstRunCommand("18.0.0", InitiatedBy: "admin"));
+            new CompleteFirstRunCommand("20.0.0", InitiatedBy: "admin"));
 
         response.IsInitialised.Should().BeTrue();
-        response.OcelotVersion.Should().Be("18.0.0");
+        response.OcelotVersion.Should().Be("20.0.0");
         response.OcelotVersionSelectedBy.Should().Be("admin");
         _repository.Verify(r => r.UpdateAsync(It.IsAny<SettingsAggregate>(), It.IsAny<CancellationToken>()));
     }
@@ -76,7 +76,7 @@ public class SystemSettingsCommandHandlerTests
         NeverStored();
 
         var response = await _handler.HandleAsync(new CompleteFirstRunCommand(
-            "18.0.0",
+            "20.0.0",
             PollIntervalSeconds: 60,
             AuditLogRetentionDays: 30,
             SnapshotRetentionCount: 5,
@@ -92,7 +92,7 @@ public class SystemSettingsCommandHandlerTests
     {
         NeverStored();
 
-        await _handler.HandleAsync(new CompleteFirstRunCommand("18.0.0", InitiatedBy: "admin"));
+        await _handler.HandleAsync(new CompleteFirstRunCommand("20.0.0", InitiatedBy: "admin"));
 
         _dispatcher.Verify(
             d => d.DispatchAsync(
@@ -106,11 +106,11 @@ public class SystemSettingsCommandHandlerTests
     public async Task ASecondVersionIsRefused()
     {
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
         StoredSettings(settings);
 
         var ex = await Assert.ThrowsAsync<DomainException>(
-            () => _handler.HandleAsync(new CompleteFirstRunCommand("20.0.0", InitiatedBy: "someone")));
+            () => _handler.HandleAsync(new CompleteFirstRunCommand("19.0.0", InitiatedBy: "someone")));
 
         ex.ErrorCode.Should().Be("OCELOT_VERSION_ALREADY_CHOSEN");
     }
@@ -122,19 +122,18 @@ public class SystemSettingsCommandHandlerTests
         // second one "already chosen, cannot be changed" would leave them unable
         // to tell whether their own submission was the one that landed.
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
         StoredSettings(settings);
 
         var response = await _handler.HandleAsync(
-            new CompleteFirstRunCommand("18.0.0", InitiatedBy: "other"));
+            new CompleteFirstRunCommand("20.0.0", InitiatedBy: "other"));
 
-        response.OcelotVersion.Should().Be("18.0.0");
+        response.OcelotVersion.Should().Be("20.0.0");
         response.OcelotVersionSelectedBy.Should().Be("admin");
     }
 
     [Theory]
     [InlineData("19.0")]
-    [InlineData("20.0")]
     [InlineData("23.3")]
     public async Task AVersionWithNoEstablishedShapesIsRefused(string version)
     {
@@ -182,14 +181,14 @@ public class SystemSettingsCommandHandlerTests
     public async Task OperationalSettingsCanChangeAfterwards()
     {
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
         StoredSettings(settings);
 
         var response = await _handler.HandleAsync(
             new UpdateSystemSettingsCommand(PollIntervalSeconds: 120, InitiatedBy: "admin"));
 
         response.PollIntervalSeconds.Should().Be(120);
-        response.OcelotVersion.Should().Be("18.0.0");
+        response.OcelotVersion.Should().Be("20.0.0");
     }
 
     [Fact]
@@ -198,12 +197,12 @@ public class SystemSettingsCommandHandlerTests
         // The version has no update path at all, so the ordinary settings command
         // must not be a way in.
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
         StoredSettings(settings);
 
         await _handler.HandleAsync(new UpdateSystemSettingsCommand(AuditLogRetentionDays: 7));
 
-        settings.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        settings.OcelotVersion.Should().Be(OcelotVersion.V20_0);
         settings.AuditLogRetentionDays.Should().Be(7);
     }
 

@@ -90,7 +90,12 @@ public class ConfigurationCanonicalizer
 
         if (route.AuthenticationOptions != null)
         {
-            sb.AppendLine($"    AuthenticationOptions: AllowedScopes=[{string.Join(",", route.AuthenticationOptions.AllowedScopes.OrderBy(s => s))}]");
+            sb.AppendLine($"    AuthenticationOptions: AuthenticationProviderKey={route.AuthenticationOptions.AuthenticationProviderKey}, AllowedScopes=[{string.Join(",", route.AuthenticationOptions.AllowedScopes.OrderBy(s => s))}]");
+        }
+
+        if (route.RouteClaimsRequirement != null)
+        {
+            sb.AppendLine($"    RouteClaimsRequirement: [{string.Join(",", route.RouteClaimsRequirement.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value}"))}]");
         }
 
         if (route.RateLimitOptions != null)
@@ -179,8 +184,13 @@ public class ConfigurationCanonicalizer
                 .ToArray(),
             key = route.Key,
             authenticationOptions = route.AuthenticationOptions != null
-                ? new { allowedScopes = route.AuthenticationOptions.AllowedScopes.OrderBy(s => s).ToArray() }
+                ? new
+                {
+                    authenticationProviderKey = route.AuthenticationOptions.AuthenticationProviderKey,
+                    allowedScopes = route.AuthenticationOptions.AllowedScopes.OrderBy(s => s).ToArray()
+                }
                 : null,
+            routeClaimsRequirement = route.RouteClaimsRequirement,
             rateLimitOptions = route.RateLimitOptions != null
                 ? new
                 {

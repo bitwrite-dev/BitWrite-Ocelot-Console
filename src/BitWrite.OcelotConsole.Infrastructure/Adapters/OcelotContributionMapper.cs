@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
@@ -11,6 +12,15 @@ internal static class OcelotContributionMapper
     {
         PropertyNameCaseInsensitive = true
     };
+
+    private static readonly IReadOnlyDictionary<string, string> PeriodMappings =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Second"] = "1s",
+            ["Minute"] = "1m",
+            ["Hour"] = "1h",
+            ["Day"] = "1d"
+        };
 
     private static readonly IReadOnlyDictionary<string, Mapping> Mappings =
         new Dictionary<string, Mapping>(StringComparer.Ordinal)
@@ -61,11 +71,19 @@ internal static class OcelotContributionMapper
                 "integer 'limit' and a non-empty 'period'.");
         }
 
+        var period = periodElement.GetString()!;
+        if (!PeriodMappings.TryGetValue(period, out var ocelotPeriod))
+        {
+            throw new NotExpressibleException(
+                "rateLimitOptions.period",
+                $"Ocelot 20.0.0 does not support period '{period}'. Use 1s, 1m, 1h, or 1d.");
+        }
+
         target.RateLimitOptions = new OcelotRateLimitOptions
         {
             EnableRateLimiting = true,
             Limit = limit,
-            Period = periodElement.GetString()!
+            Period = ocelotPeriod
         };
     }
 
@@ -80,10 +98,26 @@ internal static class OcelotContributionMapper
                 "'timeoutValue' and 'durationOfBreak'.");
         }
 
+        const int MaxSecondsForMilliseconds = int.MaxValue / 1000;
+
+        if (timeoutValue > MaxSecondsForMilliseconds)
+        {
+            throw new NotExpressibleException(
+                "qosOptions.timeoutValue",
+                $"Qos timeoutValue {timeoutValue} seconds would overflow Int32 milliseconds when converted by multiplying by 1000.");
+        }
+
+        if (durationOfBreak > MaxSecondsForMilliseconds)
+        {
+            throw new NotExpressibleException(
+                "qosOptions.durationOfBreak",
+                $"Qos durationOfBreak {durationOfBreak} seconds would overflow Int32 milliseconds when converted by multiplying by 1000.");
+        }
+
         target.QoSOptions = new OcelotQoSOptions
         {
-            TimeoutValue = timeoutValue,
-            DurationOfBreak = durationOfBreak
+            TimeoutValue = timeoutValue * 1000,
+            DurationOfBreak = durationOfBreak * 1000
         };
     }
 
@@ -124,6 +158,13 @@ internal static class OcelotContributionMapper
         {
             throw new InvalidOperationException(
                 "Configuration contribution 'ocelot.route.http-handler' must be a JSON object.");
+        }
+
+        if (value.TryGetProperty("pooledConnectionLifetime", out _))
+        {
+            throw new NotExpressibleException(
+                "httpHandlerOptions.pooledConnectionLifetime",
+                "Ocelot 20.0.0 has no pooled connection lifetime property");
         }
 
         try

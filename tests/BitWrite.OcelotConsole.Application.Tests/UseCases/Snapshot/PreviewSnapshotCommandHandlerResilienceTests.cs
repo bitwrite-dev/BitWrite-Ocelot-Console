@@ -78,11 +78,11 @@ public class PreviewSnapshotCommandHandlerResilienceTests
             .Returns(Array.Empty<ValidationError>());
 
         // `Create` is exactly the state a first-run install holds: no version
-        // chosen. 18.0 is the only version with established shapes, so anything
+        // chosen. 20.0.0 is the only version with established shapes, so anything
         // else is refused by the builder by design.
         var stored = versionChosen
             ? SystemSettingsAggregate.Reconstitute(
-                OcelotVersion.V18_0, DateTimeOffset.UtcNow, "test", 30, 90, 0,
+                OcelotVersion.V20_0, DateTimeOffset.UtcNow, "test", 30, 90, 0,
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
             : SystemSettingsAggregate.Create();
 
@@ -125,7 +125,7 @@ public class PreviewSnapshotCommandHandlerResilienceTests
         // page renders.
         // Routes and version are separate first-run facts; this install has run
         // setup, so the version is present and the empty state is the route list.
-        preview.OcelotVersion.Should().Contain("18");
+        preview.OcelotVersion.Should().Contain("20");
     }
 
     [Fact]

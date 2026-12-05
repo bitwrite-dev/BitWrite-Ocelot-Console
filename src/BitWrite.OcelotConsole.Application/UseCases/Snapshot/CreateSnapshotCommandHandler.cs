@@ -151,7 +151,7 @@ public class CreateSnapshotCommandHandler
         // hard-coded one. It used V20_0 whatever the installation had chosen, so a
         // deployment targeting 18 was validated against 20's capabilities.
         var capabilityErrors = _consistencyValidator.ValidateGlobalConfiguration(
-            (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion ?? OcelotVersion.V18_0,
+            (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion ?? OcelotVersion.V20_0,
             routes.SelectMany(GetFeaturesFromRoute).Distinct().ToList());
 
         results.Add(new DomainValidationResult

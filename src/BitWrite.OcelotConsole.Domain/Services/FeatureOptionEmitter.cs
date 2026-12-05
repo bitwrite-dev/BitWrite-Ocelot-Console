@@ -46,7 +46,7 @@ public class NotExpressibleException : DomainException
 /// </remarks>
 internal static class FeatureOptionEmitter
 {
-    public static OcelotClaimsRequirement? Authorization(
+    public static Dictionary<string, string>? Authorization(
             AuthorizationOptions? options,
             OcelotVersion version)
     {
@@ -61,10 +61,7 @@ internal static class FeatureOptionEmitter
         if (options.DefaultDeny && !hasExplicitAllowRules)
         {
             // Return a requirement that will never match (empty key that no request will have)
-            return new OcelotClaimsRequirement
-            {
-                Claims = new Dictionary<string, string> { { "__default_deny__", "__deny__" } }
-            };
+            return new Dictionary<string, string> { { "__default_deny__", "__deny__" } };
         }
 
         // If no explicit allow rules and DefaultDeny is false, allow all (backward compatibility)
@@ -78,19 +75,19 @@ internal static class FeatureOptionEmitter
         {
             throw new NotExpressibleException(
                 "authorizationOptions.policies",
-                "Ocelot 18 has no route-level policy; only claim requirements are supported");
+                $"Ocelot {version} has no route-level policy; only claim requirements are supported");
         }
 
         if (options.Scopes.Count > 0)
         {
             throw new NotExpressibleException(
                 "authorizationOptions.scopes",
-                "Ocelot 18 has no route-level scope; scopes belong to AuthenticationOptions.AllowedScopes");
+                $"Ocelot {version} has no route-level scope; scopes belong to AuthenticationOptions.AllowedScopes");
         }
 
         if (options.Requirements.Count == 0) return null;
 
-        return new OcelotClaimsRequirement { Claims = new Dictionary<string, string>(options.Requirements) };
+        return new Dictionary<string, string>(options.Requirements);
     }
 
     public static Dictionary<string, string>? AddClaimsToRequest(

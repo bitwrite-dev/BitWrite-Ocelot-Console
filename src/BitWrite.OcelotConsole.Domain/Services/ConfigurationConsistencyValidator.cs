@@ -133,12 +133,12 @@ public class ConfigurationConsistencyValidator
         return new Dictionary<string, OcelotVersion>
         {
             ["grpc"] = OcelotVersion.V19_0,
-            ["jwt"] = OcelotVersion.V18_0,
-            ["rate-limit"] = OcelotVersion.V18_0,
-            ["qos"] = OcelotVersion.V18_0,
-            ["cache"] = OcelotVersion.V18_0,
-            ["load-balancer"] = OcelotVersion.V18_0,
-            ["websocket"] = OcelotVersion.V18_0,
+            ["jwt"] = OcelotVersion.V20_0,
+            ["rate-limit"] = OcelotVersion.V20_0,
+            ["qos"] = OcelotVersion.V20_0,
+            ["cache"] = OcelotVersion.V20_0,
+            ["load-balancer"] = OcelotVersion.V20_0,
+            ["websocket"] = OcelotVersion.V20_0,
             ["dynamic-routes"] = OcelotVersion.V20_0
         };
     }

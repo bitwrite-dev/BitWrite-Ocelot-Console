@@ -34,9 +34,9 @@ public class SystemSettingsOcelotVersionTests
     {
         var settings = SystemSettings.Create();
 
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "operator");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "operator");
 
-        settings.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        settings.OcelotVersion.Should().Be(OcelotVersion.V20_0);
         settings.IsInitialised.Should().BeTrue();
     }
 
@@ -48,7 +48,7 @@ public class SystemSettingsOcelotVersionTests
         // to say who made it.
         var settings = SystemSettings.Create();
 
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "alex");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "alex");
 
         settings.OcelotVersionSelectedBy.Should().Be("alex");
         settings.OcelotVersionSelectedAt.Should().NotBeNull();
@@ -61,12 +61,12 @@ public class SystemSettingsOcelotVersionTests
         // an unauthenticated caller and a control plane that changes the shape of
         // every configuration it has already published.
         var settings = SystemSettings.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "operator");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "operator");
 
         var choose = () => settings.ChooseOcelotVersion(OcelotVersion.V19_0, "someone-else");
 
         choose.Should().Throw<DomainException>();
-        settings.OcelotVersion.Should().Be(OcelotVersion.V18_0, "the choice did not move");
+        settings.OcelotVersion.Should().Be(OcelotVersion.V20_0, "the choice did not move");
     }
 
     [Fact]
@@ -77,23 +77,23 @@ public class SystemSettingsOcelotVersionTests
         // reading and the safer one for a permanent choice — so the comment was
         // what needed correcting, not the behaviour.
         var settings = SystemSettings.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "operator");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "operator");
 
-        var choose = () => settings.ChooseOcelotVersion(OcelotVersion.V18_0, "other-operator");
+        var choose = () => settings.ChooseOcelotVersion(OcelotVersion.V20_0, "other-operator");
 
         choose.Should().Throw<DomainException>()
             .WithMessage("*already chosen*");
-        settings.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        settings.OcelotVersion.Should().Be(OcelotVersion.V20_0);
     }
 
     [Fact]
     public void RefusesAVersionTheProductCannotEmit()
     {
-        // Choosing 20.0 would promise configurations the builder refuses to
+        // Choosing 19.0 would promise configurations the builder refuses to
         // generate, so setup would complete and then every snapshot would fail.
         var settings = SystemSettings.Create();
 
-        var choose = () => settings.ChooseOcelotVersion(OcelotVersion.V20_0, "operator");
+        var choose = () => settings.ChooseOcelotVersion(OcelotVersion.Parse("19.0.0"), "operator");
 
         // A plain domain failure, not the shape-specific one: the version is
         // refused before anything tries to express it.
@@ -109,6 +109,6 @@ public class SystemSettingsOcelotVersionTests
         // The setup screen offers exactly this, so offering a version the builder
         // rejects would be offering a choice that cannot be completed.
         OcelotVersionCatalog.EmittableVersions()
-            .Should().BeEquivalentTo(new[] { OcelotVersion.V18_0 });
+            .Should().BeEquivalentTo(new[] { OcelotVersion.V20_0 });
     }
 }

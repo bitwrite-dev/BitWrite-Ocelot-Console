@@ -36,7 +36,7 @@ public class PluginEndToEndTests
         emitted.RateLimitOptions.Should().NotBeNull();
         emitted.RateLimitOptions!.EnableRateLimiting.Should().BeTrue();
         emitted.RateLimitOptions.Limit.Should().Be(42);
-        emitted.RateLimitOptions.Period.Should().Be("Hour");
+        emitted.RateLimitOptions.Period.Should().Be("1h");
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class PluginEndToEndTests
         rateLimit.EnumerateObject().Select(property => property.Name)
             .Should().BeEquivalentTo("enableRateLimiting", "period", "limit");
         rateLimit.GetProperty("enableRateLimiting").GetBoolean().Should().BeTrue();
-        rateLimit.GetProperty("period").GetString().Should().Be("Hour");
+        rateLimit.GetProperty("period").GetString().Should().Be("1h");
         rateLimit.GetProperty("limit").GetInt32().Should().Be(42);
     }
 
@@ -78,7 +78,7 @@ public class PluginEndToEndTests
             routeOverride: """{"limit":3,"period":"Second"}""");
 
         emitted.RateLimitOptions!.Limit.Should().Be(3);
-        emitted.RateLimitOptions.Period.Should().Be("Second");
+        emitted.RateLimitOptions.Period.Should().Be("1s");
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class PluginEndToEndTests
 
         emitted.RateLimitOptions.Should().NotBeNull();
         emitted.RateLimitOptions!.Limit.Should().Be(100);
-        emitted.RateLimitOptions.Period.Should().Be("Minute");
+        emitted.RateLimitOptions.Period.Should().Be("1m");
     }
 
     [Fact]

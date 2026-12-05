@@ -26,14 +26,14 @@ public class PluginContributionTests
             {
                 EnableRateLimiting = true,
                 Limit = 7,
-                Period = "Hour"
+                Period = "1h"
             });
 
         var emitted = Build(route, contributions);
 
         emitted.RateLimitOptions.Should().NotBeNull();
         emitted.RateLimitOptions!.Limit.Should().Be(7);
-        emitted.RateLimitOptions.Period.Should().Be("Hour");
+        emitted.RateLimitOptions.Period.Should().Be("1h");
     }
 
     [Fact]
@@ -46,14 +46,14 @@ public class PluginContributionTests
             {
                 EnableRateLimiting = true,
                 Limit = 9,
-                Period = "Second"
+                Period = "1s"
             });
 
         var emitted = Build(route, contributions);
 
         emitted.RateLimitOptions.Should().NotBeNull();
         emitted.RateLimitOptions!.Limit.Should().Be(9);
-        emitted.RateLimitOptions.Period.Should().Be("Second");
+        emitted.RateLimitOptions.Period.Should().Be("1s");
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class PluginContributionTests
 
         emitted.RateLimitOptions.Should().NotBeNull();
         emitted.RateLimitOptions!.Limit.Should().Be(5);
-        emitted.RateLimitOptions.Period.Should().Be("Minute");
+        emitted.RateLimitOptions.Period.Should().Be("1m");
     }
 
     [Fact]

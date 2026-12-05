@@ -27,7 +27,7 @@ public static class OcelotVersionCatalog
     /// </summary>
     private static readonly IReadOnlyList<OcelotVersion> Supported = new[]
     {
-        OcelotVersion.V18_0
+        OcelotVersion.V20_0
     };
 
     /// <summary>

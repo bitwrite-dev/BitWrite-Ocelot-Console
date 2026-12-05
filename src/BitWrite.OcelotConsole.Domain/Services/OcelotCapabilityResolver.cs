@@ -76,17 +76,17 @@ public class OcelotCapabilityResolver
         return new Dictionary<string, CapabilityDefinition>
         {
             // Core capabilities (v18.0+)
-            ["http"] = new CapabilityDefinition("http", "HTTP Routes", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["https"] = new CapabilityDefinition("https", "HTTPS Routes", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["authentication"] = new CapabilityDefinition("authentication", "Authentication", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["authorization"] = new CapabilityDefinition("authorization", "Authorization", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["rate-limiting"] = new CapabilityDefinition("rate-limiting", "Rate Limiting", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["qos"] = new CapabilityDefinition("qos", "Quality of Service", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["caching"] = new CapabilityDefinition("caching", "Response Caching", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["load-balancing"] = new CapabilityDefinition("load-balancing", "Load Balancing", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["header-transformation"] = new CapabilityDefinition("header-transformation", "Header Transformation", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["claim-transformation"] = new CapabilityDefinition("claim-transformation", "Claim Transformation", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["query-string-transformation"] = new CapabilityDefinition("query-string-transformation", "Query String Transformation", OcelotVersion.V18_0, CapabilityScope.Route),
+            ["http"] = new CapabilityDefinition("http", "HTTP Routes", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["https"] = new CapabilityDefinition("https", "HTTPS Routes", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["authentication"] = new CapabilityDefinition("authentication", "Authentication", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["authorization"] = new CapabilityDefinition("authorization", "Authorization", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["rate-limiting"] = new CapabilityDefinition("rate-limiting", "Rate Limiting", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["qos"] = new CapabilityDefinition("qos", "Quality of Service", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["caching"] = new CapabilityDefinition("caching", "Response Caching", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["load-balancing"] = new CapabilityDefinition("load-balancing", "Load Balancing", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["header-transformation"] = new CapabilityDefinition("header-transformation", "Header Transformation", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["claim-transformation"] = new CapabilityDefinition("claim-transformation", "Claim Transformation", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["query-string-transformation"] = new CapabilityDefinition("query-string-transformation", "Query String Transformation", OcelotVersion.V20_0, CapabilityScope.Route),
 
             // Advanced capabilities (v19.0+)
             ["grpc"] = new CapabilityDefinition("grpc", "gRPC Routes", OcelotVersion.V19_0, CapabilityScope.Route),
@@ -97,9 +97,9 @@ public class OcelotCapabilityResolver
             ["dynamic-routes"] = new CapabilityDefinition("dynamic-routes", "Dynamic Routes", OcelotVersion.V20_0, CapabilityScope.Gateway),
 
             // Plugin capabilities (version varies)
-            ["plugin-authentication"] = new CapabilityDefinition("plugin-authentication", "Plugin Authentication", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["plugin-authorization"] = new CapabilityDefinition("plugin-authorization", "Plugin Authorization", OcelotVersion.V18_0, CapabilityScope.Route),
-            ["plugin-rate-limiting"] = new CapabilityDefinition("plugin-rate-limiting", "Plugin Rate Limiting", OcelotVersion.V18_0, CapabilityScope.Route),
+            ["plugin-authentication"] = new CapabilityDefinition("plugin-authentication", "Plugin Authentication", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["plugin-authorization"] = new CapabilityDefinition("plugin-authorization", "Plugin Authorization", OcelotVersion.V20_0, CapabilityScope.Route),
+            ["plugin-rate-limiting"] = new CapabilityDefinition("plugin-rate-limiting", "Plugin Rate Limiting", OcelotVersion.V20_0, CapabilityScope.Route),
         };
     }
 }
