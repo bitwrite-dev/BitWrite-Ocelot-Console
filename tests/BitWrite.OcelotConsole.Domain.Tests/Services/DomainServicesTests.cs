@@ -182,7 +182,7 @@ public class ConfigurationConsistencyValidatorTests
     [Fact]
     public void ValidateGlobalConfiguration_ShouldReturnEmpty_WhenFeaturesSupported()
     {
-        var version = OcelotVersion.V19_0;
+        var version = OcelotVersion.V20_0;
         var features = new List<string> { "grpc", "jwt" };
 
         var errors = _validator.ValidateGlobalConfiguration(version, features);
@@ -193,8 +193,8 @@ public class ConfigurationConsistencyValidatorTests
     [Fact]
     public void ValidateGlobalConfiguration_ShouldReturnError_WhenFeatureNotSupported()
     {
-        var version = OcelotVersion.V18_0;
-        var features = new List<string> { "grpc" };
+        var version = OcelotVersion.V19_0;
+        var features = new List<string> { "jwt" };
 
         var errors = _validator.ValidateGlobalConfiguration(version, features);
 
@@ -235,7 +235,7 @@ public class ConfigurationBuilderTests
             BaseUrl = "http://localhost:5000"
         };
 
-        var config = _builder.BuildConfiguration(routes, globalConfig, OcelotVersion.V18_0);
+        var config = _builder.BuildConfiguration(routes, globalConfig, OcelotVersion.V20_0);
 
         config.Routes.Should().HaveCount(1);
         config.GlobalConfiguration.BaseUrl.Should().Be("http://localhost:5000");
@@ -260,8 +260,8 @@ public class ConfigurationBuilderTests
         };
         var globalConfig = new GlobalConfiguration();
 
-        var config1 = _builder.BuildConfiguration(routes, globalConfig, OcelotVersion.V18_0);
-        var config2 = _builder.BuildConfiguration(routes, globalConfig, OcelotVersion.V18_0);
+        var config1 = _builder.BuildConfiguration(routes, globalConfig, OcelotVersion.V20_0);
+        var config2 = _builder.BuildConfiguration(routes, globalConfig, OcelotVersion.V20_0);
 
         var hash1 = _builder.CalculateConfigurationHash(config1);
         var hash2 = _builder.CalculateConfigurationHash(config2);
@@ -277,13 +277,13 @@ public class OcelotCapabilityResolverTests
     [Fact]
     public void IsCapabilitySupported_ShouldReturnTrue_ForSupportedCapability()
     {
-        _resolver.IsCapabilitySupported("http", OcelotVersion.V18_0).Should().BeTrue();
+        _resolver.IsCapabilitySupported("http", OcelotVersion.V20_0).Should().BeTrue();
     }
 
     [Fact]
     public void IsCapabilitySupported_ShouldReturnFalse_ForUnsupportedCapability()
     {
-        _resolver.IsCapabilitySupported("grpc", OcelotVersion.V18_0).Should().BeFalse();
+        _resolver.IsCapabilitySupported("nonexistent", OcelotVersion.V20_0).Should().BeFalse();
     }
 
     [Fact]
@@ -295,11 +295,10 @@ public class OcelotCapabilityResolverTests
     [Fact]
     public void GetSupportedCapabilities_ShouldReturnCorrectCapabilities()
     {
-        var capabilities = _resolver.GetSupportedCapabilities(OcelotVersion.V18_0);
+        var capabilities = _resolver.GetSupportedCapabilities(OcelotVersion.V20_0);
 
         capabilities.Should().Contain(c => c.Value == "http");
         capabilities.Should().Contain(c => c.Value == "https");
-        capabilities.Should().NotContain(c => c.Value == "grpc");
     }
 
     [Fact]
@@ -333,7 +332,7 @@ public class OcelotCapabilityResolverTests
     {
         var pluginCapabilities = new List<string> { "custom-auth" };
 
-        var capabilities = _resolver.ResolveEffectiveCapabilities(OcelotVersion.V18_0, pluginCapabilities);
+        var capabilities = _resolver.ResolveEffectiveCapabilities(OcelotVersion.V20_0, pluginCapabilities);
 
         capabilities.Should().Contain(c => c.Value == "http");
         capabilities.Should().Contain(c => c.Value == "custom-auth");
@@ -355,10 +354,10 @@ public class OcelotCapabilityResolverTests
     public void ResolveEffectiveCapabilities_ShouldReturnBuiltInCapabilitiesWithNoPlugins()
     {
         var capabilities = _resolver.ResolveEffectiveCapabilities(
-            OcelotVersion.V18_0, new List<string>());
+            OcelotVersion.V20_0, new List<string>());
 
         capabilities.Should().NotBeEmpty();
-        capabilities.Should().BeEquivalentTo(_resolver.GetSupportedCapabilities(OcelotVersion.V18_0));
+        capabilities.Should().BeEquivalentTo(_resolver.GetSupportedCapabilities(OcelotVersion.V20_0));
     }
 }
 

@@ -181,7 +181,7 @@ public class FreshInstallWalkthroughTests : IClassFixture<WebApplicationFactory<
         if (!existing.GetProperty("isInitialised").GetBoolean())
         {
             await ReadJson(client, HttpMethod.Post, "/api/v1/settings/first-run",
-                new { ocelotVersion = "18.0.0", initiatedBy = "test", snapshotRetentionCount = 10 });
+                new { ocelotVersion = "20.0.0", initiatedBy = "test", snapshotRetentionCount = 10 });
         }
     }
 
@@ -193,12 +193,12 @@ public class FreshInstallWalkthroughTests : IClassFixture<WebApplicationFactory<
         // 1. Setup completed, and the install says so.
         var chosen = await ReadJson(client, HttpMethod.Get, "/api/v1/settings");
         chosen.GetProperty("isInitialised").GetBoolean().Should().BeTrue();
-        chosen.GetProperty("ocelotVersion").GetString().Should().Be("18.0.0");
+        chosen.GetProperty("ocelotVersion").GetString().Should().Be("20.0.0");
 
         // 3. And a snapshot can now be previewed, which is the thing that was
         //    refused with "Complete first-run setup" and a null reference before.
         var preview = await ReadJson(client, HttpMethod.Post, "/api/v1/snapshots/preview");
-        preview.GetProperty("ocelotVersion").GetString().Should().Contain("18");
+        preview.GetProperty("ocelotVersion").GetString().Should().Contain("20");
         preview.GetProperty("content").ValueKind.Should().Be(
             JsonValueKind.String,
             "a configured install can resolve an artifact");
@@ -223,11 +223,11 @@ public class FreshInstallWalkthroughTests : IClassFixture<WebApplicationFactory<
     {
         using var client = await SetupWithAuth("walkthrough-user", "perm.settings.read");
 
-        // Offering 20.0 in the setup screen would promise a configuration the
+        // Offering 19.0 in the setup screen would promise a configuration the
         // builder refuses to generate: setup would complete and then every
         // snapshot would fail.
         var response = await client.PostAsJsonAsync("/api/v1/settings/first-run",
-            new { ocelotVersion = "20.0.0", initiatedBy = "operator" });
+            new { ocelotVersion = "19.0.0", initiatedBy = "operator" });
 
         response.IsSuccessStatusCode.Should().BeFalse();
     }
@@ -271,7 +271,7 @@ public class FreshInstallWalkthroughTests : IClassFixture<WebApplicationFactory<
             .ToList();
 
         available.Should().NotBeEmpty();
-        available.Should().OnlyContain(version => version == "18.0.0");
+        available.Should().OnlyContain(version => version == "20.0.0");
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
@@ -55,9 +56,10 @@ public class ConfigurationContributionModelTests
 
         emitted.RateLimitOptions.Should().NotBeNull();
         emitted.RateLimitOptions!.Limit.Should().Be(5);
+        emitted.RateLimitOptions.Period.Should().Be("1m");
         emitted.QoSOptions.Should().NotBeNull();
-        emitted.QoSOptions!.TimeoutValue.Should().Be(10);
-        emitted.QoSOptions.DurationOfBreak.Should().Be(20);
+        emitted.QoSOptions!.TimeoutValue.Should().Be(10000);
+        emitted.QoSOptions.DurationOfBreak.Should().Be(20000);
 
         var json = JsonSerializer.Serialize(
             emitted,
@@ -314,6 +316,273 @@ public class ConfigurationContributionModelTests
         var canonicalizer = new ConfigurationCanonicalizer();
 
         canonicalizer.CanonicalizeJson(first).Should().Be(canonicalizer.CanonicalizeJson(second));
+    }
+
+    [Fact]
+    public void RateLimitingPeriod_Second_IsConvertedToOneSecond()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-rate-second",
+            ConfigurationScope.Route,
+            new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Second"}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-second"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-rate-second", "Rate Second", "1.0.0", configuration: "{}")
+        };
+
+        var emitted = Build(catalog, new[] { route }, installed).Routes.Single();
+
+        emitted.RateLimitOptions.Should().NotBeNull();
+        emitted.RateLimitOptions!.Period.Should().Be("1s");
+    }
+
+    [Fact]
+    public void RateLimitingPeriod_Minute_IsConvertedToOneMinute()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-rate-minute",
+            ConfigurationScope.Route,
+            new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Minute"}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-minute"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-rate-minute", "Rate Minute", "1.0.0", configuration: "{}")
+        };
+
+        var emitted = Build(catalog, new[] { route }, installed).Routes.Single();
+
+        emitted.RateLimitOptions.Should().NotBeNull();
+        emitted.RateLimitOptions!.Period.Should().Be("1m");
+    }
+
+    [Fact]
+    public void RateLimitingPeriod_Hour_IsConvertedToOneHour()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-rate-hour",
+            ConfigurationScope.Route,
+            new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Hour"}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-hour"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-rate-hour", "Rate Hour", "1.0.0", configuration: "{}")
+        };
+
+        var emitted = Build(catalog, new[] { route }, installed).Routes.Single();
+
+        emitted.RateLimitOptions.Should().NotBeNull();
+        emitted.RateLimitOptions!.Period.Should().Be("1h");
+    }
+
+    [Fact]
+    public void RateLimitingPeriod_Day_IsConvertedToOneDay()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-rate-day",
+            ConfigurationScope.Route,
+            new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Day"}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-day"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-rate-day", "Rate Day", "1.0.0", configuration: "{}")
+        };
+
+        var emitted = Build(catalog, new[] { route }, installed).Routes.Single();
+
+        emitted.RateLimitOptions.Should().NotBeNull();
+        emitted.RateLimitOptions!.Period.Should().Be("1d");
+    }
+
+    [Fact]
+    public void RateLimitingPeriod_Invalid_IsRejected()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-rate-invalid",
+            ConfigurationScope.Route,
+            new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Week"}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-invalid"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-rate-invalid", "Rate Invalid", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, new[] { route }, installed);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("rateLimitOptions.period");
+    }
+
+    [Fact]
+    public void QosTimeoutValue_Seconds_AreConvertedToMilliseconds()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-qos-seconds",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.qos", """{"timeoutValue":5,"durationOfBreak":30}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-seconds"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-qos-seconds", "QoS Seconds", "1.0.0", configuration: "{}")
+        };
+
+        var emitted = Build(catalog, new[] { route }, installed).Routes.Single();
+
+        emitted.QoSOptions.Should().NotBeNull();
+        emitted.QoSOptions!.TimeoutValue.Should().Be(5000);
+        emitted.QoSOptions.DurationOfBreak.Should().Be(30000);
+    }
+
+    [Fact]
+    public void QosTimeoutValue_MaxSafeSeconds_ConvertsToMilliseconds()
+    {
+        const int MaxSafeSeconds = 2_147_483;
+        var plugin = new StaticContributionPlugin(
+            "plugin-qos-max-safe",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.qos", $$"""{"timeoutValue":{{MaxSafeSeconds}},"durationOfBreak":1}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-max-safe"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-qos-max-safe", "QoS Max Safe", "1.0.0", configuration: "{}")
+        };
+
+        var emitted = Build(catalog, new[] { route }, installed).Routes.Single();
+
+        emitted.QoSOptions.Should().NotBeNull();
+        emitted.QoSOptions!.TimeoutValue.Should().Be(MaxSafeSeconds * 1000);
+        emitted.QoSOptions.DurationOfBreak.Should().Be(1000);
+    }
+
+    [Fact]
+    public void QosTimeoutValue_FirstOverflowingSeconds_IsRejected()
+    {
+        const int FirstOverflowSeconds = 2_147_484;
+        var plugin = new StaticContributionPlugin(
+            "plugin-qos-timeout-overflow",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.qos", $$"""{"timeoutValue":{{FirstOverflowSeconds}},"durationOfBreak":1}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-timeout-overflow"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-qos-timeout-overflow", "QoS Timeout Overflow", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, new[] { route }, installed);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("qosOptions.timeoutValue");
+    }
+
+    [Fact]
+    public void QosTimeoutValue_LargePositiveInt32_IsRejected()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-qos-timeout-max",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.qos", """{"timeoutValue":2147483647,"durationOfBreak":1}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-timeout-max"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-qos-timeout-max", "QoS Timeout Max", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, new[] { route }, installed);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("qosOptions.timeoutValue");
+    }
+
+    [Fact]
+    public void QosDurationOfBreak_MaxSafeSeconds_ConvertsToMilliseconds()
+    {
+        const int MaxSafeSeconds = 2_147_483;
+        var plugin = new StaticContributionPlugin(
+            "plugin-qos-break-max-safe",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.qos", $$"""{"timeoutValue":1,"durationOfBreak":{{MaxSafeSeconds}}}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-break-max-safe"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-qos-break-max-safe", "QoS Break Max Safe", "1.0.0", configuration: "{}")
+        };
+
+        var emitted = Build(catalog, new[] { route }, installed).Routes.Single();
+
+        emitted.QoSOptions.Should().NotBeNull();
+        emitted.QoSOptions!.TimeoutValue.Should().Be(1000);
+        emitted.QoSOptions.DurationOfBreak.Should().Be(MaxSafeSeconds * 1000);
+    }
+
+    [Fact]
+    public void QosDurationOfBreak_FirstOverflowingSeconds_IsRejected()
+    {
+        const int FirstOverflowSeconds = 2_147_484;
+        var plugin = new StaticContributionPlugin(
+            "plugin-qos-break-overflow",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.qos", $$"""{"timeoutValue":1,"durationOfBreak":{{FirstOverflowSeconds}}}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-break-overflow"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-qos-break-overflow", "QoS Break Overflow", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, new[] { route }, installed);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("qosOptions.durationOfBreak");
+    }
+
+    [Fact]
+    public void QosDurationOfBreak_LargePositiveInt32_IsRejected()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-qos-break-max",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.qos", """{"timeoutValue":1,"durationOfBreak":2147483647}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-break-max"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-qos-break-max", "QoS Break Max", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, new[] { route }, installed);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("qosOptions.durationOfBreak");
+    }
+
+    [Fact]
+    public void HttpHandlerOptions_PooledConnectionLifetime_IsRejected()
+    {
+        var plugin = new StaticContributionPlugin(
+            "plugin-http-handler-unsupported",
+            ConfigurationScope.Route,
+            new ContributionSpec("ocelot.route.http-handler", """{"pooledConnectionLifetime":30}"""));
+        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
+        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-http-handler-unsupported"), true, "{}"));
+        var installed = new[]
+        {
+            Install(catalog, "plugin-http-handler-unsupported", "Http Handler Unsupported", "1.0.0", configuration: "{}")
+        };
+
+        var act = () => Build(catalog, new[] { route }, installed);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("httpHandlerOptions.pooledConnectionLifetime");
     }
 
     private static PluginAggregate Install(

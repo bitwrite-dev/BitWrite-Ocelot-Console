@@ -14,7 +14,7 @@ namespace BitWrite.OcelotConsole.Domain.Tests.Services;
 /// Emitting authorization and transformations into the generated configuration.
 /// </summary>
 /// <remarks>
-/// Two things are under test: that a value Ocelot 18 can express reaches the
+/// Two things are under test: that a value Ocelot 20 can express reaches the
 /// output, and that one it cannot is refused. The second matters more — a rule
 /// that is quietly dropped is the failure mode this area has been fighting.
 /// </remarks>
@@ -69,8 +69,8 @@ public class FeatureOptionEmissionTests
             })));
 
         emitted.RouteClaimsRequirement.Should().NotBeNull();
-        emitted.RouteClaimsRequirement!.Claims.Should().Contain("role", "admin");
-        emitted.RouteClaimsRequirement.Claims.Should().Contain("permission", "users.read");
+        emitted.RouteClaimsRequirement.Should().Contain("role", "admin");
+        emitted.RouteClaimsRequirement.Should().Contain("permission", "users.read");
     }
 
     [Fact]
@@ -198,10 +198,10 @@ public class FeatureOptionEmissionTests
     }
 
     [Fact]
-    public void TheBaseline_ShouldBeEighteen()
+    public void TheBaseline_ShouldBeTwenty()
     {
         // Stated once, so the version the output targets is not a per-call guess.
-        ConfigurationBuilder.BaselineVersion.Should().Be(OcelotVersion.V18_0);
+        ConfigurationBuilder.BaselineVersion.Should().Be(OcelotVersion.V20_0);
     }
 
     [Fact]

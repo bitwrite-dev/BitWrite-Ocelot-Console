@@ -19,11 +19,9 @@ public class ConfigurationBuilder
     /// The Ocelot version the generated configuration targets.
     /// </summary>
     /// <remarks>
-    /// Ocelot 18, the minimum supported version. Emitting the oldest shape is what
-    /// lets one snapshot reach 18, 19 and 20. A later version that needs its own
-    /// shape is a change here, and nowhere else.
+    /// Ocelot 20, the minimum supported version. Emitting the verified 20.0.0 shape lets one snapshot reach the approved target.
     /// </remarks>
-    public static OcelotVersion BaselineVersion => OcelotVersion.V18_0;
+    public static OcelotVersion BaselineVersion => OcelotVersion.V20_0;
 
     private readonly ConfigurationCanonicalizer _canonicalizer;
 
@@ -102,6 +100,23 @@ public class ConfigurationBuilder
                 .ToList();
         }
 
+        if (!string.IsNullOrWhiteSpace(route.DownstreamHttpVersionPolicy))
+        {
+            throw new NotExpressibleException(
+                "downstreamHttpVersionPolicy",
+                $"Ocelot {ocelotVersion} has no downstream HTTP version policy");
+        }
+
+        const int OcelotPooledConnectionLifetimeDefault = 120;
+
+        if (route.HttpClientOptions is not null &&
+            route.HttpClientOptions.PooledConnectionLifetimeSeconds != OcelotPooledConnectionLifetimeDefault)
+        {
+            throw new NotExpressibleException(
+                "httpHandlerOptions.pooledConnectionLifetime",
+                $"Ocelot {ocelotVersion} has no pooled connection lifetime");
+        }
+
         var ocelotRoute = new OcelotRouteConfiguration
         {
             UpstreamPathTemplate = route.UpstreamPath.Value,
@@ -128,17 +143,12 @@ public class ConfigurationBuilder
             AuthenticationOptions = route.AuthenticationOptions != null
                 ? new OcelotAuthenticationOptions
                 {
+                    AuthenticationProviderKey = route.AuthenticationOptions.Scheme ?? string.Empty,
                     AllowedScopes = ParseScopes(route.AuthenticationOptions)
                 }
                 : null,
             RateLimitOptions = BuildRateLimitOptions(route, routeContributions),
-            QoSOptions = routeContributions?.QoSOptions ?? (route.QoSOptions != null
-                ? new OcelotQoSOptions
-                {
-                    TimeoutValue = route.QoSOptions.TimeoutSeconds ?? 30,
-                    DurationOfBreak = route.QoSOptions.CircuitBreakerTimeoutSeconds ?? 30
-                }
-                : null),
+            QoSOptions = routeContributions?.QoSOptions ?? BuildRouteQoSOptions(route.QoSOptions, ocelotVersion),
             FileCacheOptions = routeContributions?.FileCacheOptions ?? (route.CacheOptions != null
                 ? new OcelotFileCacheOptions { TtlSeconds = route.CacheOptions.TtlSeconds }
                 : null),
@@ -169,7 +179,6 @@ public class ConfigurationBuilder
                 {
                     AllowAutoRedirect = route.HttpClientOptions.AllowAutoRedirect,
                     MaxConnectionsPerServer = route.HttpClientOptions.MaxConnectionsPerServer,
-                    PooledConnectionLifetime = route.HttpClientOptions.PooledConnectionLifetimeSeconds,
                     UseCookieContainer = route.HttpClientOptions.UseCookieContainer,
                     UseProxy = route.HttpClientOptions.UseProxy,
                     UseTracing = route.HttpClientOptions.UseTracing
@@ -224,10 +233,50 @@ public class ConfigurationBuilder
             ? new OcelotRateLimitOptions
             {
                 EnableRateLimiting = true,
-                Period = route.RateLimitOptions.Period ?? "Minute",
+                Period = route.RateLimitOptions.Period switch
+                {
+                    "Second" => "1s",
+                    "Minute" => "1m",
+                    "Hour" => "1h",
+                    "Day" => "1d",
+                    _ => throw new NotExpressibleException("rateLimitOptions.period", "Invalid period")
+                },
                 Limit = route.RateLimitOptions.Limit ?? 100
             }
             : null;
+    }
+
+    private static OcelotQoSOptions? BuildRouteQoSOptions(
+        QoSOptions? qosOptions,
+        OcelotVersion ocelotVersion)
+    {
+        if (qosOptions is null)
+            return null;
+
+        var timeoutSeconds = qosOptions.TimeoutSeconds ?? 30;
+        var durationOfBreak = qosOptions.CircuitBreakerTimeoutSeconds ?? 30;
+
+        const int MaxSecondsForMilliseconds = int.MaxValue / 1000;
+
+        if (timeoutSeconds > MaxSecondsForMilliseconds)
+        {
+            throw new NotExpressibleException(
+                "qosOptions.timeoutValue",
+                $"Qos timeoutValue {timeoutSeconds} seconds would overflow Int32 milliseconds when converted by multiplying by 1000.");
+        }
+
+        if (durationOfBreak > MaxSecondsForMilliseconds)
+        {
+            throw new NotExpressibleException(
+                "qosOptions.durationOfBreak",
+                $"Qos durationOfBreak {durationOfBreak} seconds would overflow Int32 milliseconds when converted by multiplying by 1000.");
+        }
+
+        return new OcelotQoSOptions
+        {
+            TimeoutValue = timeoutSeconds * 1000,
+            DurationOfBreak = durationOfBreak * 1000
+        };
     }
 
     private OcelotGlobalConfiguration BuildGlobalConfiguration(
@@ -317,7 +366,7 @@ public class OcelotRouteConfiguration
     public OcelotQoSOptions? QoSOptions { get; init; }
     public OcelotFileCacheOptions? FileCacheOptions { get; init; }
     public OcelotLoadBalancerOptions? LoadBalancerOptions { get; init; }
-    public OcelotClaimsRequirement? RouteClaimsRequirement { get; init; }
+    public Dictionary<string, string>? RouteClaimsRequirement { get; init; }
     public Dictionary<string, string>? AddClaimsToRequest { get; init; }
     public Dictionary<string, string>? AddHeadersToRequest { get; init; }
     public Dictionary<string, string>? AddQueriesToRequest { get; init; }
@@ -358,6 +407,7 @@ public class OcelotHostAndPort
 
 public class OcelotAuthenticationOptions
 {
+    public string AuthenticationProviderKey { get; init; } = string.Empty;
     public List<string> AllowedScopes { get; init; } = new();
 }
 

@@ -4,6 +4,7 @@ using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.FeatureConfig;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using FluentAssertions;
 using Xunit;
 using HttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 using MinimalGlobalConfig = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
@@ -115,12 +116,13 @@ public class RouteTransportEmissionTests
     [InlineData("RequestVersionExact")]
     [InlineData("RequestVersionOrHigher")]
     [InlineData("RequestVersionOrLower")]
-    public void SupportedVersionPoliciesAreEmitted(string policy)
+    public void VersionPoliciesAreRejectedByOcelot20(string policy)
     {
-        Assert.Equal(
-            policy,
-            Emit(NewRoute(downstreamHttpVersion: "2.0", downstreamHttpVersionPolicy: policy))
-                .DownstreamHttpVersionPolicy);
+        // Ocelot 20.0.0 has no downstream HTTP version policy, so any policy is
+        // refused at the builder boundary rather than silently emitted.
+        var act = () => Emit(NewRoute(downstreamHttpVersion: "2.0", downstreamHttpVersionPolicy: policy));
+
+        act.Should().Throw<NotExpressibleException>();
     }
 
     [Fact]
@@ -187,20 +189,38 @@ public class RouteTransportEmissionTests
     }
 
     [Fact]
-    public void HttpHandlerOptionsAreEmitted()
+    public void HttpHandlerOptions_PooledConnectionLifetime_IsRejected()
     {
-        var emitted = Emit(NewRoute(httpClientOptions: HttpClientOptions.Create(
+        // Ocelot 20.0.0 has no pooled connection lifetime property, so contributing
+        // one is refused at the builder boundary rather than silently emitted.
+        var act = () => Emit(NewRoute(httpClientOptions: HttpClientOptions.Create(
             allowAutoRedirect: true,
             maxConnectionsPerServer: 20,
             pooledConnectionLifetimeSeconds: 300,
             useCookieContainer: true,
-            useTracing: true))).HttpHandlerOptions!;
+            useTracing: true)));
 
-        Assert.True(emitted.AllowAutoRedirect);
-        Assert.Equal(20, emitted.MaxConnectionsPerServer);
-        Assert.Equal(300, emitted.PooledConnectionLifetime);
-        Assert.True(emitted.UseCookieContainer);
-        Assert.True(emitted.UseTracing);
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("httpHandlerOptions.pooledConnectionLifetime");
+    }
+
+    [Fact]
+    public void HttpHandlerOptions_SupportedProperties_AreEmitted()
+    {
+        // Supported HttpHandlerOptions pass through unchanged; only the unsupported
+        // pooledConnectionLifetime is rejected.
+        var emitted = Emit(NewRoute(httpClientOptions: HttpClientOptions.Create(
+            allowAutoRedirect: true,
+            maxConnectionsPerServer: 20,
+            useCookieContainer: true,
+            useTracing: true)));
+
+        var options = emitted.HttpHandlerOptions!;
+        Assert.True(options.AllowAutoRedirect);
+        Assert.Equal(20, options.MaxConnectionsPerServer);
+        Assert.True(options.UseCookieContainer);
+        Assert.True(options.UseTracing);
+        Assert.Equal(0, options.PooledConnectionLifetime);
     }
 
     [Fact]
@@ -233,7 +253,109 @@ public class RouteTransportEmissionTests
         // Two different settings: the route timeout bounds the whole call, the
         // QoS one is the retry policy. They must not overwrite each other.
         Assert.Equal(45, emitted.Timeout);
-        Assert.Equal(5, emitted.QoSOptions!.TimeoutValue);
+        Assert.Equal(5000, emitted.QoSOptions!.TimeoutValue);
+    }
+
+    [Fact]
+    public void QosTimeoutSeconds_MaxSafeSeconds_ConvertsToMilliseconds()
+    {
+        const int MaxSafeSeconds = 2_147_483;
+        var route = NewRoute();
+        route.SetQoS(QoSOptions.Create(timeoutSeconds: MaxSafeSeconds));
+
+        var emitted = Emit(route);
+
+        emitted.QoSOptions.Should().NotBeNull();
+        emitted.QoSOptions!.TimeoutValue.Should().Be(MaxSafeSeconds * 1000);
+    }
+
+    [Fact]
+    public void QosTimeoutSeconds_FirstOverflowingSeconds_IsRejected()
+    {
+        const int FirstOverflowSeconds = 2_147_484;
+        var route = NewRoute();
+        route.SetQoS(QoSOptions.Create(timeoutSeconds: FirstOverflowSeconds));
+
+        var act = () => Emit(route);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("qosOptions.timeoutValue");
+    }
+
+    [Fact]
+    public void QosTimeoutSeconds_LargePositiveInt32_IsRejected()
+    {
+        var route = NewRoute();
+        route.SetQoS(QoSOptions.Create(timeoutSeconds: int.MaxValue));
+
+        var act = () => Emit(route);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("qosOptions.timeoutValue");
+    }
+
+    [Fact]
+    public void QosCircuitBreakerTimeoutSeconds_MaxSafeSeconds_ConvertsToMilliseconds()
+    {
+        const int MaxSafeSeconds = 2_147_483;
+        var route = NewRoute();
+        route.SetQoS(QoSOptions.Create(circuitBreakerTimeoutSeconds: MaxSafeSeconds));
+
+        var emitted = Emit(route);
+
+        emitted.QoSOptions.Should().NotBeNull();
+        emitted.QoSOptions!.DurationOfBreak.Should().Be(MaxSafeSeconds * 1000);
+    }
+
+    [Fact]
+    public void QosCircuitBreakerTimeoutSeconds_FirstOverflowingSeconds_IsRejected()
+    {
+        const int FirstOverflowSeconds = 2_147_484;
+        var route = NewRoute();
+        route.SetQoS(QoSOptions.Create(circuitBreakerTimeoutSeconds: FirstOverflowSeconds));
+
+        var act = () => Emit(route);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("qosOptions.durationOfBreak");
+    }
+
+    [Fact]
+    public void QosCircuitBreakerTimeoutSeconds_LargePositiveInt32_IsRejected()
+    {
+        var route = NewRoute();
+        route.SetQoS(QoSOptions.Create(circuitBreakerTimeoutSeconds: int.MaxValue));
+
+        var act = () => Emit(route);
+
+        act.Should().Throw<NotExpressibleException>()
+            .Which.Field.Should().Be("qosOptions.durationOfBreak");
+    }
+
+    [Fact]
+    public void QosNullValues_UseDefaultsAndConvert()
+    {
+        var route = NewRoute();
+        route.SetQoS(QoSOptions.Create());
+
+        var emitted = Emit(route);
+
+        emitted.QoSOptions.Should().NotBeNull();
+        emitted.QoSOptions!.TimeoutValue.Should().Be(30 * 1000);
+        emitted.QoSOptions.DurationOfBreak.Should().Be(30 * 1000);
+    }
+
+    [Fact]
+    public void QosNullDurationOfBreak_UsesDefault()
+    {
+        var route = NewRoute();
+        route.SetQoS(QoSOptions.Create(timeoutSeconds: 5));
+
+        var emitted = Emit(route);
+
+        emitted.QoSOptions.Should().NotBeNull();
+        emitted.QoSOptions!.TimeoutValue.Should().Be(5000);
+        emitted.QoSOptions.DurationOfBreak.Should().Be(30 * 1000);
     }
 
     [Fact]

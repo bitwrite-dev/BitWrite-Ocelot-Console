@@ -54,11 +54,11 @@ public class SystemSettingsPersistenceTests
     public async Task TheChosenVersionSurvivesARoundTrip()
     {
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
 
         var loaded = await RoundTrip(settings);
 
-        loaded.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        loaded.OcelotVersion.Should().Be(OcelotVersion.V20_0);
         loaded.IsInitialised.Should().BeTrue();
         loaded.OcelotVersionSelectedBy.Should().Be("admin");
         loaded.OcelotVersionSelectedAt.Should().NotBeNull();
@@ -68,7 +68,7 @@ public class SystemSettingsPersistenceTests
     public async Task OperationalSettingsSurviveARoundTrip()
     {
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
         settings.SetPollInterval(45);
         settings.SetAuditLogRetention(30);
         settings.SetSnapshotRetention(7);
@@ -126,11 +126,11 @@ public class SystemSettingsPersistenceTests
     {
         var repository = NewRepository();
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
 
         await repository.UpdateAsync(settings);
 
         _store.Should().ContainKey("ocelot:settings");
-        _store["ocelot:settings"].ToString().Should().Contain("18.0.0");
+        _store["ocelot:settings"].ToString().Should().Contain("20.0.0");
     }
 }

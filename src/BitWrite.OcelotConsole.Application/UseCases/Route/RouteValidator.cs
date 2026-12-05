@@ -161,7 +161,7 @@ public class RouteValidator
             ocelotConfig = _configurationBuilder.BuildConfiguration(
                 new List<RouteConfiguration> { configuration },
                 new MinimalGlobalConfig { BaseUrl = "", RequestIdKey = "" },
-                OcelotVersion.V18_0,
+                OcelotVersion.V20_0,
                 plugins);
         }
         catch (NotExpressibleException ex)
@@ -175,7 +175,7 @@ public class RouteValidator
         // 6. Every capability in use has to exist for the target Ocelot version.
         var capabilityErrors = _consistencyValidator.ValidateGlobalConfiguration(
             // The baseline the configuration was generated for.
-            OcelotVersion.V18_0,
+            OcelotVersion.V20_0,
             input.Features);
         errors.AddRange(capabilityErrors.Select(error => new RouteValidationError(
             FieldForCode(error),

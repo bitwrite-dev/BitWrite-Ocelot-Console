@@ -31,9 +31,9 @@ public class SystemSettingsVersionTests
     {
         var settings = SettingsAggregate.Create();
 
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
 
-        settings.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        settings.OcelotVersion.Should().Be(OcelotVersion.V20_0);
         settings.IsInitialised.Should().BeTrue();
         settings.OcelotVersionSelectedAt.Should().NotBeNull();
         settings.OcelotVersionSelectedBy.Should().Be("admin");
@@ -44,11 +44,11 @@ public class SystemSettingsVersionTests
     {
         var settings = SettingsAggregate.Create();
 
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin", "corr-1");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin", "corr-1");
 
         settings.DomainEvents.Should().ContainSingle();
         var raised = settings.DomainEvents.Single().Should().BeOfType<Events.SystemSettingsInitialised>().Subject;
-        raised.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        raised.OcelotVersion.Should().Be(OcelotVersion.V20_0);
         raised.SelectedBy.Should().Be("admin");
         raised.CorrelationId.Should().Be("corr-1");
     }
@@ -57,13 +57,13 @@ public class SystemSettingsVersionTests
     public void TheVersionCannotBeChanged()
     {
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
 
         var ex = Assert.Throws<DomainException>(() => settings.ChooseOcelotVersion(OcelotVersion.V19_0, "someone"));
 
         ex.ErrorCode.Should().Be("OCELOT_VERSION_ALREADY_CHOSEN");
         // The refusal must not change what is stored.
-        settings.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        settings.OcelotVersion.Should().Be(OcelotVersion.V20_0);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class SystemSettingsVersionTests
         // An operator who cannot change it will ask, and "cannot be changed" on its
         // own reads as an arbitrary rule.
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
 
         var ex = Assert.Throws<DomainException>(() => settings.ChooseOcelotVersion(OcelotVersion.V19_0));
 
@@ -82,7 +82,6 @@ public class SystemSettingsVersionTests
 
     [Theory]
     [InlineData("19.0")]
-    [InlineData("20.0")]
     [InlineData("23.3")]
     public void AVersionWithNoEstablishedShapesCannotBeChosen(string version)
     {
@@ -114,7 +113,7 @@ public class SystemSettingsVersionTests
         // version, so a read followed by a save would reset the choice.
         var chosen = DateTimeOffset.UtcNow.AddDays(-3);
         var settings = SettingsAggregate.Reconstitute(
-            OcelotVersion.V18_0,
+            OcelotVersion.V20_0,
             chosen,
             "admin",
             30,
@@ -123,7 +122,7 @@ public class SystemSettingsVersionTests
             DateTimeOffset.UtcNow.AddDays(-10),
             chosen);
 
-        settings.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        settings.OcelotVersion.Should().Be(OcelotVersion.V20_0);
         settings.OcelotVersionSelectedAt.Should().Be(chosen);
         settings.OcelotVersionSelectedBy.Should().Be("admin");
         settings.IsInitialised.Should().BeTrue();
@@ -180,13 +179,13 @@ public class SystemSettingsVersionTests
     public void OperationalSettingsDoNotDisturbTheVersion()
     {
         var settings = SettingsAggregate.Create();
-        settings.ChooseOcelotVersion(OcelotVersion.V18_0, "admin");
+        settings.ChooseOcelotVersion(OcelotVersion.V20_0, "admin");
 
         settings.SetPollInterval(45);
         settings.SetAuditLogRetention(30);
         settings.SetSnapshotRetention(10);
 
-        settings.OcelotVersion.Should().Be(OcelotVersion.V18_0);
+        settings.OcelotVersion.Should().Be(OcelotVersion.V20_0);
         settings.PollIntervalSeconds.Should().Be(45);
         settings.AuditLogRetentionDays.Should().Be(30);
         settings.SnapshotRetentionCount.Should().Be(10);
@@ -200,14 +199,14 @@ public class SystemSettingsVersionTests
 public class OcelotVersionCatalogTests
 {
     [Fact]
-    public void EighteenIsTheOnlyVersionOffered()
+    public void TwentyIsTheOnlyVersionOffered()
     {
         // 19 and 20 exist in the version type and are named in the issue, but
         // their shapes are not established, so the list has one entry. That is
         // the honest state, not an oversight.
         OcelotVersionCatalog.EmittableVersions()
             .Select(version => version.ToString())
-            .Should().Equal("18.0.0");
+            .Should().Equal("20.0.0");
     }
 
     [Fact]
@@ -219,9 +218,9 @@ public class OcelotVersionCatalogTests
     }
 
     [Theory]
-    [InlineData("18.0.0", true)]
+    [InlineData("18.0.0", false)]
     [InlineData("19.0.0", false)]
-    [InlineData("20.0.0", false)]
+    [InlineData("20.0.0", true)]
     [InlineData("23.3.0", false)]
     public void EmittabilityIsExactRatherThanAThreshold(string version, bool expected)
     {
@@ -244,7 +243,7 @@ public class OcelotVersionCatalogTests
     public void TheBuilderRefusesAVersionWithNoShapes()
     {
         var ex = Assert.Throws<NotExpressibleException>(
-            () => OcelotVersionCatalog.RequireConfigured(OcelotVersion.V20_0));
+            () => OcelotVersionCatalog.RequireConfigured(OcelotVersion.V18_0));
 
         ex.Field.Should().Be("ocelotVersion");
     }
@@ -252,6 +251,6 @@ public class OcelotVersionCatalogTests
     [Fact]
     public void AConfiguredVersionIsReturnedAsIs()
     {
-        OcelotVersionCatalog.RequireConfigured(OcelotVersion.V18_0).Should().Be(OcelotVersion.V18_0);
+        OcelotVersionCatalog.RequireConfigured(OcelotVersion.V20_0).Should().Be(OcelotVersion.V20_0);
     }
 }
