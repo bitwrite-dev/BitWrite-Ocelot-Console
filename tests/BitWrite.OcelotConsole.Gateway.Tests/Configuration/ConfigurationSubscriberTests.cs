@@ -89,11 +89,12 @@ public class ConfigurationSubscriberTests : IDisposable
     [Fact]
     public async Task WritesTheSnapshotAsOcelotUnderstandsIt()
     {
-        // A snapshot holds the canonical form — lower-case `global` and `routes` —
-        // while Ocelot reads `GlobalConfiguration` and `Routes`. Written straight
-        // through, Ocelot would find no routes and answer 404 for everything.
+        // A snapshot holds the canonical form the control plane actually writes —
+        // lower-case `globalConfiguration` and `routes` — while Ocelot reads
+        // `GlobalConfiguration` and `Routes`. Written straight through, Ocelot would
+        // find no routes and answer 404 for everything.
         var content = """
-        {"global":{"baseUrl":"http://gw:5000","requestIdKey":"X-Request-Id"},
+        {"globalConfiguration":{"baseUrl":"http://gw:5000","requestIdKey":"X-Request-Id"},
          "routes":[{"upstreamPathTemplate":"/api/orders","upstreamHttpMethod":["GET"],
                     "downstreamPathTemplate":"/orders","downstreamScheme":"http",
                     "downstreamHostAndPorts":[{"host":"orders","port":8080}],"key":"orders"}]}
@@ -106,6 +107,8 @@ public class ConfigurationSubscriberTests : IDisposable
         written.GetProperty("Routes").GetArrayLength().Should().Be(1);
         written.GetProperty("GlobalConfiguration").GetProperty("BaseUrl").GetString()
             .Should().Be("http://gw:5000");
+        written.GetProperty("GlobalConfiguration").GetProperty("RequestIdKey").GetString()
+            .Should().Be("X-Request-Id");
     }
 
     [Fact]
@@ -219,6 +222,31 @@ public class ConfigurationSubscriberTests : IDisposable
         await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
 
         File.ReadAllText(ConfigPath).Should().Contain("http://gw:5000");
+    }
+
+    [Fact]
+    public async Task LoadsTheBareCurrentVersionTheControlPlaneStores()
+    {
+        // PublishSnapshotCommandHandler and RollbackSnapshotCommandHandler both
+        // SET ocelot:runtime:current:{env} to the version number itself. A gateway
+        // that only understood a JSON object there would ignore every normal
+        // publication at startup and keep serving whatever file it already had.
+        var content = """
+        {"globalConfiguration":{"baseUrl":"http://gw:5000","requestIdKey":"X-Request-Id"},
+         "routes":[{"upstreamPathTemplate":"/api/orders","upstreamHttpMethod":["GET"],
+                    "downstreamPathTemplate":"/orders","downstreamScheme":"http",
+                    "downstreamHostAndPorts":[{"host":"orders","port":8080}],"key":"orders"}]}
+        """;
+        StoredSnapshot("2", content);
+        _db.Setup(d => d.StringGetAsync("ocelot:runtime:current:production", It.IsAny<CommandFlags>()))
+            .ReturnsAsync("2");
+
+        await Subscriber.LoadCurrentAsync(CancellationToken.None);
+
+        var written = JsonDocument.Parse(File.ReadAllText(ConfigPath)).RootElement;
+        written.GetProperty("Routes").GetArrayLength().Should().Be(1);
+        written.GetProperty("GlobalConfiguration").GetProperty("BaseUrl").GetString()
+            .Should().Be("http://gw:5000");
     }
 
     private void StoredSnapshot(string version, string content, string environment = "production")

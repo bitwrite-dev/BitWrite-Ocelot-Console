@@ -297,8 +297,28 @@ public sealed class ConfigurationSubscriber : BackgroundService
     /// <summary>
     /// Reads the version out of <c>ocelot:runtime:current</c>.
     /// </summary>
-    private static string? ReadVersion(string message) =>
-        TryReadObject(message, out var version, out _) ? version : null;
+    /// <remarks>
+    /// The control plane writes this key as a bare version (the publication
+    /// handlers call <c>StringSet</c> with the number), while earlier deployments
+    /// and some tests stored a JSON object. Both are read here: a gateway that
+    /// ignored the bare form would start with the file on disk after every
+    /// publication instead of the version it was told is current.
+    /// </remarks>
+    private static string? ReadVersion(string message)
+    {
+        if (TryReadObject(message, out var version, out _))
+            return version;
+
+        if (string.IsNullOrWhiteSpace(message))
+            return null;
+
+        var trimmed = message.Trim();
+
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+            trimmed = trimmed[1..^1].Trim();
+
+        return int.TryParse(trimmed, out _) ? trimmed : null;
+    }
 
     /// <summary>
     /// Parses a message as a JSON object and pulls two properties out of it.

@@ -1,5 +1,7 @@
+using BitWrite.OcelotConsole.Gateway.Ocelot;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using ocelot.gateway.node1.Configuration;
 using Ocelot.Configuration.Repository;
 using Ocelot.DependencyInjection;
@@ -55,19 +57,10 @@ var host = Host.CreateDefaultBuilder(args)
 
             services.AddSingleton(published);
 
-            // Ocelot's own services. The AddOcelot above only reads the file into
-            // configuration — it registers nothing, so without this the gateway has no
-            // pipeline at all and answers 404 for every path, including ones a
-            // published route claims.
-            //
-            // Given the built configuration rather than the host's, because this
-            // registration is what turns the file the callback above read into a
-            // pipeline that serves it.
-            services.AddOcelot(
-                new ConfigurationBuilder()
-                    .SetBasePath(System.IO.Directory.GetCurrentDirectory())
-                    .AddJsonFile(published.ConfigurationFile, optional: false)
-                    .Build());
+            // Ocelot's own services. The AddOcelot above reads the file into
+            // configuration — AddBitWriteGateway registers Ocelot's pipeline
+            // services against that configuration and validates prerequisites.
+            services.AddBitWriteGateway(context.Configuration);
 
             services.AddSingleton<IConnectionMultiplexer>(provider =>
             {

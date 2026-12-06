@@ -84,18 +84,31 @@ internal sealed class GatewayStartupValidator
             using var parsed = JsonDocument.Parse(message);
             var root = parsed.RootElement;
 
-            if (root.ValueKind != JsonValueKind.Object)
-                return (null, null);
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                var version = ReadProperty(root, "Version", "version");
+                var environment = ReadProperty(root, "Environment", "environment");
 
-            var version = ReadProperty(root, "Version", "version");
-            var environment = ReadProperty(root, "Environment", "environment");
-
-            return (version, environment);
+                return (version, environment);
+            }
         }
         catch (JsonException)
         {
-            return (null, null);
+            // Fall through to the bare-version form below.
         }
+
+        // The publication handlers store the current version as a plain number,
+        // not as a JSON object. Reading only the object form would make every
+        // normal publication look like an unparseable current version at startup.
+        if (string.IsNullOrWhiteSpace(message))
+            return (null, null);
+
+        var trimmed = message.Trim();
+
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+            trimmed = trimmed[1..^1].Trim();
+
+        return int.TryParse(trimmed, out _) ? (trimmed, null) : (null, null);
     }
 
     private static string? ReadProperty(JsonElement root, params string[] names)

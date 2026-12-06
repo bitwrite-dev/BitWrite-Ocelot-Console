@@ -48,11 +48,14 @@ public sealed class OcelotConfigurationWriter
     /// Writes a snapshot's configuration, and reports whether it was written.
     /// </summary>
     /// <remarks>
-    /// Written in place rather than renamed over, because Ocelot watches the path it
-    /// was given: a rename replaces the file behind it, and a watcher holding the old
-    /// handle never sees the new content. A truncated read is the trade, and the safer
-    /// one here — the worst case is a poll that reads a partial file and keeps the
-    /// configuration it already has.
+    /// The new content is written to a temporary file in the same directory and then
+    /// renamed over the destination, so a reader can see either the old complete file
+    /// or the new complete file — never a half-written one. Ocelot's file poller
+    /// reads the path on each tick and does not guard against `null`; an in-place
+    /// write can be caught mid-truncation, deserialize to nothing, and take the
+    /// gateway process down from the poller's timer thread. A rename is atomic on
+    /// the filesystems this runs on and is still observed by consumers that poll the
+    /// path.
     /// </remarks>
     public async Task<bool> WriteAsync(
         string snapshotContent,
@@ -65,7 +68,19 @@ public sealed class OcelotConfigurationWriter
 
         Directory.CreateDirectory(_directory);
 
-        await File.WriteAllTextAsync(ConfigPath, ocelotJson, cancellationToken);
+        var temporaryPath = Path.Combine(
+            _directory, $"{_fileName}.{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            await File.WriteAllTextAsync(temporaryPath, ocelotJson, cancellationToken);
+            File.Move(temporaryPath, ConfigPath, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temporaryPath); } catch (IOException) { /* best effort */ }
+            throw;
+        }
 
         // Writing the file is only half of it: Ocelot reloads when its change token is
         // activated, and without this it would go on serving whatever it read at
@@ -80,7 +95,7 @@ public sealed class OcelotConfigurationWriter
     /// </summary>
     /// <remarks>
     /// A snapshot holds the canonical form the control plane hashes and compares —
-    /// lower-case <c>global</c> and <c>routes</c> — while Ocelot expects
+    /// lower-case <c>globalConfiguration</c> and <c>routes</c> — while Ocelot expects
     /// <c>GlobalConfiguration</c> and <c>Routes</c>. Written straight through, Ocelot
     /// binds nothing and answers 404 for every path, which looks exactly like a
     /// gateway with no routes rather than one with a mis-shaped file.
@@ -115,19 +130,35 @@ public sealed class OcelotConfigurationWriter
 
         var routes = ConvertRoutes(canonical["routes"] as JsonArray);
 
-        var global = canonical["global"] as JsonObject ?? new JsonObject();
+        // The control plane's canonicalizer names this section
+        // `globalConfiguration`. The older `global` spelling is kept because
+        // snapshots written before that change still name it that way.
+        var global = canonical["globalConfiguration"] as JsonObject
+            ?? canonical["global"] as JsonObject
+            ?? new JsonObject();
 
         var ocelot = new JsonObject
         {
             ["Routes"] = routes,
             ["GlobalConfiguration"] = new JsonObject
             {
-                ["BaseUrl"] = global["baseUrl"]?.GetValue<string>() ?? "http://localhost:5000",
-                ["RequestIdKey"] = global["requestIdKey"]?.GetValue<string>() ?? "X-Request-Id",
+                ["BaseUrl"] = ReadString(global, "baseUrl", "BaseUrl") ?? "http://localhost:5000",
+                ["RequestIdKey"] = ReadString(global, "requestIdKey", "RequestIdKey") ?? "X-Request-Id",
             },
         };
 
         return ocelot.ToJsonString(Readable);
+    }
+
+    private static string? ReadString(JsonObject source, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (source[name] is JsonValue value && value.TryGetValue<string>(out var text))
+                return text;
+        }
+
+        return null;
     }
 
     /// <summary>
