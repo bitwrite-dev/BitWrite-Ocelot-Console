@@ -424,4 +424,36 @@ public static class PluginDiagnosticCodes
     /// A retirement timestamp is not a valid ISO 8601 date and time.
     /// </summary>
     public const string InvalidRetirementDate = "plugin.manifest.deprecation.retireAfter.invalid";
+
+    /// <summary>
+    /// A Runtime Plugin registration is null or otherwise unusable.
+    /// </summary>
+    public const string InvalidRuntimePluginRegistration = "plugin.runtime.registration.invalid";
+
+    /// <summary>
+    /// The same Plugin ID is registered more than once.
+    /// </summary>
+    public const string DuplicatePluginId = "plugin.id.duplicate";
+
+    /// <summary>
+    /// A required Plugin dependency is not registered with the host.
+    /// </summary>
+    public const string MissingPluginDependency = "plugin.manifest.dependency.missing";
+
+    /// <summary>
+    /// A registered Plugin dependency does not satisfy the declared minimum version.
+    /// </summary>
+    public const string PluginDependencyVersionMismatch = "plugin.manifest.dependency.version.mismatch";
+
+    /// <summary>
+    /// A Runtime Capability implementation is not declared in the Manifest as a
+    /// Gateway Runtime Capability.
+    /// </summary>
+    public const string UndeclaredRuntimeCapability = "plugin.runtime.capability.undeclared";
+
+    /// <summary>
+    /// A Manifest declares a Gateway Runtime Capability that has no Runtime
+    /// Capability implementation.
+    /// </summary>
+    public const string MissingRuntimeCapabilityImplementation = "plugin.runtime.capability.implementation.missing";
 }
