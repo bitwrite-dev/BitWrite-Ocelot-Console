@@ -25,6 +25,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\nodes\ocelot.gateway.node-1\ocelot.gateway.node-1.csproj" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Ocelot\BitWrite.OcelotConsole.Gateway.Ocelot.csproj" />
   </ItemGroup>
 
 </Project>

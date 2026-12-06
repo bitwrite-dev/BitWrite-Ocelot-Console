@@ -21,13 +21,16 @@
 
   <ItemGroup>
     <!--
-      18.0.0 because it is the only version OcelotVersionCatalog will emit: the
-      control plane refuses to build a configuration for any other, so a gateway on
-      a different major would be handed a shape nobody generated.
+      Ocelot 20.0.0, the version verified by PE-00.03 and emitted by the control
+      plane. The control plane refuses to generate configurations for any other
+      version, so a gateway on a different major would be handed a shape nobody
+      generated.
     -->
-    <PackageReference Include="Ocelot" Version="18.0.0" />
+    <PackageReference Include="Ocelot" Version="20.0.0" />
     <!-- Matches the control plane's, so both sides speak the same Redis protocol. -->
     <PackageReference Include="StackExchange.Redis" Version="2.7.33" />
+    <!-- BitWrite Ocelot 20.0.0 Gateway integration package. -->
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Ocelot\BitWrite.OcelotConsole.Gateway.Ocelot.csproj" />
   </ItemGroup>
 
   <ItemGroup>
