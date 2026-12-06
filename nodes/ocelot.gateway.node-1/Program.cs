@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Gateway.Ocelot;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,7 +7,6 @@ using Ocelot.Configuration.Repository;
 using Ocelot.DependencyInjection;
 using Ocelot.Middleware;
 using StackExchange.Redis;
-using BitWrite.OcelotConsole.Gateway.Ocelot;
 
 // Built through ConfigureWebHostDefaults rather than WebApplication.CreateBuilder,
 // because Ocelot 18's AddOcelot extends IConfigurationBuilder and needs an

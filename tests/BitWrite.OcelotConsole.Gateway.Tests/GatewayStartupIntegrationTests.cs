@@ -1,5 +1,9 @@
 using System.Net;
 using System.Text.Json;
+using BitWrite.OcelotConsole.Domain.Services;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -9,18 +13,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using BitWrite.OcelotConsole.Domain.Services;
-using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
-using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
-using BitWrite.OcelotConsole.Gateway.Ocelot;
-using ConfigBuilder = Microsoft.Extensions.Configuration.ConfigurationBuilder;
-using DomainConfigBuilder = BitWrite.OcelotConsole.Domain.Services.ConfigurationBuilder;
-using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 using Ocelot.Configuration.Repository;
 using Ocelot.DependencyInjection;
 using Ocelot.Middleware;
 using Xunit;
 using Xunit.Abstractions;
+using ConfigBuilder = Microsoft.Extensions.Configuration.ConfigurationBuilder;
+using DomainConfigBuilder = BitWrite.OcelotConsole.Domain.Services.ConfigurationBuilder;
+using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 
 namespace BitWrite.OcelotConsole.Gateway.Tests;
 
