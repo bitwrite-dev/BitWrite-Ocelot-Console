@@ -29,6 +29,7 @@ public static class GatewayOcelotServiceCollectionExtensions
         ValidateUnsupportedConfigurationProperties(configuration);
 
         services.AddOcelot(configuration);
+        RuntimePluginServiceCollectionExtensions.TryAddRuntimePluginCatalog(services);
 
         return services;
     }
