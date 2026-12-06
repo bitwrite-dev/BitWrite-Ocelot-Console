@@ -456,4 +456,29 @@ public static class PluginDiagnosticCodes
     /// Capability implementation.
     /// </summary>
     public const string MissingRuntimeCapabilityImplementation = "plugin.runtime.capability.implementation.missing";
+
+    /// <summary>
+    /// A Runtime Capability registered the same service type more than once.
+    /// </summary>
+    public const string DuplicateRuntimeService = "plugin.runtime.service.duplicate";
+
+    /// <summary>
+    /// A Runtime service registration is unsupported or malformed.
+    /// </summary>
+    public const string InvalidRuntimeService = "plugin.runtime.service.invalid";
+
+    /// <summary>
+    /// A Runtime Capability failed during the configuration phase.
+    /// </summary>
+    public const string RuntimeConfigureFailed = "plugin.lifecycle.configure.failed";
+
+    /// <summary>
+    /// A Runtime Capability failed during the startup phase.
+    /// </summary>
+    public const string RuntimeStartupFailed = "plugin.lifecycle.start.failed";
+
+    /// <summary>
+    /// A Runtime Capability failed during the shutdown phase.
+    /// </summary>
+    public const string RuntimeShutdownFailed = "plugin.lifecycle.stop.failed";
 }

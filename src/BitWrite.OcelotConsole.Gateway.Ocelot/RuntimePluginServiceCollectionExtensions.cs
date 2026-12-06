@@ -1,6 +1,7 @@
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 
@@ -15,9 +16,12 @@ namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 /// </para>
 /// <para>
 /// The first registration installs the shared <see cref="IRuntimePluginCatalog"/>
-/// factory. Resolving the catalog validates every registration and fails with
-/// <see cref="RuntimePluginRegistrationException"/> when identities are
-/// duplicated, Manifests are invalid, or declared dependencies are unsatisfied.
+/// factory and the Runtime Plugin lifecycle services (diagnostics sink,
+/// controlled service and extension registries, lifecycle runner, and the
+/// hosted lifecycle service). Resolving the catalog validates every
+/// registration and fails with <see cref="RuntimePluginRegistrationException"/>
+/// when identities are duplicated, Manifests are invalid, or declared
+/// dependencies are unsatisfied.
 /// </para>
 /// </remarks>
 public static class RuntimePluginServiceCollectionExtensions
@@ -41,12 +45,58 @@ public static class RuntimePluginServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Ensures the Runtime Plugin catalog factory is registered exactly once.
+    /// Ensures the Runtime Plugin catalog factory and lifecycle services are
+    /// registered exactly once.
     /// </summary>
     /// <param name="services">The service collection.</param>
     internal static void TryAddRuntimePluginCatalog(IServiceCollection services)
     {
         services.TryAddSingleton<IRuntimePluginCatalog>(provider =>
             RuntimePluginCatalog.Create(provider.GetServices<IRuntimePlugin>()));
+        TryAddRuntimePluginLifecycle(services);
+    }
+
+    /// <summary>
+    /// Ensures the Runtime Plugin lifecycle services are registered exactly once.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    private static void TryAddRuntimePluginLifecycle(IServiceCollection services)
+    {
+        services.TryAddSingleton<RuntimeDiagnostics>();
+        services.TryAddSingleton<IRuntimeDiagnostics>(provider =>
+            provider.GetRequiredService<RuntimeDiagnostics>());
+
+        services.TryAddSingleton<RuntimeServiceRegistry>();
+        services.TryAddSingleton<IRuntimeServiceRegistry>(provider =>
+            provider.GetRequiredService<RuntimeServiceRegistry>());
+
+        services.TryAddSingleton<RuntimeExtensionRegistry>();
+        services.TryAddSingleton<IRuntimeExtensionRegistry>(provider =>
+            provider.GetRequiredService<RuntimeExtensionRegistry>());
+
+        services.TryAddSingleton(provider =>
+        {
+            var environment = provider.GetService<IHostEnvironment>();
+            var gatewayId = environment?.ApplicationName;
+            var environmentName = environment?.EnvironmentName;
+
+            return new GatewayIdentity(
+                string.IsNullOrWhiteSpace(gatewayId) ? "gateway" : gatewayId,
+                string.IsNullOrWhiteSpace(environmentName) ? "Production" : environmentName);
+        });
+
+        services.TryAddSingleton(_ => RuntimeConfiguration.Empty);
+
+        services.TryAddSingleton(provider => new RuntimePluginLifecycle(
+            provider.GetRequiredService<GatewayIdentity>(),
+            provider.GetRequiredService<RuntimeConfiguration>(),
+            provider.GetRequiredService<IRuntimePluginCatalog>(),
+            provider.GetRequiredService<IRuntimeDiagnostics>(),
+            provider.GetRequiredService<RuntimeServiceRegistry>(),
+            provider.GetRequiredService<RuntimeExtensionRegistry>(),
+            provider));
+
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IHostedService, RuntimePluginLifecycleHost>());
     }
 }
