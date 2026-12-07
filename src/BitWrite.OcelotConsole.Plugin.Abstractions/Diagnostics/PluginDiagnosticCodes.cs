@@ -481,4 +481,27 @@ public static class PluginDiagnosticCodes
     /// A Runtime Capability failed during the shutdown phase.
     /// </summary>
     public const string RuntimeShutdownFailed = "plugin.lifecycle.stop.failed";
+
+    /// <summary>
+    /// A middleware registration targets a pipeline stage the Gateway host
+    /// adapter does not support.
+    /// </summary>
+    public const string UnsupportedPipelineStage = "plugin.pipeline.stage.unsupported";
+
+    /// <summary>
+    /// A registered middleware type does not expose a supported invocation
+    /// method for the Gateway host adapter.
+    /// </summary>
+    public const string InvalidPipelineMiddleware = "plugin.pipeline.middleware.invalid";
+
+    /// <summary>
+    /// The same middleware type is declared more than once at the same
+    /// pipeline stage.
+    /// </summary>
+    public const string DuplicatePipelineMiddleware = "plugin.pipeline.middleware.conflict";
+
+    /// <summary>
+    /// The Gateway host failed to compose the Runtime middleware pipeline.
+    /// </summary>
+    public const string PipelineCompositionFailed = "plugin.pipeline.composition.failed";
 }
