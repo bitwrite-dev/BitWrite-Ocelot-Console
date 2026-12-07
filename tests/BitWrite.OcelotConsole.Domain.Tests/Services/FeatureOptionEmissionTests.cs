@@ -26,7 +26,8 @@ public class FeatureOptionEmissionTests
         AuthorizationOptions? authorization = null,
         HeaderOptions? headers = null,
         ClaimOptions? claims = null,
-        QueryOptions? query = null)
+        QueryOptions? query = null,
+        AuthenticationOptions? authentication = null)
     {
         var route = Domain.Aggregates.Route.Route.Create(
             HttpMethod.Get,
@@ -46,6 +47,7 @@ public class FeatureOptionEmissionTests
                 .Select(t => DownstreamTarget.Create(t.Scheme, t.Host, t.Port, t.Path))
                 .ToList(),
             AuthorizationOptions = authorization,
+            AuthenticationOptions = authentication,
             HeaderOptions = headers,
             ClaimOptions = claims,
             QueryOptions = query
@@ -61,12 +63,16 @@ public class FeatureOptionEmissionTests
     [Fact]
     public void Authorization_ShouldBecomeAClaimsRequirement()
     {
-        var emitted = Emit(Input(authorization: AuthorizationOptions.Create(
-            requirements: new Dictionary<string, string>
-            {
-                ["role"] = "admin",
-                ["permission"] = "users.read"
-            })));
+        // A claims requirement is only enforceable on a route that also names
+        // an authentication scheme.
+        var emitted = Emit(Input(
+            authorization: AuthorizationOptions.Create(
+                requirements: new Dictionary<string, string>
+                {
+                    ["role"] = "admin",
+                    ["permission"] = "users.read"
+                }),
+            authentication: AuthenticationOptions.Create("test-scheme")));
 
         emitted.RouteClaimsRequirement.Should().NotBeNull();
         emitted.RouteClaimsRequirement.Should().Contain("role", "admin");
