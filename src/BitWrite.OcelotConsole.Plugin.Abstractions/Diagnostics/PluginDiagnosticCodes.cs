@@ -504,4 +504,53 @@ public static class PluginDiagnosticCodes
     /// The Gateway host failed to compose the Runtime middleware pipeline.
     /// </summary>
     public const string PipelineCompositionFailed = "plugin.pipeline.composition.failed";
+
+    /// <summary>
+    /// A Runtime Authentication scheme name is declared more than once, or
+    /// collides with an already registered native or Runtime scheme.
+    /// </summary>
+    public const string DuplicateAuthenticationScheme = "plugin.pipeline.scheme.duplicate";
+
+    /// <summary>
+    /// A Runtime Authentication handler type does not implement ASP.NET Core's
+    /// authentication handler contract.
+    /// </summary>
+    public const string InvalidAuthenticationHandler = "plugin.pipeline.scheme.handler.invalid";
+
+    /// <summary>
+    /// A Runtime Authentication options type is not compatible with ASP.NET
+    /// Core's authentication scheme options contract.
+    /// </summary>
+    public const string InvalidAuthenticationOptions = "plugin.pipeline.scheme.options.invalid";
+
+    /// <summary>
+    /// A Delegating Handler declaration is null or otherwise invalid.
+    /// </summary>
+    public const string InvalidDelegatingHandler = "plugin.pipeline.handler.invalid";
+
+    /// <summary>
+    /// A Delegating Handler was contributed during the Runtime Plugin
+    /// configuration phase but was never registered with Ocelot, so it has no
+    /// runtime effect. Delegating Handlers must be declared through the
+    /// pre-Build Gateway registration overload.
+    /// </summary>
+    public const string UnregisteredDelegatingHandlerContribution = "plugin.pipeline.handler.unregistered";
+
+    /// <summary>
+    /// Two Delegating Handler registrations share a type name, which makes
+    /// Ocelot's name-based route selection ambiguous.
+    /// </summary>
+    public const string DuplicateDelegatingHandlerName = "plugin.pipeline.handler.duplicate";
+
+    /// <summary>
+    /// A Route-scoped Delegating Handler declaration references a Route that
+    /// does not exist in the effective Ocelot configuration.
+    /// </summary>
+    public const string UnknownDelegatingHandlerRoute = "plugin.pipeline.handler.route.unknown";
+
+    /// <summary>
+    /// A Route's configured handler names and the BitWrite-owned handler
+    /// declarations do not agree.
+    /// </summary>
+    public const string DelegatingHandlerRouteMismatch = "plugin.pipeline.handler.route.mismatch";
 }

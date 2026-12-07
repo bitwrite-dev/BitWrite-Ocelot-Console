@@ -117,6 +117,19 @@ public class ConfigurationBuilder
                 $"Ocelot {ocelotVersion} has no pooled connection lifetime");
         }
 
+        // Authorization is only enforced by Ocelot when the route also names an
+        // authentication scheme. Emitting claims without a provider key would
+        // publish a route that looks protected but is served unauthenticated.
+        var routeClaimsRequirement = FeatureOptionEmitter.Authorization(route.AuthorizationOptions, ocelotVersion);
+        var authenticationProviderKey = route.AuthenticationOptions?.Scheme;
+        if (routeClaimsRequirement is { Count: > 0 } && string.IsNullOrWhiteSpace(authenticationProviderKey))
+        {
+            throw new NotExpressibleException(
+                "authenticationOptions.scheme",
+                "authorization requirements can only be enforced when the route declares an " +
+                "authentication scheme; without one Ocelot treats the route as unauthenticated");
+        }
+
         var ocelotRoute = new OcelotRouteConfiguration
         {
             UpstreamPathTemplate = route.UpstreamPath.Value,
@@ -143,7 +156,7 @@ public class ConfigurationBuilder
             AuthenticationOptions = route.AuthenticationOptions != null
                 ? new OcelotAuthenticationOptions
                 {
-                    AuthenticationProviderKey = route.AuthenticationOptions.Scheme ?? string.Empty,
+                    AuthenticationProviderKey = authenticationProviderKey ?? string.Empty,
                     AllowedScopes = ParseScopes(route.AuthenticationOptions)
                 }
                 : null,
@@ -155,7 +168,7 @@ public class ConfigurationBuilder
             // Authorization and the transformation blocks. A value the target
             // version cannot express throws rather than being dropped, so a
             // rule an operator configured never silently fails to apply.
-            RouteClaimsRequirement = FeatureOptionEmitter.Authorization(route.AuthorizationOptions, ocelotVersion),
+            RouteClaimsRequirement = routeClaimsRequirement,
             AddClaimsToRequest = FeatureOptionEmitter.AddClaimsToRequest(route.ClaimOptions, ocelotVersion),
             UpstreamHeaderTransform = FeatureOptionEmitter.UpstreamHeaderTransform(route.HeaderOptions, ocelotVersion),
             DownstreamHeaderTransform = FeatureOptionEmitter.DownstreamHeaderTransform(route.HeaderOptions, ocelotVersion),

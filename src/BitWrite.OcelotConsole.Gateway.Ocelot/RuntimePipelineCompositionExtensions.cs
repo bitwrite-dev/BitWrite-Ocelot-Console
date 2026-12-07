@@ -1,10 +1,14 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Ocelot.Configuration.File;
 using Ocelot.Middleware;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot;
@@ -93,6 +97,15 @@ public static class RuntimePipelineCompositionExtensions
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(extensions);
+
+        // Both registrations must be applied before UseOcelot: Ocelot validates
+        // route authentication provider keys while creating its internal
+        // configuration, and resolves Delegating Handlers from the container.
+        // Kept synchronous so invalid contributions fail host startup directly
+        // instead of faulting an unobserved task.
+        RegisterAuthenticationSchemes(app, extensions.AuthenticationSchemes);
+        ValidateDelegatingHandlerOwnership(app, extensions.DelegatingHandlers);
+        ValidateDelegatingHandlerRouteSelection(app, extensions.DelegatingHandlers);
 
         var configuration = new OcelotPipelineConfiguration();
         app.ComposeRuntimePipeline(
@@ -225,6 +238,323 @@ public static class RuntimePipelineCompositionExtensions
             return;
         }
 
+        if (services.GetService<IRuntimeDiagnostics>() is { } sink)
+        {
+            foreach (var diagnostic in diagnostics)
+            {
+                sink.Report(diagnostic);
+            }
+        }
+
+        throw new RuntimePluginRegistrationException(diagnostics);
+    }
+
+    /// <summary>
+    /// Adds Runtime Authentication schemes to the host's scheme provider.
+    /// </summary>
+    /// <remarks>
+    /// Ocelot validates each route's <c>AuthenticationProviderKey</c> against
+    /// this provider while creating its internal configuration inside
+    /// <c>UseOcelot</c>, so schemes must be present before that call. The
+    /// provider is a singleton that supports adding schemes after construction
+    /// (<c>IAuthenticationSchemeProvider.TryAddScheme</c> is a public member,
+    /// verified against .NET 10.0.13). Native schemes registered by the
+    /// customer coexist; a name collision is reported instead of overwritten.
+    /// </remarks>
+    private static void RegisterAuthenticationSchemes(
+        IApplicationBuilder app,
+        IReadOnlyList<RuntimeAuthenticationSchemeRegistration> registrations)
+    {
+        if (registrations.Count == 0)
+        {
+            return;
+        }
+
+        var provider = app.ApplicationServices.GetRequiredService<IAuthenticationSchemeProvider>();
+
+        var diagnostics = new List<PluginDiagnostic>();
+        var accepted = new List<RuntimeAuthenticationSchemeRegistration>();
+        var declaredNames = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var registration in registrations)
+        {
+            if (!declaredNames.Add(registration.Scheme))
+            {
+                diagnostics.Add(SchemeDiagnostic(
+                    PluginDiagnosticCodes.DuplicateAuthenticationScheme,
+                    $"Authentication scheme '{registration.Scheme}' is declared more than once by Runtime registrations."));
+                continue;
+            }
+
+            if (!TryValidateAuthenticationRegistration(registration, out var failure))
+            {
+                diagnostics.Add(failure);
+                continue;
+            }
+
+            accepted.Add(registration);
+        }
+
+        if (diagnostics.Count > 0)
+        {
+            ReportAndThrow(app.ApplicationServices, diagnostics);
+        }
+
+        foreach (var registration in accepted)
+        {
+            var scheme = new AuthenticationScheme(
+                registration.Scheme,
+                displayName: null,
+                registration.HandlerType);
+
+            if (!provider.TryAddScheme(scheme))
+            {
+                diagnostics.Add(SchemeDiagnostic(
+                    PluginDiagnosticCodes.DuplicateAuthenticationScheme,
+                    $"Authentication scheme '{registration.Scheme}' is already registered. " +
+                    "A Runtime scheme must not overwrite a native or existing scheme."));
+            }
+        }
+
+        if (diagnostics.Count > 0)
+        {
+            ReportAndThrow(app.ApplicationServices, diagnostics);
+        }
+    }
+
+    private static bool TryValidateAuthenticationRegistration(
+        RuntimeAuthenticationSchemeRegistration registration,
+        [NotNullWhen(false)] out PluginDiagnostic? diagnostic)
+    {
+        if (!typeof(IAuthenticationHandler).IsAssignableFrom(registration.HandlerType))
+        {
+            diagnostic = SchemeDiagnostic(
+                PluginDiagnosticCodes.InvalidAuthenticationHandler,
+                $"Authentication handler type '{registration.HandlerType.FullName}' for scheme " +
+                $"'{registration.Scheme}' must implement IAuthenticationHandler.");
+            return false;
+        }
+
+        var handlerOptionsType = FindAuthenticationOptionsType(registration.HandlerType);
+        var optionsType = registration.OptionsType ?? handlerOptionsType;
+
+        if (optionsType is null ||
+            !typeof(AuthenticationSchemeOptions).IsAssignableFrom(optionsType) ||
+            optionsType.GetConstructor(Type.EmptyTypes) is null)
+        {
+            diagnostic = SchemeDiagnostic(
+                PluginDiagnosticCodes.InvalidAuthenticationOptions,
+                $"Authentication options type '{optionsType?.FullName ?? "<unknown>"}' for scheme " +
+                $"'{registration.Scheme}' must derive from AuthenticationSchemeOptions and expose a " +
+                "public parameterless constructor.");
+            return false;
+        }
+
+        if (handlerOptionsType is not null && handlerOptionsType != optionsType)
+        {
+            diagnostic = SchemeDiagnostic(
+                PluginDiagnosticCodes.InvalidAuthenticationOptions,
+                $"Authentication options type '{optionsType.FullName}' for scheme '{registration.Scheme}' " +
+                $"does not match the options type '{handlerOptionsType.FullName}' required by handler " +
+                $"'{registration.HandlerType.FullName}'.");
+            return false;
+        }
+
+        diagnostic = null;
+        return true;
+    }
+
+    private static Type? FindAuthenticationOptionsType(Type handlerType)
+    {
+        for (var type = handlerType; type is not null; type = type.BaseType)
+        {
+            if (type.IsGenericType &&
+                type.GetGenericTypeDefinition() == typeof(AuthenticationHandler<>))
+            {
+                return type.GetGenericArguments()[0];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Rejects Delegating Handler declarations buffered by the Runtime Plugin
+    /// configuration phase without a matching pre-Build Ocelot registration.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="RuntimeExtensionRegistry.AddDelegatingHandler"/> remains a
+    /// public contract, but registering with Ocelot requires the pre-Build
+    /// <c>AddBitWriteGateway</c> overload. A declaration from
+    /// <c>IRuntimeCapability.ConfigureAsync</c> would otherwise be accepted
+    /// silently and never execute. Matching consumes tracked declarations
+    /// one-to-one, so declaring the same handler through both paths is rejected
+    /// rather than accepted as ambiguous ownership.
+    /// </remarks>
+    private static void ValidateDelegatingHandlerOwnership(
+        IApplicationBuilder app,
+        IReadOnlyList<RuntimeDelegatingHandlerRegistration> registrations)
+    {
+        if (registrations.Count == 0)
+        {
+            return;
+        }
+
+        var owned = app.ApplicationServices
+            .GetServices<PreBuildDelegatingHandlerDeclarations>()
+            .SelectMany(tracker => tracker.Declarations)
+            .ToList();
+
+        var diagnostics = new List<PluginDiagnostic>();
+
+        foreach (var registration in registrations)
+        {
+            var index = owned.FindIndex(candidate => candidate == registration);
+            if (index >= 0)
+            {
+                owned.RemoveAt(index);
+                continue;
+            }
+
+            var route = registration.RouteId is null
+                ? string.Empty
+                : $", Route '{registration.RouteId}'";
+
+            diagnostics.Add(new PluginDiagnostic(
+                PluginDiagnosticCodes.UnregisteredDelegatingHandlerContribution,
+                DiagnosticSeverity.Error,
+                DiagnosticStage.Registration,
+                $"Delegating Handler '{registration.HandlerType.FullName}' " +
+                $"(target '{registration.Target}'{route}) was contributed during the Runtime Plugin " +
+                "configuration phase but is not registered with Ocelot, so it would never execute. " +
+                "Delegating Handlers must be declared through the pre-Build " +
+                "AddBitWriteGateway(IServiceCollection, IConfiguration, params RuntimeDelegatingHandlerRegistration[]) " +
+                "overload. Plugin and Capability identity is not recorded on the declaration.",
+                path: "Ocelot:DelegatingHandlers"));
+        }
+
+        if (diagnostics.Count > 0)
+        {
+            ReportAndThrow(app.ApplicationServices, diagnostics);
+        }
+    }
+
+    /// <summary>
+    /// Validates BitWrite-owned Delegating Handler declarations against the
+    /// effective Ocelot route configuration.
+    /// </summary>
+    /// <remarks>
+    /// Reading <see cref="IOptionsMonitor{TOptions}.CurrentValue"/> does not
+    /// create Ocelot's internal configuration. Names not owned by BitWrite are
+    /// never rejected, because their ownership cannot be established here.
+    /// Route identities come from <c>FileRoute.Key</c>; routes without a key
+    /// make a RouteId reference unverifiable, so validation is skipped rather
+    /// than producing a false positive.
+    /// </remarks>
+    private static void ValidateDelegatingHandlerRouteSelection(
+        IApplicationBuilder app,
+        IReadOnlyList<RuntimeDelegatingHandlerRegistration> registrations)
+    {
+        if (registrations.Count == 0)
+        {
+            return;
+        }
+
+        var diagnostics = new List<PluginDiagnostic>();
+        var declarationsByName = new Dictionary<string, RuntimeDelegatingHandlerRegistration>(
+            StringComparer.Ordinal);
+
+        foreach (var registration in registrations)
+        {
+            if (!declarationsByName.TryAdd(registration.HandlerType.Name, registration))
+            {
+                diagnostics.Add(HandlerDiagnostic(
+                    PluginDiagnosticCodes.DuplicateDelegatingHandlerName,
+                    $"Delegating Handler type name '{registration.HandlerType.Name}' is declared more " +
+                    "than once. Ocelot selects route handlers by type name, so the selection is ambiguous."));
+            }
+        }
+
+        var fileConfiguration = app.ApplicationServices
+            .GetService<IOptionsMonitor<FileConfiguration>>()?
+            .CurrentValue;
+
+        if (fileConfiguration is not null)
+        {
+            var routes = fileConfiguration.Routes ?? [];
+            var hasUnidentifiableRoute = routes.Any(route => string.IsNullOrEmpty(route.Key));
+            var routesByKey = routes
+                .Where(route => !string.IsNullOrEmpty(route.Key))
+                .GroupBy(route => route.Key!, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+
+            foreach (var registration in registrations.Where(
+                         registration => registration.Target == RuntimeExtensionTarget.Route))
+            {
+                var routeId = registration.RouteId!;
+
+                if (!routesByKey.TryGetValue(routeId, out var route))
+                {
+                    if (!hasUnidentifiableRoute)
+                    {
+                        diagnostics.Add(HandlerDiagnostic(
+                            PluginDiagnosticCodes.UnknownDelegatingHandlerRoute,
+                            $"Route-scoped Delegating Handler '{registration.HandlerType.FullName}' " +
+                            $"references Route '{routeId}', which does not exist in the effective " +
+                            "Ocelot configuration."));
+                    }
+
+                    continue;
+                }
+
+                if (route.DelegatingHandlers is null ||
+                    !route.DelegatingHandlers.Contains(registration.HandlerType.Name, StringComparer.Ordinal))
+                {
+                    diagnostics.Add(HandlerDiagnostic(
+                        PluginDiagnosticCodes.DelegatingHandlerRouteMismatch,
+                        $"Route '{routeId}' does not list Delegating Handler " +
+                        $"'{registration.HandlerType.Name}' in its DelegatingHandlers configuration, " +
+                        "so Ocelot will never select it."));
+                }
+            }
+
+            foreach (var route in routes)
+            {
+                foreach (var name in route.DelegatingHandlers ?? [])
+                {
+                    if (!declarationsByName.TryGetValue(name, out var declaration))
+                    {
+                        // Native or externally registered handler: ownership is
+                        // not established, so it is not rejected.
+                        continue;
+                    }
+
+                    if (declaration.Target == RuntimeExtensionTarget.Route &&
+                        !string.Equals(declaration.RouteId, route.Key, StringComparison.Ordinal))
+                    {
+                        diagnostics.Add(HandlerDiagnostic(
+                            PluginDiagnosticCodes.DelegatingHandlerRouteMismatch,
+                            $"Route '{route.Key}' lists Delegating Handler '{name}', but that handler " +
+                            $"is declared for Route '{declaration.RouteId}'."));
+                    }
+                }
+            }
+        }
+
+        if (diagnostics.Count > 0)
+        {
+            ReportAndThrow(app.ApplicationServices, diagnostics);
+        }
+    }
+
+    private static PluginDiagnostic SchemeDiagnostic(string code, string message) =>
+        new(code, DiagnosticSeverity.Error, DiagnosticStage.Registration, message, path: "Ocelot:Authentication");
+
+    private static PluginDiagnostic HandlerDiagnostic(string code, string message) =>
+        new(code, DiagnosticSeverity.Error, DiagnosticStage.Registration, message, path: "Ocelot:DelegatingHandlers");
+
+    private static void ReportAndThrow(IServiceProvider services, List<PluginDiagnostic> diagnostics)
+    {
         if (services.GetService<IRuntimeDiagnostics>() is { } sink)
         {
             foreach (var diagnostic in diagnostics)

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Ocelot.DependencyInjection;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot;
@@ -22,16 +23,75 @@ public static class GatewayOcelotServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        AddBitWriteGatewayCore(services, configuration);
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the base Ocelot 20.0.0 integration exactly once and returns the
+    /// Ocelot builder created by that single registration.
+    /// </summary>
+    /// <remarks>
+    /// Repeated calls reuse the first builder instead of adding Ocelot's
+    /// services a second time. The builder is not resolvable from DI; it is
+    /// retained as an internal descriptor so that later pre-Build extension
+    /// registrations can reuse it without constructing another
+    /// <c>OcelotBuilder</c>.
+    /// </remarks>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The explicit Ocelot configuration.</param>
+    /// <returns>The single Ocelot builder for this service collection.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="configuration"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Ocelot version is not 20.0.0, unsupported configuration properties are
+    /// detected, or the Gateway was already registered with a different
+    /// configuration instance.
+    /// </exception>
+    internal static IOcelotBuilder AddBitWriteGatewayCore(
+        IServiceCollection services,
+        IConfiguration configuration)
+    {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
         ValidateOcelotVersion();
         ValidateUnsupportedConfigurationProperties(configuration);
 
-        services.AddOcelot(configuration);
+        if (TryGetBuilderReference(services, out var existing))
+        {
+            if (!ReferenceEquals(existing.Builder.Configuration, configuration))
+            {
+                throw new InvalidOperationException(
+                    "AddBitWriteGateway was already called with a different configuration instance. " +
+                    "Register the Gateway once with the configuration the host will use.");
+            }
+
+            return existing.Builder;
+        }
+
+        var builder = services.AddOcelot(configuration);
+        services.AddSingleton(new OcelotBuilderReference(builder));
         RuntimePluginServiceCollectionExtensions.TryAddRuntimePluginCatalog(services);
 
-        return services;
+        return builder;
+    }
+
+    /// <summary>
+    /// Finds the Ocelot builder retained for this service collection.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="reference">The retained reference when present.</param>
+    /// <returns><see langword="true"/> when the builder was already registered.</returns>
+    internal static bool TryGetBuilderReference(
+        IServiceCollection services,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out OcelotBuilderReference? reference)
+    {
+        reference = services
+            .LastOrDefault(descriptor => descriptor.ServiceType == typeof(OcelotBuilderReference))
+            ?.ImplementationInstance as OcelotBuilderReference;
+
+        return reference is not null;
     }
 
     /// <summary>
@@ -103,4 +163,28 @@ public static class GatewayOcelotServiceCollectionExtensions
                 $"Ocelot 20.0.0 does not support HttpHandlerOptions.PooledConnectionLifetime at 'Ocelot:GlobalConfiguration:HttpHandlerOptions:PooledConnectionLifetime'. Found value: '{pooledConnectionLifetime}'.");
         }
     }
+}
+
+/// <summary>
+/// Retains the single Ocelot builder created for a service collection so that
+/// later pre-Build registrations can reuse it without constructing another
+/// <c>OcelotBuilder</c> or resolving services from a temporary provider.
+/// </summary>
+internal sealed class OcelotBuilderReference
+{
+    /// <summary>
+    /// Initializes the reference.
+    /// </summary>
+    /// <param name="builder">The Ocelot builder created by the single <c>AddOcelot</c> call.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
+    public OcelotBuilderReference(IOcelotBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        Builder = builder;
+    }
+
+    /// <summary>
+    /// The retained Ocelot builder.
+    /// </summary>
+    public IOcelotBuilder Builder { get; }
 }
