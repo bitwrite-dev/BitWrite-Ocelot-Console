@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using ocelot.gateway.node2.Configuration;
 using Ocelot.Configuration.Repository;
 using Ocelot.DependencyInjection;
-using Ocelot.Middleware;
 using StackExchange.Redis;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 
@@ -149,7 +148,10 @@ var host = Host.CreateDefaultBuilder(args)
             app.UseEndpoints(endpoints =>
                 endpoints.MapGet("/", () => Results.Ok(new { status = "ok" })));
 
-            app.UseOcelot();
+            // Composes Runtime Plugin middleware into the verified Ocelot
+            // pre-hook stages before the Ocelot pipeline itself; with no
+            // middleware registered the pipeline is identical to UseOcelot.
+            app.UseBitWriteRuntimePipeline();
         });
     })
 .Build();
