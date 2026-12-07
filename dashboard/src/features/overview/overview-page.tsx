@@ -54,7 +54,6 @@ function GatewayCard({
     targetVersion: number | null
     lastHeartbeat: string | null
     lastConfigApplied: string | null
-    capabilities: string[]
   }
 }) {
   const behind = gateway.currentVersion !== gateway.targetVersion && gateway.targetVersion !== null

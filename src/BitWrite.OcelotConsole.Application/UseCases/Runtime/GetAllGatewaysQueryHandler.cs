@@ -13,15 +13,18 @@ public class GetAllGatewaysQueryHandler
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly IConnectionMultiplexer _connectionMultiplexer;
     private readonly IGatewayRepository _gatewayRepository;
+    private readonly IGatewayInventoryReadService? _inventory;
 
     public GetAllGatewaysQueryHandler(
         IRuntimeInstanceRepository runtimeInstanceRepository,
         IConnectionMultiplexer connectionMultiplexer,
-        IGatewayRepository gatewayRepository)
+        IGatewayRepository gatewayRepository,
+        IGatewayInventoryReadService? inventory = null)
     {
         _runtimeInstanceRepository = runtimeInstanceRepository;
         _connectionMultiplexer = connectionMultiplexer;
         _gatewayRepository = gatewayRepository;
+        _inventory = inventory;
     }
 
     public async Task<RuntimeGatewaysResponse> HandleAsync(GetAllGatewaysQuery query, CancellationToken cancellationToken = default)
@@ -63,8 +66,8 @@ public class GetAllGatewaysQueryHandler
                 instance.LastSynchronized,
                 instance.LastConfigApplied,
                 runtimeInfoDict,
-                instance.Capabilities,
-                activeRoutesList
+                activeRoutesList,
+                _inventory is null ? null : await _inventory.GetAsync(instance.GatewayId, cancellationToken)
             ));
         }
 

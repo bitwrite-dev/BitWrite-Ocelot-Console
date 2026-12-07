@@ -32,7 +32,6 @@ const GATEWAYS = {
       lastSynchronized: null,
       lastConfigApplied: '2026-09-20T10:05:00+00:00',
       runtimeInfo: {},
-      capabilities: ['http'],
       activeRoutes: [],
     },
     {
@@ -44,7 +43,6 @@ const GATEWAYS = {
       lastSynchronized: null,
       lastConfigApplied: null,
       runtimeInfo: {},
-      capabilities: ['http'],
       activeRoutes: [],
     },
   ],

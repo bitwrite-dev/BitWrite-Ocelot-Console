@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using Microsoft.AspNetCore.Authorization;
@@ -179,6 +180,24 @@ public class RuntimeController : BaseApiController
         }
     }
 
+    private static ApiDtos.GatewayInventoryResponse? MapInventory(
+        AppRuntime.GatewayInventoryReadModel? inventory) =>
+        inventory is null
+            ? null
+            : new ApiDtos.GatewayInventoryResponse(
+                inventory.ProtocolMode,
+                inventory.CollectionOutcome,
+                inventory.Sequence,
+                inventory.ReportId,
+                inventory.CollectedAtUtc,
+                inventory.AcceptedAtUtc,
+                inventory.LastHeartbeat,
+                inventory.IsStale,
+                inventory.LastAcceptedInventory,
+                inventory.LastCompleteInventory,
+                inventory.LastCollectionAttempt,
+                inventory.DiagnosticCodes.ToList());
+
     private static ApiDtos.RuntimeStatusResponse MapToResponse(AppRuntime.RuntimeStatusResponse runtime)
     {
         return new ApiDtos.RuntimeStatusResponse(
@@ -191,8 +210,8 @@ public class RuntimeController : BaseApiController
             runtime.LastSynchronized,
             runtime.LastConfigApplied,
             runtime.RuntimeInfo.ToDictionary(k => k.Key, v => v.Value),
-            runtime.Capabilities.ToList(),
-            runtime.ActiveRoutes.ToList()
+            runtime.ActiveRoutes.ToList(),
+            MapInventory(runtime.Inventory)
         );
     }
 
@@ -208,8 +227,8 @@ public class RuntimeController : BaseApiController
             runtime.LastSynchronized,
             runtime.LastConfigApplied,
             runtime.RuntimeInfo.ToDictionary(k => k.Key, v => v.Value),
-            runtime.Capabilities.ToList(),
-            runtime.ActiveRoutes.ToList()
+            runtime.ActiveRoutes.ToList(),
+            MapInventory(runtime.Inventory)
         );
     }
 }

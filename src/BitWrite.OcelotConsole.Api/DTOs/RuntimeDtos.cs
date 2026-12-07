@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 
 namespace BitWrite.OcelotConsole.Api.DTOs;
 
@@ -12,8 +13,8 @@ public record RuntimeStatusResponse(
     DateTimeOffset? LastSynchronized,
     DateTimeOffset? LastConfigApplied,
     Dictionary<string, string> RuntimeInfo,
-    List<string> Capabilities,
-    List<string> ActiveRoutes
+    List<string> ActiveRoutes,
+    GatewayInventoryResponse? Inventory = null
 );
 
 public record RuntimeGatewaysResponse(
@@ -61,4 +62,22 @@ public record ReconcileResponse(
     bool Success,
     string? ErrorMessage,
     DateTimeOffset ReconciledAt
+);
+
+/// <summary>
+/// Gateway-reported inventory with the separately retained CP snapshots.
+/// </summary>
+public record GatewayInventoryResponse(
+    string ProtocolMode,
+    string? CollectionOutcome,
+    long? Sequence,
+    string? ReportId,
+    DateTimeOffset? CollectedAtUtc,
+    DateTimeOffset? AcceptedAtUtc,
+    DateTimeOffset? LastHeartbeat,
+    bool IsStale,
+    JsonElement? LastAcceptedInventory,
+    JsonElement? LastCompleteInventory,
+    JsonElement? LastCollectionAttempt,
+    List<string> DiagnosticCodes
 );

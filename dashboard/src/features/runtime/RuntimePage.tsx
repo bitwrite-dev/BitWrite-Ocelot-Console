@@ -22,7 +22,7 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet'
 import { useRuntimeGateways, useRuntimeGateway, useReconcile, formatTimestamp, gatewayStatusTone, shortHash } from './queries'
-import type { RuntimeStatusResponse } from '@/api'
+import type { GatewayInventoryResponse, RuntimeStatusResponse } from '@/api'
 
 /** The current state of all registered gateways. */
 export function RuntimePage() {
@@ -180,7 +180,58 @@ function RuntimeRow({
   )
 }
 
-/** Detail view for a single gateway. */
+export function GatewayInventoryCard({ inventory }: { inventory?: GatewayInventoryResponse | null }) {
+  return (
+    <Card>
+            <CardHeader>
+              <CardTitle>Runtime inventory</CardTitle>
+              <CardDescription>Gateway-reported Plugin and Capability state</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {!inventory ? (
+                <p className="text-sm text-muted-foreground">No inventory has been reported.</p>
+              ) : (
+                <div className="space-y-3 text-sm">
+                  <div className="flex flex-wrap gap-2">
+                    <Badge variant="outline">Mode: {inventory.protocolMode}</Badge>
+                    <Badge variant="outline">
+                      Collection: {inventory.collectionOutcome ?? 'Unknown'}
+                    </Badge>
+                    {inventory.isStale && <Badge variant="destructive">Stale</Badge>}
+                  </div>
+                  <dl className="grid gap-1 sm:grid-cols-[150px_1fr] text-xs">
+                    <dt>Sequence</dt>
+                    <dd>{inventory.sequence ?? '—'}</dd>
+                    <dt>ReportId</dt>
+                    <dd className="font-mono">{inventory.reportId ?? '—'}</dd>
+                    <dt>Collected</dt>
+                    <dd>{formatTimestamp(inventory.collectedAtUtc)}</dd>
+                    <dt>Accepted</dt>
+                    <dd>{formatTimestamp(inventory.acceptedAtUtc)}</dd>
+                    <dt>Last accepted</dt>
+                    <dd>{inventory.lastAcceptedInventory ? 'Available' : 'None'}</dd>
+                    <dt>Last complete</dt>
+                    <dd>{inventory.lastCompleteInventory ? 'Available' : 'None'}</dd>
+                    <dt>Last attempt</dt>
+                    <dd>{inventory.lastCollectionAttempt ? 'Available' : 'None'}</dd>
+                  </dl>
+                  {inventory.diagnosticCodes.length > 0 && (
+                    <ul className="space-y-1 text-xs text-muted-foreground">
+                      {inventory.diagnosticCodes.map((code) => (
+                        <li key={code} className="font-mono">{code}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Unknown, Partial and Failed states are never shown as healthy, installed or compatible.
+                  </p>
+                </div>
+              )}
+            </CardContent>
+    </Card>
+  )
+}
+
 function GatewayDetailSheet({
   gatewayId,
   onClose,
@@ -208,9 +259,6 @@ function GatewayDetailSheet({
             <Badge variant={gatewayStatusTone(gateway.status).tone === 'ok' ? 'default' : 'destructive'}>
               {gateway.status}
             </Badge>
-            {gateway.capabilities.length > 0 && (
-              <Badge variant="outline">{gateway.capabilities.join(', ')}</Badge>
-            )}
           </div>
 
           <Separator />
@@ -235,22 +283,6 @@ function GatewayDetailSheet({
               </dl>
             </CardContent>
           </Card>
-
-          {gateway.capabilities.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Capabilities</CardTitle>
-                <CardDescription>Features this gateway supports</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {gateway.capabilities.map((cap) => (
-                    <Badge key={cap} variant="outline">{cap}</Badge>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
 
           {gateway.activeRoutes.length > 0 && (
             <Card>
@@ -289,6 +321,10 @@ function GatewayDetailSheet({
               </CardContent>
             </Card>
           )}
+
+          <Separator />
+
+          <GatewayInventoryCard inventory={gateway.inventory} />
 
           <Separator />
 
