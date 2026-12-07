@@ -38,5 +38,34 @@ public class UpdateGatewayStatusRequestValidator : AbstractValidator<UpdateGatew
             .NotEmpty()
             .Must(status => new[] { "Active", "Inactive", "Maintenance" }.Contains(status))
             .WithMessage("Status must be one of: Active, Inactive, Maintenance");
+
+        RuleFor(x => x).Must(x =>
+                x.RegistrationGeneration is null &&
+                x.SessionId is null &&
+                x.SessionToken is null
+                ? true
+                : x.RegistrationGeneration is not null &&
+                  !string.IsNullOrWhiteSpace(x.SessionId) &&
+                  x.SessionToken is not null)
+            .WithMessage("A session-aware heartbeat requires all session credentials.");
+    }
+}
+
+public class RegisterGatewayBootstrapSecretRequestValidator
+    : AbstractValidator<RegisterGatewayBootstrapSecretRequest>
+{
+    public RegisterGatewayBootstrapSecretRequestValidator()
+    {
+        RuleFor(x => x.Secret).NotEmpty();
+    }
+}
+
+public class AcquireGatewaySessionRequestValidator : AbstractValidator<AcquireGatewaySessionRequest>
+{
+    public AcquireGatewaySessionRequestValidator()
+    {
+        RuleFor(x => x.RegistrationGeneration).GreaterThan(0);
+        RuleFor(x => x.Nonce).NotEmpty();
+        RuleFor(x => x.SessionId).NotEmpty();
     }
 }

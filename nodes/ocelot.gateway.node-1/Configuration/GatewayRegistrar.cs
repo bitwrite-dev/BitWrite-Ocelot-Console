@@ -1,5 +1,8 @@
 using System.Net;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using BitWrite.OcelotConsole.Gateway.Ocelot;
 using Microsoft.Extensions.Configuration;
 using StackExchange.Redis;
 
@@ -36,19 +39,27 @@ public sealed class GatewayRegistrar : BackgroundService
     private readonly PublishedEnvironment _environment;
     private readonly IConfiguration _configuration;
     private readonly ILogger<GatewayRegistrar> _logger;
+    private readonly string? _bootstrapSecret;
+    private readonly string _nonce = Guid.NewGuid().ToString("N");
+    private readonly IRuntimePluginInventoryCollector? _inventoryCollector;
+    private GatewaySessionCredentials? _session;
+    private long _inventorySequence;
 
     public GatewayRegistrar(
         IControlPlaneClient controlPlane,
         IConnectionMultiplexer redis,
         PublishedEnvironment environment,
         IConfiguration configuration,
-        ILogger<GatewayRegistrar> logger)
+        ILogger<GatewayRegistrar> logger,
+        IRuntimePluginInventoryCollector? inventoryCollector = null)
     {
         _controlPlane = controlPlane;
         _database = redis.GetDatabase();
         _environment = environment;
         _configuration = configuration;
         _logger = logger;
+        _bootstrapSecret = configuration["Gateway:BootstrapSecret"];
+        _inventoryCollector = inventoryCollector;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -137,7 +148,93 @@ public sealed class GatewayRegistrar : BackgroundService
 
         var gatewayId = await EnsureRegisteredAsync(nodeName, cancellationToken);
 
-        await _controlPlane.ReportStatusAsync(gatewayId, "Active", cancellationToken);
+        if (string.IsNullOrWhiteSpace(_bootstrapSecret))
+        {
+            await _controlPlane.ReportStatusAsync(gatewayId, "Active", cancellationToken);
+            return;
+        }
+
+        if (_session is null)
+        {
+            _session = await _controlPlane.AcquireSessionAsync(
+                gatewayId,
+                1,
+                _nonce,
+                Guid.NewGuid().ToString("N"),
+                _bootstrapSecret,
+                cancellationToken);
+        }
+
+        var inventory = await CollectInventoryAsync(cancellationToken);
+
+        try
+        {
+            await _controlPlane.ReportSessionStatusAsync(
+                gatewayId,
+                "Active",
+                _session,
+                inventory,
+                cancellationToken);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
+        {
+            _session = null;
+            throw;
+        }
+    }
+
+
+    private async Task<GatewayInventoryWire?> CollectInventoryAsync(CancellationToken cancellationToken)
+    {
+        if (_inventoryCollector is null)
+        {
+            return null;
+        }
+
+        var sequence = Interlocked.Increment(ref _inventorySequence);
+        var collectedAt = DateTimeOffset.UtcNow;
+
+        try
+        {
+            var snapshot = await _inventoryCollector.CollectAsync(cancellationToken);
+            var json = JsonSerializer.Serialize(
+                snapshot,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                {
+                    Converters = { new JsonStringEnumConverter() },
+                });
+
+            return new GatewayInventoryWire(
+                sequence,
+                snapshot.CollectedAtUtc == default ? collectedAt : snapshot.CollectedAtUtc,
+                snapshot.Outcome.ToString(),
+                json);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            var failed = new
+            {
+                collectedAtUtc = collectedAt,
+                outcome = "Failed",
+                plugins = Array.Empty<object>(),
+                diagnostics = new[]
+                {
+                    new
+                    {
+                        code = "plugin.inventory.collection.failed",
+                        severity = "Error",
+                        stage = "Runtime",
+                        message = $"Inventory collection failed: {exception.GetType().Name}.",
+                    },
+                },
+            };
+
+            return new GatewayInventoryWire(
+                sequence,
+                collectedAt,
+                "Failed",
+                JsonSerializer.Serialize(failed, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
     }
 
     /// <summary>

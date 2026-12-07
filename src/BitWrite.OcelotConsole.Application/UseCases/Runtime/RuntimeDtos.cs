@@ -30,8 +30,8 @@ public record RuntimeStatusResponse(
     DateTimeOffset? LastSynchronized,
     DateTimeOffset? LastConfigApplied,
     IReadOnlyDictionary<string, string> RuntimeInfo,
-    IReadOnlyList<string> Capabilities,
-    IReadOnlyList<string> ActiveRoutes
+    IReadOnlyList<string> ActiveRoutes,
+    GatewayInventoryReadModel? Inventory = null
 );
 
 public record RuntimeGatewaysResponse(
@@ -103,9 +103,9 @@ public record GatewayRuntimeDetailResponse(
     DateTimeOffset? LastSynchronized,
     DateTimeOffset? LastConfigApplied,
     IReadOnlyDictionary<string, string> RuntimeInfo,
-    IReadOnlyList<string> Capabilities,
     IReadOnlyList<string> ActiveRoutes,
-    IReadOnlyList<RouteRuntimeDetail> Routes
+    IReadOnlyList<RouteRuntimeDetail> Routes,
+    GatewayInventoryReadModel? Inventory = null
 );
 
 public record RouteRuntimeDetail(

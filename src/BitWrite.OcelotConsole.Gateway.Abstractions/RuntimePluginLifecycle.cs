@@ -58,6 +58,8 @@ public sealed class RuntimePluginLifecycle
     private LifecycleState _state = LifecycleState.Created;
     private IReadOnlyList<LifecycleEntry>? _entries;
     private List<LifecycleEntry>? _startedEntries;
+    private readonly Dictionary<string, CapabilityLifecycleTracking> _tracking =
+        new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a Runtime Plugin lifecycle.
@@ -94,6 +96,71 @@ public sealed class RuntimePluginLifecycle
         _services = services;
         _extensions = extensions;
         _serviceProvider = serviceProvider;
+    }
+
+    /// <summary>
+    /// Gets an immutable snapshot of the observed per-Capability lifecycle execution.
+    /// </summary>
+    /// <remarks>
+    /// The snapshot is safe to read while the lifecycle is changing. It reports
+    /// only observed phase results: a Capability present in the catalog has not
+    /// necessarily been configured or started, and a Capability without an
+    /// <see cref="IRuntimeLifecycle"/> implementation has no independent start
+    /// phase. Diagnostics are copied into each observation.
+    /// </remarks>
+    /// <returns>A snapshot ordered by the activation order of the Capabilities.</returns>
+    public IReadOnlyList<RuntimeCapabilityLifecycleState> GetLifecycleSnapshot()
+    {
+        EnsureTracking();
+
+        lock (_gate)
+        {
+            return _tracking.Values
+                .OrderBy(static tracking => tracking.Order)
+                .Select(static tracking => tracking.ToObservation())
+                .ToArray();
+        }
+    }
+
+    private void EnsureTracking()
+    {
+        lock (_gate)
+        {
+            if (_tracking.Count > 0)
+            {
+                return;
+            }
+
+            foreach (var manifest in _catalog.Manifests)
+            {
+                if (manifest?.Id is null)
+                {
+                    continue;
+                }
+
+                var pluginId = PluginId.Create(manifest.Id);
+                var descriptors = (manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
+                    .Where(descriptor =>
+                        descriptor is not null &&
+                        descriptor.Id is not null &&
+                        (descriptor.Host & PluginHost.GatewayRuntime) != 0)
+                    .OrderBy(descriptor => descriptor.Id, StringComparer.Ordinal);
+
+                foreach (var descriptor in descriptors)
+                {
+                    var capabilityId = CapabilityId.Create(descriptor.Id!);
+                    _catalog.TryGetCapability(capabilityId, out var capability);
+
+                    Track(
+                        pluginId,
+                        capabilityId,
+                        RuntimeConfigurePhase.NotRun,
+                        capability is IRuntimeLifecycle
+                            ? RuntimeStartPhase.NotRun
+                            : RuntimeStartPhase.NotApplicable);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -152,23 +219,30 @@ public sealed class RuntimePluginLifecycle
                 }
                 catch (RuntimePluginRegistrationException exception)
                 {
-                    throw ReportRejection(exception, entry);
+                    var rejection = ReportRejection(exception, entry);
+                    Update(entry, RuntimeConfigurePhase.Failed, null, rejection.Diagnostics);
+                    throw rejection;
                 }
                 catch (Exception exception)
                 {
-                    throw ReportFailure(
+                    var rejection = ReportFailure(
                         exception,
                         entry,
                         PluginDiagnosticCodes.RuntimeConfigureFailed,
                         DiagnosticStage.Registration,
                         "configuration");
+                    Update(entry, RuntimeConfigurePhase.Failed, null, rejection.Diagnostics);
+                    throw rejection;
                 }
 
                 var failures = EvaluateResult(result, entry, DiagnosticStage.Registration);
                 if (failures.Count > 0)
                 {
+                    Update(entry, RuntimeConfigurePhase.Failed, null, failures);
                     throw new RuntimePluginRegistrationException(failures);
                 }
+
+                Update(entry, RuntimeConfigurePhase.Succeeded, null, null);
             }
 
             lock (_gate)
@@ -254,11 +328,13 @@ public sealed class RuntimePluginLifecycle
                 var phaseFailures = EvaluateResult(result, entry, DiagnosticStage.Activation);
                 if (phaseFailures.Count > 0)
                 {
+                    Update(entry, null, RuntimeStartPhase.Failed, phaseFailures);
                     failures = phaseFailures;
                     break;
                 }
 
                 started.Add(entry);
+                Update(entry, null, RuntimeStartPhase.Started, null);
             }
             catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
             {
@@ -269,6 +345,7 @@ public sealed class RuntimePluginLifecycle
             {
                 failures = Tag(exception.Diagnostics, entry).ToList();
                 ReportAll(failures);
+                Update(entry, null, RuntimeStartPhase.Failed, failures);
                 break;
             }
             catch (Exception exception)
@@ -280,6 +357,7 @@ public sealed class RuntimePluginLifecycle
                     $"Runtime Capability '{entry.CapabilityId}' of Plugin '{entry.PluginId}' failed during startup: {exception.GetType().Name}: {exception.Message}");
                 failures = [diagnostic];
                 Report(diagnostic);
+                Update(entry, null, RuntimeStartPhase.Failed, failures);
                 break;
             }
         }
@@ -374,7 +452,9 @@ public sealed class RuntimePluginLifecycle
                 var result = await lifecycle
                     .StopAsync(context, cancellationToken)
                     .ConfigureAwait(false);
-                failures.AddRange(EvaluateResult(result, entry, DiagnosticStage.Runtime));
+                var stopFailures = EvaluateResult(result, entry, DiagnosticStage.Runtime);
+                failures.AddRange(stopFailures);
+                Update(entry, null, RuntimeStartPhase.RolledBack, stopFailures);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -385,6 +465,7 @@ public sealed class RuntimePluginLifecycle
                 var tagged = Tag(exception.Diagnostics, entry);
                 failures.AddRange(tagged);
                 ReportAll(tagged);
+                Update(entry, null, RuntimeStartPhase.RolledBack, tagged);
             }
             catch (Exception exception)
             {
@@ -395,6 +476,7 @@ public sealed class RuntimePluginLifecycle
                     $"Runtime Capability '{entry.CapabilityId}' of Plugin '{entry.PluginId}' failed during shutdown: {exception.GetType().Name}: {exception.Message}");
                 failures.Add(diagnostic);
                 Report(diagnostic);
+                Update(entry, null, RuntimeStartPhase.RolledBack, [diagnostic]);
             }
         }
 
@@ -448,11 +530,24 @@ public sealed class RuntimePluginLifecycle
                         $"Plugin '{pluginId}' declares Gateway Runtime Capability '{capabilityId}' but no implementation is available in the catalog.",
                         pluginId,
                         capabilityId);
+                    Track(
+                        pluginId,
+                        capabilityId,
+                        RuntimeConfigurePhase.NotRun,
+                        RuntimeStartPhase.NotApplicable,
+                        [missing]);
                     Report(missing);
                     throw new RuntimePluginRegistrationException([missing]);
                 }
 
                 var entry = new LifecycleEntry(pluginId, capabilityId, descriptor, capability);
+                Track(
+                    pluginId,
+                    capabilityId,
+                    RuntimeConfigurePhase.NotRun,
+                    capability is IRuntimeLifecycle
+                        ? RuntimeStartPhase.NotRun
+                        : RuntimeStartPhase.NotApplicable);
                 entries.Add(entry);
                 byCapabilityId[capabilityId.Value] = entry;
             }
@@ -715,6 +810,90 @@ public sealed class RuntimePluginLifecycle
             throw new InvalidOperationException(
                 $"The Runtime Plugin lifecycle has already completed or failed and cannot {operation} again.");
         }
+    }
+
+    private void Track(
+        PluginId pluginId,
+        CapabilityId capabilityId,
+        RuntimeConfigurePhase configure,
+        RuntimeStartPhase start,
+        IReadOnlyList<PluginDiagnostic>? diagnostics = null)
+    {
+        lock (_gate)
+        {
+            if (_tracking.TryGetValue(capabilityId.Value, out var existing))
+            {
+                if (diagnostics is not null)
+                {
+                    existing.Diagnostics.AddRange(diagnostics);
+                }
+
+                return;
+            }
+
+            _tracking[capabilityId.Value] = new CapabilityLifecycleTracking(
+                pluginId,
+                capabilityId,
+                _tracking.Count,
+                configure,
+                start,
+                diagnostics);
+        }
+    }
+
+    private void Update(
+        LifecycleEntry entry,
+        RuntimeConfigurePhase? configure,
+        RuntimeStartPhase? start,
+        IReadOnlyList<PluginDiagnostic>? diagnostics)
+    {
+        lock (_gate)
+        {
+            if (!_tracking.TryGetValue(entry.CapabilityId.Value, out var tracking))
+            {
+                return;
+            }
+
+            if (configure is not null)
+            {
+                tracking.Configure = configure.Value;
+            }
+
+            if (start is not null)
+            {
+                tracking.Start = start.Value;
+            }
+
+            if (diagnostics is not null)
+            {
+                tracking.Diagnostics.AddRange(diagnostics);
+            }
+        }
+    }
+
+    private sealed class CapabilityLifecycleTracking(
+        PluginId pluginId,
+        CapabilityId capabilityId,
+        int order,
+        RuntimeConfigurePhase configure,
+        RuntimeStartPhase start,
+        IReadOnlyList<PluginDiagnostic>? diagnostics)
+    {
+        public PluginId PluginId { get; } = pluginId;
+
+        public CapabilityId CapabilityId { get; } = capabilityId;
+
+        public int Order { get; } = order;
+
+        public RuntimeConfigurePhase Configure { get; set; } = configure;
+
+        public RuntimeStartPhase Start { get; set; } = start;
+
+        public List<PluginDiagnostic> Diagnostics { get; } =
+            diagnostics?.ToList() ?? [];
+
+        public RuntimeCapabilityLifecycleState ToObservation() =>
+            new(PluginId, CapabilityId, Configure, Start, Diagnostics);
     }
 
     private sealed record LifecycleEntry(

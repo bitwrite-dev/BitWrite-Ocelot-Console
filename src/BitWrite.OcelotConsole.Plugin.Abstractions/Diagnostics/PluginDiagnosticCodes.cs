@@ -321,6 +321,24 @@ public static class PluginDiagnosticCodes
     public const string RuntimeHealthUnhealthy = "plugin.runtime.health.unhealthy";
 
     /// <summary>
+    /// On-demand Runtime Capability health evaluation threw or produced no
+    /// usable result. The Capability health is reported as Unknown.
+    /// </summary>
+    public const string RuntimeHealthEvaluationFailed = "plugin.runtime.health.evaluation.failed";
+
+    /// <summary>
+    /// On-demand Runtime Capability health evaluation exceeded its bounded
+    /// timeout. The Capability health is reported as Unknown.
+    /// </summary>
+    public const string RuntimeHealthEvaluationTimedOut = "plugin.runtime.health.evaluation.timedout";
+
+    /// <summary>
+    /// Gateway inventory collection failed as a whole. No Plugin entries were
+    /// produced by the attempt.
+    /// </summary>
+    public const string RuntimeInventoryCollectionFailed = "plugin.inventory.collection.failed";
+
+    /// <summary>
     /// A dependency Plugin ID is missing or malformed.
     /// </summary>
     public const string InvalidDependencyPluginId = "plugin.manifest.dependency.id.invalid";
@@ -553,4 +571,10 @@ public static class PluginDiagnosticCodes
     /// declarations do not agree.
     /// </summary>
     public const string DelegatingHandlerRouteMismatch = "plugin.pipeline.handler.route.mismatch";
+
+    /// <summary>
+    /// A Gateway-reported inventory payload was structurally invalid and was
+    /// not applied. The heartbeat itself may still be accepted.
+    /// </summary>
+    public const string GatewayInventoryInvalid = "plugin.inventory.invalid";
 }

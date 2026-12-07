@@ -69,6 +69,20 @@ public class OcelotConsoleClient : IDisposable
         return await HandleResponseAsync<T>(response, cancellationToken);
     }
 
+    public async Task<T> PostAsync<T, TRequest>(
+        string endpoint,
+        TRequest request,
+        string headerName,
+        string headerValue,
+        CancellationToken cancellationToken = default)
+    {
+        var httpRequest = await CreateAuthenticatedRequestAsync(HttpMethod.Post, endpoint, cancellationToken);
+        httpRequest.Headers.TryAddWithoutValidation(headerName, headerValue);
+        httpRequest.Content = CreateJsonContent(request);
+        var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+        return await HandleResponseAsync<T>(response, cancellationToken);
+    }
+
     private async Task<HttpRequestMessage> CreateAuthenticatedRequestAsync(HttpMethod method, string endpoint, CancellationToken cancellationToken)
     {
         var request = new HttpRequestMessage(method, endpoint);

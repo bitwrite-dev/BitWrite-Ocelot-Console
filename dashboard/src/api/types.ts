@@ -588,6 +588,21 @@ export interface RuntimeGatewaysResponse {
   gateways: RuntimeStatusResponse[]
 }
 
+export interface GatewayInventoryResponse {
+  protocolMode: string
+  collectionOutcome: string | null
+  sequence: number | null
+  reportId: string | null
+  collectedAtUtc: string | null
+  acceptedAtUtc: string | null
+  lastHeartbeat: string | null
+  isStale: boolean
+  lastAcceptedInventory: unknown | null
+  lastCompleteInventory: unknown | null
+  lastCollectionAttempt: unknown | null
+  diagnosticCodes: string[]
+}
+
 export interface RuntimeStatusResponse {
   gatewayId: string
   name: string
@@ -598,8 +613,8 @@ export interface RuntimeStatusResponse {
   lastSynchronized: string | null
   lastConfigApplied: string | null
   runtimeInfo: Record<string, string>
-  capabilities: string[]
   activeRoutes: string[]
+  inventory?: GatewayInventoryResponse | null
 }
 
 export interface ServiceDiscoveryConfigResponse {

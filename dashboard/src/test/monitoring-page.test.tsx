@@ -62,7 +62,6 @@ const GATEWAYS: RuntimeGatewaysResponse = {
       lastSynchronized: null,
       lastConfigApplied: null,
       runtimeInfo: {},
-      capabilities: ['Config'],
       activeRoutes: [],
     },
     {
@@ -74,7 +73,6 @@ const GATEWAYS: RuntimeGatewaysResponse = {
       lastSynchronized: null,
       lastConfigApplied: null,
       runtimeInfo: {},
-      capabilities: [],
       activeRoutes: [],
     },
   ],

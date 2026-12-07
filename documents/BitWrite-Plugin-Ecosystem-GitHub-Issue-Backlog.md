@@ -7,13 +7,15 @@
 > **Historical baseline recorded in architecture blueprint:** commit
 > `c936c4334aa8b9277620374d5b34f0ac4ecca542` (source inspected for the
 > Blueprint; not necessarily the current `develop` HEAD)\
-> **Last recorded `develop` integration state:** commit `b8aba7d` (PR
-> #825 merge, as of the last documentation report; re-check before
+> **Last recorded `develop` integration state:** commit `1e610e6` (PR
+> #840 merge, 2026-12-07, completing PE-03.04; re-check before
 > treating it as current)\
 > **Previous audit source snapshot:** commit `5304d8e` (historical audit
-> scope only; not a full audit of `b8aba7d` or the current `develop`
+> scope only; not a full audit of `149c930` or the current `develop`
 > branch)\
-> **Target framework / Ocelot baseline:** .NET 10 / Ocelot 18.0.0\
+> **Target framework / Ocelot target:** .NET 10 / Ocelot `20.x` (minimum
+> `20.0.0`). The repository references Ocelot `20.0.0`, updated and
+> verified by PE-03.02 (#786).\
 > **Document role:** Tell an AI coding agent how to create a complete,
 > dependency-aware GitHub issue backlog. It is not an instruction to
 > start implementing the work.
@@ -94,8 +96,14 @@ The following decisions are already approved:
 -   No mandatory Agent or Sidecar process.
 -   Customers may keep their own Ocelot Gateway application; BitWrite
     provides an integration package/API.
--   Start from the current Ocelot 18.0.0 baseline and expand
-    compatibility only with tested adapters.
+-   The first release targets Ocelot `20.x` with minimum `20.0.0`.
+    Ocelot `18.x` and `19.x` are unsupported; Ocelot `21.x+` is future
+    scope. Compatibility with individual `20.x` releases must be verified
+    through integration tests; numeric version comparison alone must not
+    establish support. Do not build a multi-version compatibility
+    framework, per-major package family, general version-adapter
+    framework, multi-version emitter, complex version ranges, or
+    future-version abstractions.
 -   Support Configuration-only, Runtime-only, and Hybrid Plugins.
 -   One Plugin may expose multiple independently identified
     Capabilities.
@@ -121,6 +129,28 @@ The following decisions are already approved:
 
 Issues may refine implementation details, but must not reverse these
 decisions.
+
+Existing issue bodies #769, #786, and #815 may still describe the prior
+Ocelot 18.0.0 target. They are not authoritative for this backlog until
+they are separately updated; this document defines the Ocelot 20.x
+target.
+
+## 3.1 Deferred future scope
+
+The following are not first-release tasks and must not be added to
+current issues without separate product-owner approval:
+
+-   Multi-version Ocelot compatibility framework.
+-   Per-major Ocelot package families such as `Gateway.Ocelot.V20` or
+    `Gateway.Ocelot.V25`.
+-   General version-adapter framework for future Ocelot versions.
+-   Multi-version feature emitter or configuration mapping for
+    unsupported Ocelot versions.
+-   Complex Ocelot version ranges and compatibility rules.
+-   Tests, support, or compatibility claims for Ocelot `18.x`, `19.x`,
+    `21.x+`, or unverified `20.x` releases.
+-   Abstractions or infrastructure created solely for future-version
+    support.
 
 # 4. Backlog structure and conventions
 
@@ -313,33 +343,66 @@ repository may have moved since the inspected archive.
 -   Existing `BitWrite.OcelotConsole.SDK` Management API responsibility
     remains distinct from Plugin authoring contracts.
 
-## PE-00.03 --- Verify Ocelot 18 integration extension points and ordering constraints
+## PE-00.03 --- Verify Ocelot 20.x integration extension points and ordering constraints
 
-**Status:** Completed (issue #769). ADR-0002 recorded as Proposed: `documents/adr/0002-ocelot18-extension-points.md`; 7/7 Ocelot 18.0.0 proofs passed.
+**Status:** Completed for Ocelot `20.0.0` verification (2026-12-05).
+15/15 proofs pass against the exact `20.0.0` package and source. ADR-0002
+remains `Proposed`; PE-03.02 has since been completed (issue #786,
+PR #838). Evidence is limited to
+`20.0.0` and does not establish compatibility with any other `20.x`
+release. Report:
+`documents/pe-00.03-ocelot-20.0.0-verification-report.md`. The Control
+Plane authentication defect and configuration-generation blockers are
+recorded below as implementation work, not as fixed findings.
 
 **Type:** Architecture / Spike · **Priority:** P0
 
 ### Scope
 
--   Verify the exact Ocelot 18.0.0 APIs available to the current
-    Gateway.
+-   Verify the exact Ocelot 20.x APIs available to the current Gateway,
+    starting with the minimum supported `20.0.0` package.
 -   Evaluate supported middleware injection/override hooks.
 -   Evaluate Authentication/Authorization integration.
 -   Evaluate DelegatingHandler registration, selection, and ordering.
 -   Determine which extension points can be supported as stable public
     contracts.
 -   Record limitations and adapter boundaries.
--   Do not rely on APIs from other Ocelot versions without verification.
+-   Do not rely on the historical Ocelot 18.0.0 analysis or APIs from
+    other Ocelot versions without fresh verification.
 
 ### Acceptance criteria
 
--   A version-specific technical decision record is produced.
+-   A version-specific technical decision record for Ocelot 20.x is
+    produced.
 -   Each supported extension point has a small executable proof or
-    integration test.
+    integration test against the exact verified 20.x package.
 -   Unsupported or unsafe extension points are explicitly documented.
 -   Middleware ordering constraints are documented.
--   The decision is based on Ocelot 18.0.0 package/source, not
-    assumptions.
+-   The decision is based on the exact Ocelot 20.x package/source, not on
+    18.0.0 evidence or assumptions.
+
+### Ocelot 20.0.0 verification outcome (2026-12-05)
+
+The runtime extension surface is feasible for the tested scenarios. The
+15/15 proof suite covers API shape, explicit configuration, hook order,
+built-in auth/authz with hand-authored configuration, delegating handlers,
+`PreErrorResponder` short-circuiting, and the current Control Plane output.
+The proof also reproduced defects in the current generated configuration.
+
+| Finding | Classification | Owning task(s) | Required work |
+| --- | --- | --- | --- |
+| Missing `AuthenticationProviderKey`; nested `RouteClaimsRequirement`; protected route served without authentication. | **Failed — critical security defect** | PE-02.04, PE-03.06 | Emit a valid provider key and flat claim dictionary; include authorization in published Snapshot content; prove rejection and acceptance with generated/published configuration. |
+| Rate-limit `Period: "Minute"` rejected at startup. | **Failed** | PE-02.04, PE-02.07, PE-03.02 | Emit `1s`/`1m`/`1h`/`1d`; add startup and request-level tests. |
+| QoS `TimeoutValue` uses seconds, Ocelot interprets milliseconds. | **Failed** | PE-02.04, PE-03.02 | Convert units; test actual timeout with a delayed downstream. |
+| `DownstreamHttpVersionPolicy` and `HttpHandlerOptions.PooledConnectionLifetime` are absent from the Ocelot `20.0.0` model. | **Failed / unsupported** | PE-02.04, PE-03.02, PE-07.04 | Stop emitting or reject explicitly; document as unsupported; do not claim effectiveness. |
+| Control Plane still targets `V18_0`; `OcelotVersionCatalog` contains only `V18_0`. | **Failed / gap** | PE-02.04, PE-05.04, PE-05.06, PE-03.02, PE-07.04 | Align catalog, Settings selection, generation, Snapshot validation, publication preflight, and runtime compatibility. |
+| Ocelot `20.0.0` ships only a `net7.0` asset; proof ran on `net10.0`. | **Risk identified** | PE-07.04, PE-03.02 | Record the Target Framework/release-policy decision; do not change TFMs in this task. |
+
+Dependencies: PE-02.04 owns the Control Plane generation changes. PE-03.06
+owns authentication/authorization registration and request-level proofs.
+PE-03.02 owns the Ocelot package integration and startup/request-flow tests.
+PE-05.04 and PE-05.06 own Snapshot validation and publication preflight.
+PE-07.04 owns the compatibility matrix and Target Framework policy.
 
 ## PE-00.04 --- Define Plugin lifecycle, compatibility and direct-replacement decisions
 
@@ -654,16 +717,34 @@ omission.
 
 **Type:** Feature / Architecture · **Priority:** P0
 
+**Status:** Updated by PE-00.03 (2026-12-05) with Ocelot `20.0.0`
+configuration-generation blockers; implementation pending.
+
+**Depends on:** PE-00.03.
+
 ### Scope
 
 -   Replace the current single `RateLimitOptions` contribution slot with
     an extensible contribution model.
 -   Define supported targets (Route, Service, Gateway/Global) only where
     verified and required.
--   Keep generated Ocelot JSON valid for Ocelot 18.
+-   Keep generated Ocelot JSON valid for the verified Ocelot 20.x
+    target.
 -   Define how Configuration Plugins contribute standard Ocelot
     settings.
 -   Keep BitWrite-only Runtime extension configuration separate.
+-   Align `OcelotVersionCatalog`, installation-wide Settings/version
+    selection, and the `ConfigurationBuilder` baseline so the Control
+    Plane can select and emit `20.0.0` configuration.
+-   Emit `AuthenticationOptions.AuthenticationProviderKey` and a flat
+    `RouteClaimsRequirement` dictionary; ensure the published Snapshot
+    content carries authorization data.
+-   Emit Ocelot duration formats for rate limits (`1s`, `1m`, `1h`,
+    `1d`) and convert QoS timeout seconds to Ocelot milliseconds.
+-   Treat `DownstreamHttpVersionPolicy` and
+    `HttpHandlerOptions.PooledConnectionLifetime` as unsupported for the
+    initial `20.0.0` target: stop emitting them or reject them
+    explicitly. Do not claim they are effective.
 
 ### Acceptance criteria
 
@@ -672,8 +753,22 @@ omission.
 -   Contribution model does not require adding a new hard-coded property
     for every Plugin.
 -   Unsupported targets are rejected.
--   Output is valid and canonical Ocelot 18 JSON.
+-   Output is valid and canonical Ocelot 20.x JSON for the verified
+    target.
 -   Tests cover each supported contribution target.
+-   `20.0.0` can be selected and emitted by the Control Plane.
+-   A generated protected route rejects an unauthenticated request and
+    accepts a valid authenticated request; claim requirements are
+    enforced. Both success and failure cases are tested through the
+    generated/published artifact path.
+-   A generated rate-limited route starts successfully and enforces the
+    configured limit; invalid period values remain rejected.
+-   A generated QoS timeout is proven with a delayed downstream; the
+    configured timeout is not shortened by a unit mismatch.
+-   Unsupported properties are not silently emitted as effective
+    configuration; the chosen behavior (omit or reject) is tested.
+-   A successful configuration load is not accepted as evidence of
+    authentication, rate-limit, or QoS behavior.
 
 ## PE-02.05 --- Define deterministic contribution merge and conflict policy
 
@@ -750,7 +845,12 @@ capabilities.
 -   Sample references only public Plugin SDK packages.
 -   No `IOcelotPlugin`, Domain, or legacy sample code remains.
 -   Every schema field is implemented or removed.
--   Valid sample configuration generates expected Ocelot 18 JSON.
+-   Valid sample configuration generates expected Ocelot 20.x JSON for
+    the verified target.
+-   The sample emits Ocelot duration formats (`1s`, `1m`, `1h`, `1d`),
+    not names such as `Minute`.
+-   A generated sample route starts successfully in Ocelot `20.0.0` and
+    enforces the configured request limit.
 -   Invalid settings produce validation errors.
 -   Sample category/capabilities accurately describe delivered behavior.
 
@@ -818,14 +918,18 @@ PE-06.01, PE-06.02, PE-06.03, PE-06.05, PE-06.07.
 
 **Goal:** Allow third-party Runtime Plugins to execute inside
 customer-owned Ocelot Gateway processes through compile-time NuGet
-registration and supported Ocelot 18 extension points.
+registration and supported Ocelot 20.x extension points.
 
 **Depends on:** PE-EPIC-00 and PE-EPIC-01. PE-00.03 must be completed
 first.
 
+**Status (2026-12-07):** PE-03.01 (#785), PE-03.02 (#786, PR #838),
+PE-03.03 (#787, PR #839, commit `149c930`), and PE-03.04 (#788, PR
+#840, commit `1e610e6`) are completed; PE-03.05–PE-03.07 remain open.
+
 ## PE-03.01 --- Create Gateway Runtime Abstractions package
 
-**Status:** Completed (issue #785; verified 2026-12-04). `BitWrite.OcelotConsole.Gateway.Abstractions` packs as `1.0.0-preview.1` with only a `Plugin.Abstractions` dependency; 69 contract/boundary tests pass and the package contains XML documentation. ADR-0002 remains Proposed; PE-03.02 is not started.
+**Status:** Completed (issue #785; verified 2026-12-04). `BitWrite.OcelotConsole.Gateway.Abstractions` packs as `1.0.0-preview.1` with only a `Plugin.Abstractions` dependency; 69 contract/boundary tests pass and the package contains XML documentation. ADR-0002 remains Proposed; PE-03.02 and PE-03.03 have since been completed (PR #838, PR #839).
 
 **Type:** Feature · **Priority:** P0
 
@@ -845,32 +949,82 @@ first.
 -   XML docs define lifecycle and lifetimes.
 -   A minimal Runtime Plugin can compile using only public packages.
 
-## PE-03.02 --- Create Ocelot 18 Gateway Integration package
+## PE-03.02 --- Create Ocelot 20.x Gateway Integration package
 
 **Type:** Feature · **Priority:** P0
 
+**Status:** Completed (issue #786; PR #838, merge commit `edc5ab6`,
+2026-12-06). `BitWrite.OcelotConsole.Gateway.Ocelot` delivers
+`AddBitWriteGateway` with explicit-`IConfiguration` Ocelot `20.0.0`
+integration and startup validation of unsupported properties; the
+Gateway node now references Ocelot `20.0.0` and the `Gateway.Ocelot`
+project. Prerequisites from PE-00.03 are recorded in
+`documents/pe-00.03-ocelot-20.0.0-verification-report.md`. Evidence is
+limited to `20.0.0`.
+
+**Depends on:** PE-EPIC-00, PE-EPIC-01, PE-00.03, PE-02.04. PE-03.06
+depends on this task for custom authentication/authorization registration and
+its request-level proofs.
+
 ### Scope
 
--   Implement version-specific adapter for Ocelot 18.0.0.
+-   Implement a version-specific adapter for the verified Ocelot 20.x
+    target, starting with minimum `20.0.0`.
+-   Use only the surface verified against the exact `20.0.0` package and
+    source. Do not infer compatibility with other `20.x` releases.
 -   Provide supported integration/registration API for customer Gateway
     projects.
 -   Preserve customer ownership of Program.cs, DI, and middleware
     pipeline.
 -   Keep Ocelot-specific types isolated from generic Runtime
     abstractions where possible.
+-   Use the single `Gateway.Ocelot` package. Do not create
+    `Gateway.Ocelot.V20`/`Gateway.Ocelot.V25` package families or a
+    general version-adapter framework.
+-   Use explicit `IConfiguration` with `services.AddOcelot(config)`. Do
+    not use `ConfigurationBuilder.AddOcelot(folder, env)` or resolve
+    files from the current working directory.
+-   Validate unsupported Ocelot 20.0.0 configuration properties at
+    startup. Ocelot silently ignores these by default.
+-   Treat `DownstreamHttpVersionPolicy` and
+    `HttpHandlerOptions.PooledConnectionLifetime` as unsupported for the
+    initial `20.0.0` target.
 
 ### Acceptance criteria
 
 -   A sample customer Gateway can integrate BitWrite without replacing
     its host.
--   Integration is verified against Ocelot 18.0.0.
+-   Integration is verified against the exact supported Ocelot 20.x
+    package, starting with `20.0.0`.
 -   Unsupported Ocelot versions fail with clear compatibility
     diagnostics.
+-   Only tested Ocelot `20.x` releases are accepted; `18.x` and `19.x`
+    are unsupported, and `21.x+` remains future scope and is not
+    advertised or tested as supported.
 -   Integration tests verify actual startup and request flow.
+-   Integration tests use generated/published configuration, not only
+    hand-written Ocelot JSON.
+-   Base Gateway startup succeeds with generated Ocelot configuration;
+    HTTP request flow through the gateway is verified. A successful
+    configuration load alone is not accepted.
+-   A rate-limited route starts and enforces the limit; an invalid period
+    fails startup validation.
+-   A QoS timeout is verified with a delayed downstream; the configured
+    timeout is not shortened by a unit mismatch.
+-   Unsupported properties are rejected or documented as unsupported and
+    are not claimed as effective.
+-   The Target Framework risk is recorded; no TFM or package change is
+    made without the release-policy decision.
 
 ## PE-03.03 --- Implement compile-time Runtime Plugin registration and catalog
 
 **Type:** Feature · **Priority:** P0
+
+**Status:** Completed (issue #787; PR #839, merge commit `149c930`,
+2026-12-06). Evidence: Gateway.Abstractions.Tests 91 passed,
+Gateway.Ocelot.Tests 31 passed, Plugin.Abstractions.Tests 197 passed;
+full suite 1,525 passed with 9 known baseline failures
+(`FreshInstallWalkthroughTests`).
 
 ### Scope
 
@@ -889,9 +1043,57 @@ first.
 -   Duplicate and invalid registrations fail clearly.
 -   Runtime catalog is deterministic and testable.
 
+### Implemented contracts and behavior (delivered by PR #839)
+
+-   `AddBitWritePlugin<TPlugin>()`
+    (`BitWrite.OcelotConsole.Gateway.Ocelot`,
+    `RuntimePluginServiceCollectionExtensions`) registers a Runtime
+    Plugin implementation explicitly through DI
+    (`AddSingleton<IRuntimePlugin, TPlugin>()`). It installs the shared
+    `IRuntimePluginCatalog` factory idempotently, so any ordering
+    relative to `AddBitWriteGateway` is safe; the catalog singleton is
+    resolved after registrations complete.
+-   `IRuntimePluginCatalog` (Gateway.Abstractions) exposes read-only
+    `Manifests`, `TryGetManifest`, and `TryGetCapability`; the
+    `RuntimePluginCatalog` implementation adds `Packages` and
+    `TryGetPackage`.
+-   Deterministic ordering: manifests and packages are ordered by
+    Plugin ID (ordinal); capability lookups key on Capability ID;
+    registration order does not affect results.
+-   Validation at catalog construction: manifest metadata via
+    `PluginManifestValidator`, capability composition via
+    `CapabilityDependencyValidator`, duplicate Plugin IDs, cross-plugin
+    Capability ID uniqueness, manifest/implementation capability
+    matching, and required plugin dependency availability with SemVer
+    minimum-version checks. Failures throw
+    `RuntimePluginRegistrationException` carrying every
+    `PluginDiagnostic` (six additive codes in `PluginDiagnosticCodes`:
+    `plugin.id.duplicate`, `plugin.runtime.registration.invalid`,
+    `plugin.manifest.dependency.missing`,
+    `plugin.manifest.dependency.version.mismatch`,
+    `plugin.runtime.capability.undeclared`,
+    `plugin.runtime.capability.implementation.missing`).
+-   `RuntimePluginPackageInfo` is an immutable projection of the
+    author-declared `PackageId` and `PackageDigest` copied from the
+    Manifest at catalog construction. It performs no signature,
+    authenticity, or integrity verification; it carries declared
+    package metadata toward PE-03.07 inventory reporting.
+-   Manifests are deep-snapshotted at catalog construction and copied on
+    read, so later mutation of plugin-owned manifest instances cannot
+    change catalog views.
+-   No DLL directory scanning or assembly discovery anywhere in the
+    registration path; discovery is the explicit compile-time
+    registrations only.
+
 ## PE-03.04 --- Implement Gateway Extension Context and Plugin lifecycle
 
 **Type:** Feature · **Priority:** P0
+
+**Status:** Completed (issue #788; PR #840, merge commit `1e610e6`,
+2026-12-07). Evidence: Gateway.Abstractions.Tests 121 passed,
+Gateway.Ocelot.Tests 44 passed, Plugin.Abstractions.Tests 197 passed;
+full suite 1,568 passed with 9 known baseline failures
+(`FreshInstallWalkthroughTests`).
 
 ### Scope
 
@@ -910,13 +1112,64 @@ first.
 -   Plugin exceptions produce structured diagnostics.
 -   Internal secrets/connections are not exposed by default.
 
+### Implemented contracts and behavior (delivered by PR #840)
+
+-   Three-phase Runtime Plugin lifecycle (`RuntimePluginLifecycle`,
+    Gateway.Abstractions): `ConfigureAsync` runs every registered
+    Gateway Runtime Capability's registration hook; `StartAsync` runs
+    Capabilities implementing `IRuntimeLifecycle`; `StopAsync` stops
+    started Capabilities in reverse activation order.
+-   Deterministic ordering: manifests by ordinal Plugin ID, Capabilities
+    topologically ordered (Kahn's algorithm) by declared
+    `CapabilityOrdering` (`After`/`Before`) and required (non-optional)
+    Plugin dependencies, with ordinal Capability ID tie-breaks; ordering
+    cycles are rejected with a `CapabilityCompositionCycle` diagnostic.
+-   Reverse-order rollback on startup failure: already-started
+    Capabilities are stopped (with `CancellationToken.None`) before the
+    aggregated `RuntimePluginRegistrationException` is thrown; the
+    lifecycle then enters a terminal state.
+-   Lifecycle state management and idempotency: repeated Configure,
+    Start, and Stop calls are documented no-ops; a failed or stopped
+    lifecycle rejects further phase calls with `InvalidOperationException`;
+    Stop before Start is a genuine no-op that does not prevent a later
+    Start.
+-   Structured lifecycle diagnostics: five additive
+    `PluginDiagnosticCodes` (`plugin.runtime.service.duplicate`,
+    `plugin.runtime.service.invalid`, `plugin.lifecycle.configure.failed`,
+    `plugin.lifecycle.start.failed`, `plugin.lifecycle.stop.failed`);
+    plugin exception messages are reported as type + message only (no
+    stack traces) and aggregated into
+    `RuntimePluginRegistrationException`.
+-   Thread-safe Runtime registries: `RuntimeServiceRegistry` (rejects
+    duplicate service types with structured diagnostics),
+    `RuntimeExtensionRegistry` (buffers extension registrations; duplicate
+    detection/ordering/Route selection remain the composition phase,
+    PE-03.05), and `RuntimeDiagnostics` (lock-guarded snapshot reads).
+-   `IHostedService` integration: `RuntimePluginLifecycleHost`
+    (Gateway.Ocelot) runs Configure+Start on host startup and Stop on
+    graceful shutdown; `TryAddRuntimePluginLifecycle` installs all
+    lifecycle services idempotently from both `AddBitWriteGateway` and
+    `AddBitWritePlugin`.
+-   Controlled contexts and lifetimes:
+    `RuntimeCapabilityRegistrationContext`/`RuntimeLifecycleContext`
+    expose only the controlled registries, catalog, configuration, and
+    Gateway identity; `RuntimeServiceRegistryHostExtensions.ApplyTo`
+    translates accepted descriptors to host registrations with
+    Singleton/Scoped/Transient lifetimes, instance, and factory shapes.
+
+**Delivered vs. planned:** the above is PE-03.04 scope only. Middleware
+pipeline composition — consuming `RuntimeExtensionRegistry` entries to
+build the Ocelot pipeline with deterministic stage placement, conflict
+detection, and startup validation — remains PE-03.05 (#789) and is not
+part of this implementation.
+
 ## PE-03.05 --- Implement supported middleware pipeline composition
 
 **Type:** Feature · **Priority:** P0
 
 ### Scope
 
--   Implement only verified Ocelot 18 pipeline extension points.
+-   Implement only verified Ocelot 20.x pipeline extension points.
 -   Define explicit placement and ordering.
 -   Prevent arbitrary injection into unsupported/private pipeline
     stages.
@@ -936,6 +1189,10 @@ first.
 
 **Type:** Feature · **Priority:** P1
 
+**Status:** Completed / Merged (PR #842, 2026-12-07).
+
+**Depends on:** PE-00.03, PE-03.02, PE-02.04.
+
 ### Scope
 
 -   Define supported Authentication scheme/handler registration.
@@ -945,6 +1202,12 @@ first.
 -   Define duplicate scheme/handler names and ordering conflicts.
 -   Keep standard JWT/Ocelot configuration use cases from requiring
     unnecessary custom Plugins.
+-   Ensure generated/published route configuration carries a valid
+    `AuthenticationProviderKey` and a flat `RouteClaimsRequirement`
+    dictionary.
+-   Add request-level tests for both successful and unsuccessful
+    authentication/authorization. A configuration that merely loads is
+    not sufficient.
 
 ### Acceptance criteria
 
@@ -953,34 +1216,171 @@ first.
 -   DelegatingHandler can be selected deterministically for intended
     routes.
 -   Conflicts produce actionable errors.
--   Ocelot 18 integration tests cover supported paths.
+-   Ocelot 20.x integration tests cover supported paths.
 -   Documentation distinguishes native configuration from custom Runtime
     behavior.
+-   Protected routes reject requests without valid authentication.
+-   Valid authenticated requests are accepted.
+-   Claim requirements are enforced correctly; a valid identity with the
+    wrong claim is rejected.
+-   Tests prove both successful and unsuccessful authorization scenarios
+    through the generated/published configuration path.
+-   A successful configuration load alone is not accepted as evidence
+    that authentication or authorization is enforced.
 
 ## PE-03.07 --- Implement Runtime inventory and Gateway capability reporting
 
 **Type:** Feature · **Priority:** P0
 
+**Status:** Completed — Stages 1–7 implemented and verified (2026-12-07).
+Existing Gateway registration and heartbeat wire behavior remains
+compatible through additive, versioned fields. No compatibility or
+migration is provided for the legacy Plugin inventory data model.
+
+**Depends on:** PE-00.03, PE-03.02, PE-03.03, PE-03.04, PE-03.05, PE-03.06.
+
 ### Scope
 
--   Extend Gateway registration/heartbeat/reporting to include installed
-    Plugin packages and capabilities.
--   Include package and capability versions and digest where available.
--   Report compatibility and initialization status.
--   Keep actual deployment state sourced from Gateway reports, not
-    Control Plane assumptions.
--   Replace any legacy Gateway registration payload or inventory field
-    that depends on the old Plugin model.
+-   Extend Gateway heartbeat/reporting to include installed Plugin
+    packages, capabilities, versions and digest where available.
+-   Report compatibility and initialization status without blocking
+    Gateway startup.
+-   Keep actual deployment state sourced from Gateway reports. Installed
+    is Unknown unless the host supplies an authoritative installation fact.
+-   Replace the obsolete RuntimeInstance.Capabilities Gateway inventory
+    chain; no legacy Plugin inventory compatibility or adapter.
 
 ### Acceptance criteria
 
 -   Control Plane can query inventory per Gateway.
--   Inventory distinguishes installed, registered, initialized, and
-    healthy states.
--   Missing/failed capability is visible.
--   No backward compatibility with legacy Plugin inventory or
-    registration data is required.
--   Legacy Plugin inventory fields have no production references.
+-   Inventory distinguishes Installed, Registered, Initialized,
+    InitializationFailed, MissingImplementation, Health and
+    Compatibility as independent dimensions.
+-   Missing/failed capability is visible from authoritative diagnostics;
+    absence from a partial report is never Missing or Uninstalled.
+-   One active Runtime Session per registration under a server-side lease;
+    acquisition cannot replace a valid lease; every new startup obtains a
+    distinct SessionId and fencing token; stale-session reports are rejected.
+-   An explicit per-registration ProtocolMode distinguishes Legacy from
+    SessionAware. Existing and newly created registrations begin in Legacy
+    mode; the first successful Session acquisition changes the registration
+    to SessionAware. ProtocolMode is monotonic for an existing registration:
+    credential rotation and revocation invalidate the active Session but
+    MUST NOT revert the registration to Legacy. A SessionAware registration
+    cannot accept legacy heartbeats merely because its Session or credential
+    was revoked; returning to Legacy requires deletion and recreation of the
+    Gateway registration. Legacy heartbeats are rejected in SessionAware
+    mode without changing status, heartbeat timestamp, lease or inventory.
+-   Bootstrap secret is generated by the deployment owner with at least
+    32 cryptographically random bytes (Base64URL); the CP stores only an
+    HMAC-SHA256 fingerprint with a server-held pepper. Rotation and
+    revocation atomically invalidate the active session.
+-   Session-level rejection changes no Gateway state. A valid session with
+    duplicate/out-of-order or structurally invalid inventory still yields
+    an accepted heartbeat and lease renewal; inventory state changes only
+    for accepted reports, and rejected attempts are recorded.
+-   Last-complete inventory is preserved across Partial/Failed reports.
+-   Existing Gateway registration/heartbeat payloads remain accepted in
+    Legacy mode; legacy Plugin inventory fields have no production refs.
+
+### Implementation stages
+
+1.  **Lifecycle snapshot and inventory foundation** — Gateway.Abstractions.
+    Read-only per-Capability lifecycle snapshot with NotApplicable for
+    capabilities without IRuntimeLifecycle; expose package metadata through
+    the catalog abstraction; immutable inventory contracts with independent
+    state dimensions. Complete when facts are readable through DI and unit
+    tests pass.
+2.  **Gateway inventory collection** — Gateway.Ocelot and nodes. Collect
+    Registered facts; Installed=Unknown; evaluate supported compatibility
+    dimensions; on-demand bounded health after initialization; correlate
+    diagnostics; Complete/Partial/Failed outcome; client nonce generation.
+    Depends on stage 1. Complete when a real catalog produces a truthful
+    snapshot and collection failures remain observable.
+3.  **Session/lease persistence, protocol mode and versioned heartbeat** —
+    Gateway hash fields including ProtocolMode; atomic acquisition,
+    rotation, revocation and nonce Lua; bootstrap-secret registration and
+    revocation endpoints under perm:gateways.manage; session acquisition
+    endpoint with X-Gateway-Bootstrap-Secret; additive heartbeat DTOs in
+    Api, three nodes and SDK. Heartbeat is the only lease renewal; no
+    separate renew or Gateway takeover endpoint. A registration enters
+    SessionAware mode on first successful acquisition; rotation and
+    revocation invalidate the session without reverting the mode. Depends
+    on stages 1-2. Complete when real-Redis tests prove one active lease,
+    409 for acquisition during a valid lease, Legacy and SessionAware
+    heartbeat behavior, and credential rotation/revocation invalidation.
+4.  **Control Plane inventory persistence and fencing** — Application,
+    Domain, Infrastructure. Atomic Redis transaction with independent
+    session/protocol validation and inventory acceptance; sequence and
+    ReportId; last-complete, last-accepted and last-attempt storage.
+    Depends on stage 3. Complete when the three-outcome acceptance matrix
+    is verified and state survives Control Plane restart.
+5.  **Runtime inventory query API** — Api, Application, SDK, dashboard.
+    Extend per-Gateway runtime detail and list summary with collection
+    outcome, timestamps, freshness and ProtocolMode. Depends on stage 4.
+    Complete when last-known-good data is never presented as fresh.
+6.  **Limited legacy replacement** — Domain, Application, Api, Runtime,
+    tests, dashboard. Remove RuntimeInstance.Capabilities and its verified
+    obsolete chain only. Depends on stage 5. Complete when no production
+    references remain and Plugin management, route capability binding and
+    Snapshot/Publication contributions are unchanged.
+7.  **End-to-end and regression verification** — all affected test
+    projects. Real Gateway registration/session/heartbeat, Legacy-to-
+    SessionAware transition with mixed-version nodes, credential rotation
+    and revocation, nonce concurrency, health outcomes, restart/crash/
+    delayed acquisition, persistence and query APIs. Depends on stages
+    1-6. Complete when every acceptance criterion has passing test evidence.
+
+### First-release limitations
+
+-   Restart while the previous lease is valid waits for lease expiry
+    (bounded, two minutes); no Gateway-accessible takeover.
+-   A first acquisition request arriving after lease expiry cannot be
+    ordered against newer process starts; reports from previous sessions
+    remain fenced, so no stale report can overwrite current state.
+-   An old node sharing a registration already in SessionAware mode is an
+    unsupported mixed state; deploy new nodes before activating sessions.
+-   Redis Cluster is not supported by the atomic protocol in this release.
+-   Bootstrap secret and SessionId/SessionToken are per-Gateway/per-session
+    bearer credentials, not per-process identities.
+
+### Explicit exclusions
+
+-   No legacy Plugin adapter, compatibility layer or inventory migration.
+-   No assembly/filesystem scanning, package-feed access or dynamic Plugin
+    discovery.
+-   No periodic health polling, new health status values, separate renew
+    endpoint, Gateway takeover endpoint or Gateway IAM redesign.
+-   No changes to Plugin management, route capability binding,
+    Snapshot/Publication contributions, ADR-0002 status, or unrelated
+    backlog entries.
+
+### Completion record
+
+Stages 1–7 are complete. The implementation covers the read-only lifecycle
+snapshot and inventory contracts; Gateway-side inventory collection with
+on-demand bounded health; server-side lease, nonce, protocol-mode and
+bootstrap-secret handling; additive session-aware heartbeat reporting;
+atomic Redis inventory acceptance; per-Gateway query APIs, SDK models and
+dashboard visibility; and removal of the obsolete RuntimeInstance.Capabilities
+chain.
+
+Final verification (2026-12-07):
+
+-   Full solution build: 0 errors.
+-   Full .NET test suite: every project passed. API.Tests reported 186
+    passed and 9 failed; all nine are the known pre-existing
+    FreshInstallWalkthroughTests baseline. No other failures.
+-   Dashboard suite: 505 tests passed across 35 files. Production build
+    succeeded; lint passed with pre-existing warnings only.
+-   `dotnet format --verify-no-changes` and `git diff --check`: clean.
+
+Known limitations are those listed above: bounded restart delay for a
+valid lease, no Gateway takeover, delayed-first-acquisition ordering not
+guaranteed after lease expiry, unsupported mixed-version nodes on a
+SessionAware registration, Redis Cluster out of scope, and per-Gateway
+bearer credentials rather than per-process identities. No follow-up work is
+required for PE-03.07 acceptance.
 
 ------------------------------------------------------------------------
 
@@ -1190,13 +1590,29 @@ Configuration draft flags but does not account for Plugin-only changes.
 
 **Type:** Feature / Testing · **Priority:** P0
 
+**Status:** Updated by PE-00.03 (2026-12-05) with Ocelot `20.0.0`
+compatibility checks; implementation pending.
+
+**Depends on:** PE-00.03, PE-02.04.
+
 ### Scope
 
-Validate: - Plugin and Capability references. - Enabled/available
-state. - Configuration schemas. - Required/optional semantics. -
-Dependency graph and cycles. - Supported scopes. - Ocelot 18 output
-compatibility. - Runtime extension configuration. - Compatibility and
-lock completeness.
+Validate:
+
+-   Plugin and Capability references.
+-   Enabled/available state.
+-   Configuration schemas.
+-   Required/optional semantics.
+-   Dependency graph and cycles.
+-   Supported scopes.
+-   Ocelot 20.x output compatibility for the verified target.
+-   Runtime extension configuration.
+-   Compatibility and lock completeness.
+-   The selected Ocelot version and the emitted configuration shape.
+-   Authentication provider keys, flat claim requirements, rate-limit
+    periods, QoS timeout units, and unsupported properties.
+-   Publication content used by the Gateway, not only the in-memory
+    builder output.
 
 ### Acceptance criteria
 
@@ -1210,6 +1626,14 @@ lock completeness.
     validation.
 -   Tests cover missing, disabled, invalid, incompatible, and
     conflicting capabilities.
+-   A Snapshot targeting Ocelot `20.0.0` is rejected when its generated
+    configuration contains an unsupported property, an invalid rate-limit
+    period, a non-millisecond QoS timeout, a missing authentication
+    provider key, or a non-flat claim requirement.
+-   Validation tests use the published Snapshot content path, not only
+    builder output.
+-   Unsupported Ocelot versions fail with clear diagnostics; no other
+    `20.x` release is accepted without verification.
 
 ## PE-05.05 --- Implement Gateway artifact retrieval, verification and atomic activation
 
@@ -1242,11 +1666,20 @@ lock completeness.
 
 **Type:** Feature · **Priority:** P0
 
+**Status:** Updated by PE-00.03 (2026-12-05) with Ocelot `20.0.0`
+compatibility checks; implementation pending.
+
+**Depends on:** PE-00.03, PE-02.04, PE-05.04.
+
 ### Scope
 
 -   Query target Gateway inventory before publication.
 -   Check Plugin/capability versions, package digests, Ocelot/.NET
     compatibility, and extension format.
+-   Check the target Gateway's Ocelot version against the Snapshot's
+    selected version; only verified releases are compatible.
+-   Check the Target Framework/runtime policy for the Ocelot package
+    asset in use.
 -   Define behavior for multiple nodes with different inventories.
 -   Reject required incompatibility or report an explicit partial
     outcome according to approved publication semantics.
@@ -1260,6 +1693,13 @@ lock completeness.
 -   Multi-node inventory differences are tested.
 -   Existing publication tests are rewritten for Plugin-aware behavior;
     no legacy Plugin compatibility path is retained.
+-   A target Gateway running an unverified Ocelot version fails
+    preflight with a clear diagnostic.
+-   A Snapshot whose generated configuration contains unsupported
+    properties or invalid authentication/rate-limit/QoS output is
+    rejected before publication.
+-   The Target Framework compatibility decision is surfaced in preflight
+    or the release checklist; it is not silently assumed.
 
 ## PE-05.07 --- Make rollback restore exact Plugin lock and Runtime configuration
 
@@ -1548,13 +1988,27 @@ third-party developers to adopt.
 
 **Type:** Documentation / Architecture · **Priority:** P1
 
+**Status:** Updated by PE-00.03 (2026-12-05); Ocelot `20.0.0` is the only
+verified release. The Target Framework decision remains open.
+
+**Depends on:** PE-00.03, PE-02.04, PE-03.02.
+
 ### Scope
 
 -   Document compatibility dimensions.
 -   Define support policy for .NET, Ocelot, BitWrite, SDK, Manifest, and
     Capability contract versions.
--   Start with .NET 10 and Ocelot 18.0.0.
--   Define how new Ocelot versions get an adapter and test coverage.
+-   The first-release matrix contains .NET 10 and Ocelot `20.x` with
+    minimum `20.0.0`, limited to releases verified by integration tests.
+-   Record Ocelot `18.x`, `19.x`, and `21.x+` as unsupported/future
+    scope as applicable. Do not define or implement a future-version
+    adapter, per-major package family, or multi-version framework in
+    this release.
+-   Record Ocelot `20.0.0` as the only currently verified release. Do
+    not generalize the `20.0.0` proof to other `20.x` releases.
+-   Record the `net7.0` package asset versus `net10.0` runtime decision
+    as an open compatibility and release-policy decision. Do not change
+    Target Frameworks in this task.
 
 ### Acceptance criteria
 
@@ -1562,6 +2016,12 @@ third-party developers to adopt.
 -   Unsupported combinations fail clearly.
 -   CI tests the declared supported matrix.
 -   No unsupported Ocelot version is advertised as compatible.
+-   The first-release matrix does not advertise or test Ocelot `18.x`,
+    `19.x`, `21.x+`, or unverified `20.x` releases as supported.
+-   The matrix states that only Ocelot `20.0.0` has been verified and
+    lists the known configuration-generation limitations.
+-   The Target Framework decision and its rationale are recorded; no TFM
+    change is implied by the matrix update.
 
 ## PE-07.05 --- Write third-party Plugin developer documentation
 
@@ -1736,7 +2196,8 @@ dependency constraints.
     adapter, compatibility layer, or legacy data conversion.
 -   Snapshot and Publication remain Plugin-aware; only their dependency
     on legacy Plugin models is removed.
--   Verify Ocelot 18 APIs before use.
+-   Verify Ocelot 20.x APIs before use; do not treat 18.0.0 evidence as
+    20.x compatibility proof.
 -   Tests must run against the exact supported package versions.
 -   In-process Plugins are trusted code, not sandboxed code.
 

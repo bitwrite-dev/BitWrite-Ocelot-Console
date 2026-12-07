@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 
 namespace BitWrite.OcelotConsole.SDK.Models.Requests;
 
@@ -13,5 +14,14 @@ public record UpdateGatewayRequest(
 );
 
 public record UpdateGatewayStatusRequest(
-    [Required] string Status
+    [Required] string Status,
+    long? RegistrationGeneration = null,
+    string? SessionId = null,
+    long? SessionToken = null
+);
+
+public record AcquireGatewaySessionRequest(
+    long RegistrationGeneration,
+    [Required] string Nonce,
+    [Required] string SessionId
 );

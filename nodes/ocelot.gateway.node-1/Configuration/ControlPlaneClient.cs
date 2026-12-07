@@ -33,7 +33,51 @@ public interface IControlPlaneClient
 
     /// <summary>Reports that the node is still serving.</summary>
     Task ReportStatusAsync(string gatewayId, string status, CancellationToken cancellationToken);
+
+    /// <summary>Acquires a Runtime Session for this process startup.</summary>
+    Task<GatewaySessionCredentials> AcquireSessionAsync(
+        string gatewayId,
+        long registrationGeneration,
+        string nonce,
+        string sessionId,
+        string bootstrapSecret,
+        CancellationToken cancellationToken);
+
+    /// <summary>Reports status with session credentials.</summary>
+    Task ReportSessionStatusAsync(
+        string gatewayId,
+        string status,
+        GatewaySessionCredentials session,
+        GatewayInventoryWire? inventory,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Inventory carried by a session-aware heartbeat. The JSON is the serialized
+/// Stage 2 snapshot; metadata fields are carried separately for CP validation.
+/// </summary>
+/// <param name="Sequence">The per-session inventory sequence.</param>
+/// <param name="CollectedAtUtc">The Gateway collection timestamp.</param>
+/// <param name="Outcome">Complete, Partial, or Failed.</param>
+/// <param name="Json">The serialized inventory snapshot.</param>
+public sealed record GatewayInventoryWire(
+    long Sequence,
+    DateTimeOffset CollectedAtUtc,
+    string Outcome,
+    string Json);
+
+
+/// <summary>
+/// Session credentials held by one Gateway process. Never logged.
+/// </summary>
+/// <param name="SessionId">The active session identity.</param>
+/// <param name="SessionToken">The fencing token.</param>
+/// <param name="RegistrationGeneration">The registration generation.</param>
+public sealed record GatewaySessionCredentials(
+    string SessionId,
+    long SessionToken,
+    long RegistrationGeneration);
+
 
 /// <summary>
 /// The control plane's HTTP surface, as a node uses it.
@@ -135,4 +179,70 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
 
         return null;
     }
+    public async Task<GatewaySessionCredentials> AcquireSessionAsync(
+        string gatewayId,
+        long registrationGeneration,
+        string nonce,
+        string sessionId,
+        string bootstrapSecret,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"api/v1/gateways/{Uri.EscapeDataString(gatewayId)}/sessions")
+        {
+            Content = JsonContent.Create(new
+            {
+                registrationGeneration,
+                nonce,
+                sessionId,
+            }),
+        };
+        request.Headers.Add("X-Environment", _environment.KeySegment);
+        request.Headers.Add("X-Gateway-Bootstrap-Secret", bootstrapSecret);
+
+        var response = await _http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(body, cancellationToken: cancellationToken);
+        var root = document.RootElement;
+
+        return new GatewaySessionCredentials(
+            root.GetProperty("sessionId").GetString()!,
+            root.GetProperty("sessionToken").GetInt64(),
+            root.GetProperty("registrationGeneration").GetInt64());
+    }
+
+    public async Task ReportSessionStatusAsync(
+        string gatewayId,
+        string status,
+        GatewaySessionCredentials session,
+        GatewayInventoryWire? inventory,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Patch,
+            $"api/v1/gateways/{Uri.EscapeDataString(gatewayId)}/status")
+        {
+            Content = JsonContent.Create(new
+            {
+                status,
+                registrationGeneration = session.RegistrationGeneration,
+                sessionId = session.SessionId,
+                sessionToken = session.SessionToken,
+                inventorySequence = inventory?.Sequence,
+                inventoryCollectedAtUtc = inventory?.CollectedAtUtc,
+                inventoryOutcome = inventory?.Outcome,
+                inventory = inventory is null
+                    ? (JsonElement?)null
+                    : JsonDocument.Parse(inventory.Json).RootElement,
+            }),
+        };
+        request.Headers.Add("X-Environment", _environment.KeySegment);
+
+        using var response = await _http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
 }

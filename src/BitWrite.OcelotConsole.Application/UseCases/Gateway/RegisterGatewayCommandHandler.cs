@@ -12,15 +12,18 @@ public class RegisterGatewayCommandHandler
     private readonly IGatewayRepository _gatewayRepository;
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly IDomainEventDispatcher _eventDispatcher;
+    private readonly IGatewaySessionRepository? _sessions;
 
     public RegisterGatewayCommandHandler(
         IGatewayRepository gatewayRepository,
         IRuntimeInstanceRepository runtimeInstanceRepository,
-        IDomainEventDispatcher eventDispatcher)
+        IDomainEventDispatcher eventDispatcher,
+        IGatewaySessionRepository? sessions = null)
     {
         _gatewayRepository = gatewayRepository;
         _runtimeInstanceRepository = runtimeInstanceRepository;
         _eventDispatcher = eventDispatcher;
+        _sessions = sessions;
     }
 
     public async Task<GatewayResponse> HandleAsync(RegisterGatewayCommand command, CancellationToken cancellationToken = default)
@@ -39,12 +42,16 @@ public class RegisterGatewayCommandHandler
         // Persist
         await _gatewayRepository.AddAsync(gateway, cancellationToken);
 
+        if (_sessions is not null)
+        {
+            await _sessions.InitializeRegistrationAsync(gateway.Id, cancellationToken);
+        }
+
         // Create the matching RuntimeInstance so the Overview page can see it.
         // A newly registered gateway starts with no reported version yet.
         var runtimeInstance = RuntimeInstance.Register(
             gateway.Id,
-            command.Name,
-            new[] { "ocelot-gateway" });
+            command.Name);
 
         await _runtimeInstanceRepository.AddAsync(runtimeInstance, cancellationToken);
 
