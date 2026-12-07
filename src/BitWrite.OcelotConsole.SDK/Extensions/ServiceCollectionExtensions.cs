@@ -23,6 +23,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IJwtTokenProvider, JwtTokenProvider>();
         services.AddTransient<OcelotConsoleClient>();
+        services.AddTransient<Clients.IRuntimeClient, Clients.RuntimeClient>();
 
         return services;
     }

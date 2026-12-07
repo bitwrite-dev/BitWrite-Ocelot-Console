@@ -17,3 +17,11 @@ public record GatewayListResponse(
     int Page,
     int PageSize
 );
+
+public record GatewaySessionResponse(
+    string SessionId,
+    long SessionToken,
+    long RegistrationGeneration,
+    DateTimeOffset LeaseExpiresAtUtc,
+    string ProtocolMode
+);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
@@ -5,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ApiDtos = BitWrite.OcelotConsole.Api.DTOs;
 using AppGateway = BitWrite.OcelotConsole.Application.UseCases.Gateway;
+using AppInterfaces = BitWrite.OcelotConsole.Application.Interfaces;
 
 namespace BitWrite.OcelotConsole.Api.Controllers;
 
@@ -20,6 +22,9 @@ public class GatewaysController : BaseApiController
     private readonly AppGateway.DeleteGatewayCommandHandler _deleteGatewayCommandHandler;
     private readonly AppGateway.GetGatewayDeletionEligibilityQueryHandler _deletionEligibilityQueryHandler;
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
+    private readonly AppGateway.RegisterGatewayBootstrapSecretCommandHandler _registerSecretHandler;
+    private readonly AppGateway.RevokeGatewayBootstrapSecretCommandHandler _revokeSecretHandler;
+    private readonly AppGateway.AcquireGatewaySessionCommandHandler _acquireSessionHandler;
 
     public GatewaysController(
         AppGateway.RegisterGatewayCommandHandler registerGatewayCommandHandler,
@@ -29,7 +34,10 @@ public class GatewaysController : BaseApiController
         AppGateway.UpdateGatewayStatusCommandHandler updateGatewayStatusCommandHandler,
         AppGateway.DeleteGatewayCommandHandler deleteGatewayCommandHandler,
         AppGateway.GetGatewayDeletionEligibilityQueryHandler deletionEligibilityQueryHandler,
-        IRuntimeInstanceRepository runtimeInstanceRepository)
+        IRuntimeInstanceRepository runtimeInstanceRepository,
+        AppGateway.RegisterGatewayBootstrapSecretCommandHandler registerSecretHandler,
+        AppGateway.RevokeGatewayBootstrapSecretCommandHandler revokeSecretHandler,
+        AppGateway.AcquireGatewaySessionCommandHandler acquireSessionHandler)
     {
         _registerGatewayCommandHandler = registerGatewayCommandHandler;
         _getGatewayQueryHandler = getGatewayQueryHandler;
@@ -39,6 +47,9 @@ public class GatewaysController : BaseApiController
         _deleteGatewayCommandHandler = deleteGatewayCommandHandler;
         _deletionEligibilityQueryHandler = deletionEligibilityQueryHandler;
         _runtimeInstanceRepository = runtimeInstanceRepository;
+        _registerSecretHandler = registerSecretHandler;
+        _revokeSecretHandler = revokeSecretHandler;
+        _acquireSessionHandler = acquireSessionHandler;
     }
 
     [HttpGet]
@@ -201,7 +212,20 @@ public class GatewaysController : BaseApiController
             var command = new AppGateway.UpdateGatewayStatusCommand(
                 GatewayId.From(id),
                 status,
-                User.Identity?.Name ?? "system"
+                User.Identity?.Name ?? "system",
+                request.RegistrationGeneration,
+                request.SessionId,
+                request.SessionToken,
+                request.Inventory is null || request.InventorySequence is null ||
+                request.InventoryCollectedAtUtc is null || request.InventoryOutcome is null
+                    ? null
+                    : new AppInterfaces.GatewayInventoryReport(
+                        request.Inventory.Value.GetRawText(),
+                        request.InventoryOutcome,
+                        request.InventorySequence.Value,
+                        request.InventoryCollectedAtUtc.Value,
+                        ReadDiagnosticCodes(request.Inventory.Value)),
+                InventoryIsInvalid(request)
             );
 
             var result = await _updateGatewayStatusCommandHandler.HandleAsync(command);
@@ -211,6 +235,129 @@ public class GatewaysController : BaseApiController
         {
             return HandleError(ex);
         }
+    }
+
+
+    [HttpPut("{id}/bootstrap-secret")]
+    [Authorize(Policy = "perm:gateways.manage")]
+    public async Task<IActionResult> RegisterBootstrapSecret(
+        string id,
+        ApiDtos.RegisterGatewayBootstrapSecretRequest request)
+    {
+        try
+        {
+            await _registerSecretHandler.HandleAsync(
+                new AppGateway.RegisterGatewayBootstrapSecretCommand(
+                    GatewayId.From(id),
+                    request.Secret,
+                    request.Rotate,
+                    User.Identity?.Name ?? "system"));
+
+            return NoContent();
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex);
+        }
+    }
+
+    [HttpDelete("{id}/bootstrap-secret")]
+    [Authorize(Policy = "perm:gateways.manage")]
+    public async Task<IActionResult> RevokeBootstrapSecret(string id)
+    {
+        try
+        {
+            await _revokeSecretHandler.HandleAsync(
+                new AppGateway.RevokeGatewayBootstrapSecretCommand(
+                    GatewayId.From(id),
+                    User.Identity?.Name ?? "system"));
+
+            return NoContent();
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex);
+        }
+    }
+
+    [HttpPost("{id}/sessions")]
+    [AllowAnonymous]
+    public async Task<ActionResult<ApiDtos.GatewaySessionResponse>> AcquireSession(
+        string id,
+        ApiDtos.AcquireGatewaySessionRequest request)
+    {
+        try
+        {
+            var secret = Request.Headers["X-Gateway-Bootstrap-Secret"].FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(secret))
+            {
+                return Unauthorized(new { error = "X-Gateway-Bootstrap-Secret is required" });
+            }
+
+            var result = await _acquireSessionHandler.HandleAsync(
+                new AppGateway.AcquireGatewaySessionCommand(
+                    GatewayId.From(id),
+                    secret,
+                    request.RegistrationGeneration,
+                    request.Nonce,
+                    request.SessionId));
+
+            return Ok(new ApiDtos.GatewaySessionResponse(
+                result.SessionId!,
+                result.SessionToken,
+                result.RegistrationGeneration,
+                result.LeaseExpiresAtUtc ?? DateTimeOffset.UtcNow,
+                result.ProtocolMode.ToString()));
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex);
+        }
+    }
+
+
+    private static IReadOnlyList<string> ReadDiagnosticCodes(JsonElement inventory)
+    {
+        if (!inventory.TryGetProperty("diagnostics", out var diagnostics) ||
+            diagnostics.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return diagnostics.EnumerateArray()
+            .Where(item => item.ValueKind == JsonValueKind.Object)
+            .Select(item => item.TryGetProperty("code", out var code) ? code.GetString() : null)
+            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Select(code => code!)
+            .ToArray();
+    }
+
+    private static bool InventoryIsInvalid(ApiDtos.UpdateGatewayStatusRequest request)
+    {
+        if (request.Inventory is null || request.InventorySequence is null ||
+            request.InventoryCollectedAtUtc is null || request.InventoryOutcome is null)
+        {
+            return false;
+        }
+
+        if (request.InventorySequence.Value <= 0 ||
+            request.InventoryOutcome is not ("Complete" or "Partial" or "Failed") ||
+            request.Inventory.Value.ValueKind != JsonValueKind.Object ||
+            !request.Inventory.Value.TryGetProperty("plugins", out var plugins) ||
+            plugins.ValueKind != JsonValueKind.Array)
+        {
+            return true;
+        }
+
+        if (!request.Inventory.Value.TryGetProperty("outcome", out var outcome) ||
+            outcome.ValueKind != JsonValueKind.String ||
+            outcome.GetString() != request.InventoryOutcome)
+        {
+            return true;
+        }
+
+        return !request.Inventory.Value.TryGetProperty("collectedAtUtc", out var collectedAt) ||
+               collectedAt.ValueKind != JsonValueKind.String;
     }
 
     private static ApiDtos.GatewayResponse MapToResponse(AppGateway.GatewayResponse gateway)

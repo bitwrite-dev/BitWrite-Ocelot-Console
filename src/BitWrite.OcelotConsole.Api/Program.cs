@@ -34,6 +34,7 @@ using Microsoft.Extensions.DependencyInjection;
 using StackExchange.Redis;
 using AppInterfaces = BitWrite.OcelotConsole.Application.Interfaces;
 using AppRole = BitWrite.OcelotConsole.Domain.Aggregates.Role.Role;
+using AppRuntime = BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using DomainServices = BitWrite.OcelotConsole.Domain.Services;
 using Infra = BitWrite.OcelotConsole.Infrastructure;
 using InfraAdapters = BitWrite.OcelotConsole.Infrastructure.Adapters;
@@ -306,6 +307,15 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddSingleton(bootstrapOptions);
             builder.Services.AddScoped<BootstrapInitialAdminCommandHandler>();
             builder.Services.AddHostedService<BootstrapInitialAdminHostedService>();
+            // Gateway session and bootstrap-secret contracts.
+            builder.Services.AddSingleton(new GatewayBootstrapOptions(
+                builder.Configuration["Gateway:SessionPepper"] ?? string.Empty));
+            builder.Services.AddSingleton<AppInterfaces.IGatewaySessionRepository, RedisGatewaySessionRepository>();
+            builder.Services.AddSingleton<AppRuntime.IGatewayInventoryReadService, GatewayInventoryReadService>();
+            builder.Services.AddScoped<RegisterGatewayBootstrapSecretCommandHandler>();
+            builder.Services.AddScoped<RevokeGatewayBootstrapSecretCommandHandler>();
+            builder.Services.AddScoped<AcquireGatewaySessionCommandHandler>();
+
             // Gateway UseCase Handlers
             builder.Services.AddScoped<RegisterGatewayCommandHandler>();
             builder.Services.AddScoped<GetGatewayQueryHandler>();

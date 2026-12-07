@@ -15,6 +15,12 @@ public interface IGatewaysClient
     Task<GatewayResponse> CreateGatewayAsync(CreateGatewayRequest request, CancellationToken cancellationToken = default);
     Task<GatewayResponse> UpdateGatewayAsync(string id, UpdateGatewayRequest request, CancellationToken cancellationToken = default);
     Task<GatewayResponse> UpdateGatewayStatusAsync(string id, UpdateGatewayStatusRequest request, CancellationToken cancellationToken = default);
+
+    Task<GatewaySessionResponse> AcquireSessionAsync(
+        string id,
+        AcquireGatewaySessionRequest request,
+        string bootstrapSecret,
+        CancellationToken cancellationToken = default);
 }
 
 public class GatewaysClient : IGatewaysClient
@@ -51,4 +57,18 @@ public class GatewaysClient : IGatewaysClient
     {
         return await _client.PatchAsync<GatewayResponse, UpdateGatewayStatusRequest>($"api/v1/gateways/{id}/status", request, cancellationToken);
     }
+    public async Task<GatewaySessionResponse> AcquireSessionAsync(
+        string id,
+        AcquireGatewaySessionRequest request,
+        string bootstrapSecret,
+        CancellationToken cancellationToken = default)
+    {
+        return await _client.PostAsync<GatewaySessionResponse, AcquireGatewaySessionRequest>(
+            $"api/v1/gateways/{Uri.EscapeDataString(id)}/sessions",
+            request,
+            "X-Gateway-Bootstrap-Secret",
+            bootstrapSecret,
+            cancellationToken);
+    }
+
 }

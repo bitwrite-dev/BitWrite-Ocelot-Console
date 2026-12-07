@@ -1,6 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Application.UseCases.Gateway;
 using BitWrite.OcelotConsole.Domain.Events;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using DomainGateway = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
@@ -11,57 +11,93 @@ public class UpdateGatewayStatusCommandHandler
 {
     private readonly IGatewayRepository _gatewayRepository;
     private readonly IDomainEventDispatcher _eventDispatcher;
+    private readonly IGatewaySessionRepository? _sessions;
 
     public UpdateGatewayStatusCommandHandler(
         IGatewayRepository gatewayRepository,
-        IDomainEventDispatcher eventDispatcher)
+        IDomainEventDispatcher eventDispatcher,
+        IGatewaySessionRepository? sessions = null)
     {
         _gatewayRepository = gatewayRepository;
         _eventDispatcher = eventDispatcher;
+        _sessions = sessions;
     }
 
-    public async Task<GatewayResponse?> HandleAsync(UpdateGatewayStatusCommand command, CancellationToken cancellationToken = default)
+    public async Task<GatewayResponse?> HandleAsync(
+        UpdateGatewayStatusCommand command,
+        CancellationToken cancellationToken = default)
     {
         var gateway = await _gatewayRepository.GetAsync(command.Id, cancellationToken);
         if (gateway == null)
             return null;
 
-        // Update status
-        gateway.SetStatus(command.Status);
+        var statusValue = command.Status.Value;
+        RuntimeStatus? previousStatus = null;
 
-        // Persist
-        await _gatewayRepository.UpdateAsync(gateway, cancellationToken);
-
-        // Dispatch domain events
-        foreach (var domainEvent in gateway.DomainEvents)
+        if (_sessions is not null)
         {
-            await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
+            if (command.HasSessionCredentials &&
+                (command.RegistrationGeneration is null ||
+                 string.IsNullOrWhiteSpace(command.SessionId) ||
+                 command.SessionToken is null))
+            {
+                throw new DomainException(
+                    "A session-aware heartbeat requires RegistrationGeneration, SessionId and SessionToken.",
+                    "GATEWAY_SESSION_CREDENTIALS_INVALID");
+            }
+
+            var result = await _sessions.RecordHeartbeatAsync(
+                command.Id,
+                statusValue,
+                command.RegistrationGeneration,
+                command.SessionId,
+                command.SessionToken,
+                command.Inventory,
+                command.InventoryInvalid,
+                cancellationToken);
+
+            if (!result.Accepted)
+            {
+                throw new DomainException(
+                    $"Gateway heartbeat was rejected: {result.RejectedCode}.",
+                    result.RejectedCode ?? "GATEWAY_HEARTBEAT_CONFLICT");
+            }
+
+            previousStatus = result.PreviousStatus;
         }
-        gateway.ClearDomainEvents();
+        else
+        {
+            previousStatus = gateway.Status;
+            gateway.SetStatus(command.Status);
+            await _gatewayRepository.UpdateAsync(gateway, cancellationToken);
+        }
 
-        // Dispatch audit event
-        var auditEvent = new AuditRecorded(
-            command.InitiatedBy,
-            "UpdateGatewayStatus",
-            "Gateway",
-            gateway.Id.Value.ToString(),
-            "Success"
-        );
-        await _eventDispatcher.DispatchAsync(auditEvent, cancellationToken);
+        if (previousStatus is not null && previousStatus != command.Status)
+        {
+            await _eventDispatcher.DispatchAsync(
+                new GatewayStatusChanged(
+                    command.Id,
+                    previousStatus.Value,
+                    statusValue),
+                cancellationToken);
+        }
 
-        return MapToResponse(gateway);
-    }
+        await _eventDispatcher.DispatchAsync(
+            new AuditRecorded(
+                command.InitiatedBy,
+                "UpdateGatewayStatus",
+                "Gateway",
+                command.Id.Value.ToString(),
+                "Success"),
+            cancellationToken);
 
-    private static GatewayResponse MapToResponse(DomainGateway gateway)
-    {
         return new GatewayResponse(
-            gateway.Id,
+            command.Id,
             gateway.Name,
             gateway.Description,
-            gateway.Status,
+            command.Status,
             gateway.CreatedAt,
-            gateway.UpdatedAt,
-            gateway.LastHeartbeat
-        );
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow);
     }
 }

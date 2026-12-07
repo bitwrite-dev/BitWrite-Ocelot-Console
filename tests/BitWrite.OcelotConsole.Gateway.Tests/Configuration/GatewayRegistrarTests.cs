@@ -1,4 +1,6 @@
 using System.Net;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
+using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -55,6 +57,7 @@ public class GatewayRegistrarTests
 
     private GatewayRegistrar NewRegistrar(
         PublishedEnvironment? environment = null,
+        IRuntimePluginInventoryCollector? collector = null,
         params (string Key, string Value)[] settings)
     {
         var multiplexer = new Mock<IConnectionMultiplexer>();
@@ -66,7 +69,8 @@ public class GatewayRegistrarTests
             multiplexer.Object,
             environment ?? PublishedEnvironment.For("Production"),
             Configuration(settings),
-            NullLogger<GatewayRegistrar>.Instance);
+            NullLogger<GatewayRegistrar>.Instance,
+            collector);
     }
 
     private static IConfiguration Configuration(params (string Key, string Value)[] settings) =>
@@ -189,6 +193,56 @@ public class GatewayRegistrarTests
         _controlPlane.Reports.Should().HaveCount(1);
     }
 
+    [Fact]
+    public async Task BeatAsync_WithBootstrapSecret_AcquiresSessionBeforeReporting()
+    {
+        var registrar = NewRegistrar(
+            settings:
+            [
+                ("Gateway:NodeName", "session-node"),
+                ("Gateway:BootstrapSecret", "deployment-secret"),
+            ]);
+
+        await registrar.BeatAsync(CancellationToken.None);
+
+        _controlPlane.AcquiredNonces.Should().ContainSingle();
+        _controlPlane.AcquiredSecrets.Should().Equal("deployment-secret");
+        _controlPlane.SessionReports.Should().ContainSingle();
+        _controlPlane.Reports.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BeatAsync_WithInventoryCollector_SendsCompleteInventory()
+    {
+        var collector = new StubInventoryCollector();
+        var registrar = NewRegistrar(
+            collector: collector,
+            settings:
+            [
+                ("Gateway:NodeName", "inventory-node"),
+                ("Gateway:BootstrapSecret", "deployment-secret"),
+            ]);
+
+        await registrar.BeatAsync(CancellationToken.None);
+        await registrar.BeatAsync(CancellationToken.None);
+
+        _controlPlane.Inventories.Should().HaveCount(2);
+        _controlPlane.Inventories[0].Outcome.Should().Be("Complete");
+        _controlPlane.Inventories[0].Sequence.Should().Be(1);
+        _controlPlane.Inventories[1].Sequence.Should().Be(2);
+        _controlPlane.Inventories.Should().OnlyContain(item => item.Json.Contains("\"outcome\":\"Complete\""));
+    }
+
+    private sealed class StubInventoryCollector : IRuntimePluginInventoryCollector
+    {
+        public ValueTask<RuntimePluginInventorySnapshot> CollectAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new RuntimePluginInventorySnapshot(
+                DateTimeOffset.UtcNow,
+                RuntimeCollectionOutcome.Complete,
+                [],
+                []));
+    }
+
     /// <summary>What the control plane hears, recorded rather than stubbed away.</summary>
     private sealed class FakeControlPlane : IControlPlaneClient
     {
@@ -197,6 +251,10 @@ public class GatewayRegistrarTests
 
         public List<string> Registered { get; } = new();
         public List<string> Reports { get; } = new();
+        public List<string> AcquiredNonces { get; } = new();
+        public List<string> AcquiredSecrets { get; } = new();
+        public List<string> SessionReports { get; } = new();
+        public List<GatewayInventoryWire> Inventories { get; } = new();
         public Exception? RegistrationFailure { get; set; }
         public bool GatewayDeleted { get; set; }
 
@@ -217,6 +275,35 @@ public class GatewayRegistrarTests
                 throw new HttpRequestException("gone", null, HttpStatusCode.NotFound);
 
             Reports.Add(gatewayId);
+            return Task.CompletedTask;
+        }
+
+        public Task<GatewaySessionCredentials> AcquireSessionAsync(
+            string gatewayId,
+            long registrationGeneration,
+            string nonce,
+            string sessionId,
+            string bootstrapSecret,
+            CancellationToken cancellationToken)
+        {
+            AcquiredNonces.Add(nonce);
+            AcquiredSecrets.Add(bootstrapSecret);
+            return Task.FromResult(new GatewaySessionCredentials(sessionId, 1, registrationGeneration));
+        }
+
+        public Task ReportSessionStatusAsync(
+            string gatewayId,
+            string status,
+            GatewaySessionCredentials session,
+            GatewayInventoryWire? inventory,
+            CancellationToken cancellationToken)
+        {
+            SessionReports.Add(gatewayId);
+            if (inventory is not null)
+            {
+                Inventories.Add(inventory);
+            }
+
             return Task.CompletedTask;
         }
 
