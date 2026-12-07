@@ -1,3 +1,4 @@
+using System.Reflection;
 using BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 using BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
@@ -709,20 +710,23 @@ public class RuntimeInstanceAggregateTests
     public void Register_ShouldCreateInstance()
     {
         var gatewayId = GatewayId.New();
-        var capabilities = new List<string> { "http", "https" };
 
-        var instance = RuntimeInstance.Register(gatewayId, "Test Gateway", capabilities);
+        var instance = RuntimeInstance.Register(gatewayId, "Test Gateway");
 
         instance.GatewayId.Should().Be(gatewayId);
         instance.Status.Should().Be(RuntimeStatus.Connecting);
-        instance.Capabilities.Should().BeEquivalentTo(capabilities);
+        instance.GetType().GetProperty("Capabilities").Should().BeNull();
     }
 
     [Fact]
-    public void Register_ShouldThrowOnNoCapabilities()
+    public void RuntimeInstanceDoesNotExposeLegacyCapabilities()
     {
-        var act = () => RuntimeInstance.Register(GatewayId.New(), "Test Gateway", new List<string>());
-        act.Should().Throw<DomainException>();
+        var instance = RuntimeInstance.Register(GatewayId.New(), "Test Gateway");
+
+        typeof(RuntimeInstance).GetProperty("Capabilities").Should().BeNull();
+        instance.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Select(field => field.Name)
+            .Should().NotContain("_capabilities");
     }
 
     [Fact]
@@ -797,7 +801,6 @@ public class RuntimeInstanceAggregateTests
     {
         return RuntimeInstance.Register(
             GatewayId.New(),
-            "Test Gateway",
-            new List<string> { "http" });
+            "Test Gateway");
     }
 }

@@ -229,9 +229,7 @@ public class RuntimeAdapter : BackgroundService
                 {
                     runtimeInstance = RuntimeInstance.Register(
                         _gatewayId,
-                        _nodeName,
-                        ResolveCapabilities(capabilityResolver, ocelotVersion),
-                        string.Empty);
+                        _nodeName);
                 }
                 runtimeInstance.RecordHeartbeat();
                 runtimeInstance.RecordConfigApplied(version);
@@ -260,23 +258,6 @@ public class RuntimeAdapter : BackgroundService
                 await Task.Delay(_retryInterval * retryCount, cancellationToken);
             }
         }
-    }
-
-    private List<string> ResolveCapabilities(IOcelotCapabilityResolver capabilityResolver, OcelotVersion ocelotVersion)
-    {
-        var capabilities = capabilityResolver
-            .ResolveEffectiveCapabilities(ocelotVersion, Array.Empty<string>())
-            .Select(c => c.Value)
-            .ToList();
-
-        if (capabilities.Count == 0)
-        {
-            throw new InvalidOperationException(
-                $"No Ocelot capabilities resolved for version {ocelotVersion}; " +
-                "cannot register the runtime instance");
-        }
-
-        return capabilities;
     }
 
     private async Task RollbackToKnownGoodAsync(CancellationToken cancellationToken)

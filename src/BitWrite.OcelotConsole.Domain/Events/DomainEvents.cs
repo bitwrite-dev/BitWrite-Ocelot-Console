@@ -97,7 +97,7 @@ public record PublicationRolledBack(PublicationId PublicationId, SnapshotVersion
 // Gateway runtime events
 public record GatewayConfigurationApplied(GatewayId GatewayId, SnapshotVersion Version) : DomainEvent;
 public record GatewaySynchronizationFailed(GatewayId GatewayId, SnapshotVersion Version, string Error) : DomainEvent;
-public record RuntimeInstanceRegistered(GatewayId GatewayId, string Capabilities) : DomainEvent;
+public record RuntimeInstanceRegistered(GatewayId GatewayId) : DomainEvent;
 public record RuntimeHeartbeatReceived(GatewayId GatewayId) : DomainEvent;
 
 // Plugin events

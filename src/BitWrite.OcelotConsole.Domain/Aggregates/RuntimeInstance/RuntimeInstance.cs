@@ -12,7 +12,6 @@ namespace BitWrite.OcelotConsole.Domain.Aggregates.RuntimeInstance;
 public class RuntimeInstance
 {
     private readonly List<DomainEvent> _domainEvents = new();
-    private readonly List<string> _capabilities = new();
     private readonly List<string> _activeRoutes = new();
 
     public GatewayId GatewayId { get; private set; } = null!;
@@ -25,7 +24,6 @@ public class RuntimeInstance
     public DateTimeOffset? LastConfigApplied { get; private set; }
     public Dictionary<string, string> RuntimeInfo { get; private set; } = new();
 
-    public IReadOnlyList<string> Capabilities => _capabilities.AsReadOnly();
     public IReadOnlyList<string> ActiveRoutes => _activeRoutes.AsReadOnly();
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
@@ -37,12 +35,8 @@ public class RuntimeInstance
     public static RuntimeInstance Register(
         GatewayId gatewayId,
         string name,
-        IReadOnlyList<string> capabilities,
         string correlationId = "")
     {
-        if (capabilities == null || capabilities.Count == 0)
-            throw new DomainException("Runtime instance must have at least one capability", "NO_CAPABILITIES");
-
         var instance = new RuntimeInstance
         {
             GatewayId = gatewayId,
@@ -51,9 +45,7 @@ public class RuntimeInstance
             LastHeartbeat = DateTimeOffset.UtcNow
         };
 
-        instance._capabilities.AddRange(capabilities);
-
-        instance.AddDomainEvent(new RuntimeInstanceRegistered(gatewayId, string.Join(",", capabilities)));
+        instance.AddDomainEvent(new RuntimeInstanceRegistered(gatewayId));
         return instance;
     }
 
@@ -72,7 +64,6 @@ public class RuntimeInstance
     public static RuntimeInstance Reconstitute(
         GatewayId gatewayId,
         string name,
-        IReadOnlyList<string> capabilities,
         RuntimeStatus status,
         DateTimeOffset lastHeartbeat,
         SnapshotVersion? currentVersion = null,
@@ -89,12 +80,6 @@ public class RuntimeInstance
             LastSynchronized = lastSynchronized,
             LastConfigApplied = lastConfigApplied
         };
-
-        foreach (var capability in capabilities)
-        {
-            if (!string.IsNullOrWhiteSpace(capability))
-                instance._capabilities.Add(capability.Trim());
-        }
 
         return instance;
     }

@@ -49,7 +49,6 @@ public class RedisRuntimeInstanceRepository : RedisRepositoryBase, IRuntimeInsta
         return RuntimeInstance.Reconstitute(
             gatewayId,
             instance.Name ?? gatewayId.Value.ToString(),
-            Array.Empty<string>(),
             RuntimeStatus.TryParse(instance.Status, out var status)
                 ? status
                 : RuntimeStatus.Disconnected,

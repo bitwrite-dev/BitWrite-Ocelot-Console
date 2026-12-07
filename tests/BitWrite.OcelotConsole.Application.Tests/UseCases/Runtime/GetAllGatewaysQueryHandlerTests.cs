@@ -67,9 +67,7 @@ public class GetAllGatewaysQueryHandlerTests
     private static RuntimeInstance Registered() =>
         RuntimeInstance.Register(
             GatewayId.From(GatewayGuid),
-            "Test Gateway",
-            new[] { "Config", "Routes" },
-            string.Empty);
+            "Test Gateway");
 
     private static RedisValue HeartbeatJson() =>
         JsonSerializer.Serialize(new
@@ -132,7 +130,6 @@ public class GetAllGatewaysQueryHandlerTests
         var stale = RuntimeInstance.Reconstitute(
             GatewayId.From(GatewayGuid),
             "Stale Gateway",
-            new[] { "Config" },
             RuntimeStatus.Synchronized,
             DateTimeOffset.UtcNow.AddMinutes(-5));
         _instances
@@ -151,7 +148,6 @@ public class GetAllGatewaysQueryHandlerTests
         var fresh = RuntimeInstance.Reconstitute(
             GatewayId.From(GatewayGuid),
             "Fresh Gateway",
-            new[] { "Config" },
             RuntimeStatus.Synchronized,
             DateTimeOffset.UtcNow.AddSeconds(-10));
         _instances
@@ -169,7 +165,6 @@ public class GetAllGatewaysQueryHandlerTests
         var staleRuntime = RuntimeInstance.Reconstitute(
             GatewayId.From(GatewayGuid),
             "Gateway",
-            new[] { "Config" },
             RuntimeStatus.Synchronized,
             DateTimeOffset.UtcNow.AddMinutes(-5));
         var node = DomainGateway.Reconstitute(
