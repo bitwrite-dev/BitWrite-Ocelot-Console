@@ -44,7 +44,17 @@ internal sealed class FakeRuntimePluginCatalog : IRuntimePluginCatalog
 
     public IReadOnlyList<PluginManifest> Manifests => _manifests;
 
+    public IReadOnlyList<RuntimePluginPackageInfo> Packages => [];
+
     public Dictionary<string, IRuntimeCapability> Capabilities { get; } = new(StringComparer.Ordinal);
+
+    public bool TryGetPackage(
+        PluginId pluginId,
+        [NotNullWhen(true)] out RuntimePluginPackageInfo? package)
+    {
+        package = null;
+        return false;
+    }
 
     public void AddManifest(PluginManifest manifest) => _manifests.Add(manifest);
 
