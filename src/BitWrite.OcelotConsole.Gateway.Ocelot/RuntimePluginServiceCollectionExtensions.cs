@@ -96,6 +96,8 @@ public static class RuntimePluginServiceCollectionExtensions
             provider.GetRequiredService<RuntimeExtensionRegistry>(),
             provider));
 
+        services.TryAddSingleton<IRuntimePluginInventoryCollector, RuntimePluginInventoryCollector>();
+
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, RuntimePluginLifecycleHost>());
     }
