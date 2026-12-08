@@ -33,21 +33,24 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
 {
     private readonly IReadOnlyList<PluginManifest> _manifestSnapshots;
     private readonly IReadOnlyDictionary<string, PluginManifest> _manifestsById;
-    private readonly IReadOnlyDictionary<string, IRuntimeCapability> _capabilitiesById;
+    private readonly IReadOnlyDictionary<(string PluginId, string CapabilityId), IRuntimeCapability> _capabilitiesByCompositeId;
     private readonly IReadOnlyDictionary<string, RuntimePluginPackageInfo> _packagesById;
+    private readonly CapabilityDependencyValidationResult? _capabilityComposition;
 
     private RuntimePluginCatalog(
         IReadOnlyList<PluginManifest> manifestSnapshots,
         IReadOnlyList<RuntimePluginPackageInfo> packages,
         IReadOnlyDictionary<string, PluginManifest> manifestsById,
-        IReadOnlyDictionary<string, IRuntimeCapability> capabilitiesById,
-        IReadOnlyDictionary<string, RuntimePluginPackageInfo> packagesById)
+        IReadOnlyDictionary<(string PluginId, string CapabilityId), IRuntimeCapability> capabilitiesByCompositeId,
+        IReadOnlyDictionary<string, RuntimePluginPackageInfo> packagesById,
+        CapabilityDependencyValidationResult? capabilityComposition)
     {
         _manifestSnapshots = manifestSnapshots;
         Packages = packages;
         _manifestsById = manifestsById;
-        _capabilitiesById = capabilitiesById;
+        _capabilitiesByCompositeId = capabilitiesByCompositeId;
         _packagesById = packagesById;
+        _capabilityComposition = capabilityComposition;
     }
 
     /// <summary>
@@ -66,6 +69,11 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
     /// ordered by Plugin ID.
     /// </summary>
     public IReadOnlyList<RuntimePluginPackageInfo> Packages { get; }
+
+    /// <summary>
+    /// Gets the validated Capability composition result.
+    /// </summary>
+    public CapabilityDependencyValidationResult? CapabilityComposition => _capabilityComposition;
 
     /// <summary>
     /// Builds an immutable catalog from explicit Runtime Plugin registrations.
@@ -96,10 +104,11 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
 
         ValidatePluginDependencies(candidates, diagnostics);
         ValidateUniqueRuntimeCapabilityIds(candidates, diagnostics);
-        ValidateCapabilityComposition(candidates, diagnostics);
+
+        var compositionResult = ValidateCapabilityComposition(candidates, diagnostics);
         EnsureNoErrors(diagnostics);
 
-        return Build(candidates);
+        return Build(candidates, compositionResult);
     }
 
     /// <inheritdoc />
@@ -125,12 +134,14 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
 
     /// <inheritdoc />
     public bool TryGetCapability(
+        PluginId pluginId,
         CapabilityId capabilityId,
         [NotNullWhen(true)] out IRuntimeCapability? capability)
     {
+        ArgumentNullException.ThrowIfNull(pluginId);
         ArgumentNullException.ThrowIfNull(capabilityId);
 
-        return _capabilitiesById.TryGetValue(capabilityId.Value, out capability);
+        return _capabilitiesByCompositeId.TryGetValue((pluginId.Value, capabilityId.Value), out capability);
     }
 
     /// <summary>
@@ -328,7 +339,7 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
         List<RuntimePluginCandidate> candidates,
         List<PluginDiagnostic> diagnostics)
     {
-        var owners = new Dictionary<string, PluginId>(StringComparer.Ordinal);
+        var owners = new Dictionary<(string PluginId, string CapabilityId), PluginId>();
 
         foreach (var candidate in candidates)
         {
@@ -339,11 +350,13 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
                     continue;
                 }
 
-                if (!owners.TryAdd(capability.Id.Value, candidate.PluginId))
+                var compositeKey = (candidate.PluginId.Value, capability.Id.Value);
+
+                if (!owners.TryAdd(compositeKey, candidate.PluginId))
                 {
                     diagnostics.Add(CreateDiagnostic(
-                        PluginDiagnosticCodes.DuplicateCapabilityProvider,
-                        $"Capability '{capability.Id}' is provided by Plugin '{owners[capability.Id.Value]}' and Plugin '{candidate.PluginId}'. Capability identities must be unique across registered Runtime Plugins.",
+                        PluginDiagnosticCodes.DuplicateCapabilityId,
+                        $"Plugin '{candidate.PluginId}' registers Runtime Capability '{capability.Id}' more than once.",
                         candidate.PluginId,
                         capability.Id));
                 }
@@ -351,7 +364,7 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
         }
     }
 
-    private static void ValidateCapabilityComposition(
+    private static CapabilityDependencyValidationResult ValidateCapabilityComposition(
         List<RuntimePluginCandidate> candidates,
         List<PluginDiagnostic> diagnostics)
     {
@@ -360,9 +373,13 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
 
         diagnostics.AddRange(
             result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+
+        return result;
     }
 
-    private static RuntimePluginCatalog Build(List<RuntimePluginCandidate> candidates)
+    private static RuntimePluginCatalog Build(
+        List<RuntimePluginCandidate> candidates,
+        CapabilityDependencyValidationResult compositionResult)
     {
         var ordered = candidates
             .OrderBy(candidate => candidate.PluginId.Value, StringComparer.Ordinal)
@@ -383,7 +400,7 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
 
         var manifestsById = new Dictionary<string, PluginManifest>(StringComparer.Ordinal);
         var packagesById = new Dictionary<string, RuntimePluginPackageInfo>(StringComparer.Ordinal);
-        var capabilitiesById = new Dictionary<string, IRuntimeCapability>(StringComparer.Ordinal);
+        var capabilitiesByCompositeId = new Dictionary<(string PluginId, string CapabilityId), IRuntimeCapability>();
 
         for (var index = 0; index < ordered.Length; index++)
         {
@@ -395,7 +412,7 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
                          capability => capability.Id.Value,
                          StringComparer.Ordinal))
             {
-                capabilitiesById.TryAdd(capability.Id.Value, capability);
+                capabilitiesByCompositeId.TryAdd((candidate.PluginId.Value, capability.Id.Value), capability);
             }
         }
 
@@ -403,8 +420,9 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
             manifestSnapshots,
             packages,
             new ReadOnlyDictionary<string, PluginManifest>(manifestsById),
-            new ReadOnlyDictionary<string, IRuntimeCapability>(capabilitiesById),
-            new ReadOnlyDictionary<string, RuntimePluginPackageInfo>(packagesById));
+            new ReadOnlyDictionary<(string PluginId, string CapabilityId), IRuntimeCapability>(capabilitiesByCompositeId),
+            new ReadOnlyDictionary<string, RuntimePluginPackageInfo>(packagesById),
+            compositionResult);
     }
 
     private static PluginManifest SnapshotManifest(PluginManifest manifest) => new()

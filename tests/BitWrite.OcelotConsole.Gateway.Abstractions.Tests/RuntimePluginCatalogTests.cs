@@ -13,7 +13,7 @@ public sealed class RuntimePluginCatalogTests
         catalog.Manifests.Should().BeEmpty();
         catalog.Packages.Should().BeEmpty();
         catalog.TryGetManifest(TestData.PluginId, out _).Should().BeFalse();
-        catalog.TryGetCapability(TestData.CapabilityId, out _).Should().BeFalse();
+        catalog.TryGetCapability(TestData.PluginId, TestData.CapabilityId, out _).Should().BeFalse();
     }
 
     [Fact]
@@ -50,15 +50,16 @@ public sealed class RuntimePluginCatalogTests
     {
         var plugin = CreatePlugin("com.example.lookup");
         var capabilityId = CapabilityId.Create("com.example.lookup.cap");
+        var pluginId = PluginId.Create("com.example.lookup");
 
         var catalog = RuntimePluginCatalog.Create([plugin]);
 
-        catalog.TryGetManifest(PluginId.Create("com.example.lookup"), out var manifest)
+        catalog.TryGetManifest(pluginId, out var manifest)
             .Should().BeTrue();
         manifest.Should().NotBeSameAs(plugin.Manifest);
         manifest.Should().BeEquivalentTo(plugin.Manifest);
 
-        catalog.TryGetCapability(capabilityId, out var capability)
+        catalog.TryGetCapability(pluginId, capabilityId, out var capability)
             .Should().BeTrue();
         capability.Should().BeSameAs(plugin.RuntimeCapabilities[0]);
 
@@ -66,7 +67,7 @@ public sealed class RuntimePluginCatalogTests
             .Should().BeFalse();
         missingManifest.Should().BeNull();
 
-        catalog.TryGetCapability(CapabilityId.Create("com.example.missing"), out var missingCapability)
+        catalog.TryGetCapability(PluginId.Create("com.example.missing"), CapabilityId.Create("com.example.missing"), out var missingCapability)
             .Should().BeFalse();
         missingCapability.Should().BeNull();
     }
@@ -378,7 +379,30 @@ public sealed class RuntimePluginCatalogTests
     }
 
     [Fact]
-    public void Create_RejectsDuplicateCapabilityProviderAcrossPlugins()
+    public void Create_RejectsDuplicateCompositeCapabilityIdentity()
+    {
+        const string sharedCapability = "com.example.shared.capability";
+
+        // Register the same Plugin with the same CapabilityId twice in one call - should fail
+        IRuntimePlugin[] registrations =
+        [
+            CreatePlugin(
+                "com.example.provider-a",
+                declaredCapabilityIds: [sharedCapability],
+                implementedCapabilityIds: [sharedCapability, sharedCapability]), // Duplicate within same plugin
+        ];
+
+        var act = () => RuntimePluginCatalog.Create(registrations);
+
+        var exception = act.Should().Throw<RuntimePluginRegistrationException>().Which;
+        exception.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == PluginDiagnosticCodes.DuplicateCapabilityId);
+        exception.Message.Should().Contain("provider-a");
+        exception.Message.Should().Contain(sharedCapability);
+    }
+
+    [Fact]
+    public void Create_AllowsSameCapabilityIdInDifferentPlugins()
     {
         const string sharedCapability = "com.example.shared.capability";
         IRuntimePlugin[] registrations =
@@ -388,16 +412,23 @@ public sealed class RuntimePluginCatalogTests
                 declaredCapabilityIds: [sharedCapability],
                 implementedCapabilityIds: [sharedCapability]),
             CreatePlugin(
-                "com.example.provider-b",
+                "com.example.provider-b", // Different PluginId - should succeed
                 declaredCapabilityIds: [sharedCapability],
                 implementedCapabilityIds: [sharedCapability]),
         ];
 
         var act = () => RuntimePluginCatalog.Create(registrations);
 
-        var exception = act.Should().Throw<RuntimePluginRegistrationException>().Which;
-        exception.Diagnostics.Should().Contain(diagnostic =>
-            diagnostic.Code == PluginDiagnosticCodes.DuplicateCapabilityProvider);
+        act.Should().NotThrow();
+        var catalog = RuntimePluginCatalog.Create(registrations);
+        catalog.Manifests.Should().HaveCount(2);
+
+        // Both capabilities should be accessible via composite lookup
+        catalog.TryGetCapability(PluginId.Create("com.example.provider-a"), CapabilityId.Create(sharedCapability), out var capA).Should().BeTrue();
+        catalog.TryGetCapability(PluginId.Create("com.example.provider-b"), CapabilityId.Create(sharedCapability), out var capB).Should().BeTrue();
+        capA.Should().NotBeNull();
+        capB.Should().NotBeNull();
+        capA.Should().NotBeSameAs(capB);
     }
 
     [Fact]

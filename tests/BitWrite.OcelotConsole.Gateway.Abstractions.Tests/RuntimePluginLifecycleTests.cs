@@ -62,25 +62,23 @@ public sealed class RuntimePluginLifecycleTests
     }
 
     [Fact]
-    public async Task Start_HonorsRequiredPluginDependencies()
+    public async Task Start_HonorsRequiredCapabilityDependencies()
     {
         var log = new List<string>();
         var dependent = CreateCapability("com.example.aaa.cap", log);
         var dependency = CreateCapability("com.example.bbb.cap", log);
 
-        // 'com.example.aaa' sorts first by ID but depends on 'com.example.bbb',
-        // which must activate first.
+        // 'com.example.aaa' depends on 'com.example.bbb' via explicit Capability dependency
         var dependentPlugin = CreatePlugin(
             "com.example.aaa",
             [dependent],
-            dependencies:
+            dependencies: null,
+            descriptors:
             [
-                new PluginDependency
-                {
-                    PluginId = "com.example.bbb",
-                    MinimumVersion = "1.0.0",
-                    IsOptional = false,
-                },
+                CreateDescriptor(
+                    "com.example.aaa.cap",
+                    dependsOnPluginId: "com.example.bbb",
+                    dependsOnCapabilityId: "com.example.bbb.cap"),
             ]);
         var dependencyPlugin = CreatePlugin("com.example.bbb", [dependency]);
 
@@ -356,12 +354,14 @@ public sealed class RuntimePluginLifecycleTests
     [Fact]
     public async Task OrderingCycle_IsRejected()
     {
-        var log = new List<string>();
-        var first = CreateCapability("com.example.cycle-one.cap", log);
-        var second = CreateCapability("com.example.cycle-two.cap", log);
-        var fakeCatalog = new FakeRuntimePluginCatalog();
-        fakeCatalog.AddManifest(CreateManifest(
+        // Cycle should be detected at Catalog creation time via CapabilityDependencyValidator
+        var first = CreateCapability("com.example.cycle-one.cap", new List<string>());
+        var second = CreateCapability("com.example.cycle-two.cap", new List<string>());
+
+        var plugin = CreatePlugin(
             "com.example.plugin",
+            [first, second],
+            descriptors:
             [
                 CreateDescriptor(
                     "com.example.cycle-one.cap",
@@ -371,22 +371,12 @@ public sealed class RuntimePluginLifecycleTests
                     "com.example.cycle-two.cap",
                     afterPluginId: "com.example.plugin",
                     afterCapabilityId: "com.example.cycle-one.cap"),
-            ]));
-        fakeCatalog.Capabilities["com.example.cycle-one.cap"] = first;
-        fakeCatalog.Capabilities["com.example.cycle-two.cap"] = second;
-        var lifecycle = new RuntimePluginLifecycle(
-            TestData.Gateway,
-            RuntimeConfiguration.Empty,
-            fakeCatalog,
-            new RuntimeDiagnostics(),
-            new RuntimeServiceRegistry(),
-            new RuntimeExtensionRegistry(),
-            new FakeServiceProvider());
+            ]);
 
-        var act = async () => await lifecycle.ConfigureAsync(CancellationToken.None);
+        var act = () => RuntimePluginCatalog.Create([plugin]);
 
-        var exception = await act.Should().ThrowAsync<RuntimePluginRegistrationException>();
-        exception.Which.Diagnostics.Should().Contain(
+        var exception = act.Should().Throw<RuntimePluginRegistrationException>().Which;
+        exception.Diagnostics.Should().Contain(
             diagnostic => diagnostic.Code == PluginDiagnosticCodes.CapabilityCompositionCycle);
     }
 
@@ -426,7 +416,9 @@ public sealed class RuntimePluginLifecycleTests
         string? afterPluginId = null,
         string? afterCapabilityId = null,
         string? beforePluginId = null,
-        string? beforeCapabilityId = null)
+        string? beforeCapabilityId = null,
+        string? dependsOnPluginId = null,
+        string? dependsOnCapabilityId = null)
     {
         var ordering = afterCapabilityId is null && beforeCapabilityId is null
             ? null
@@ -454,6 +446,22 @@ public sealed class RuntimePluginLifecycleTests
                     ],
             };
 
+        var dependencies = dependsOnPluginId is null || dependsOnCapabilityId is null
+            ? null
+            : new List<CapabilityDependency>
+            {
+                new()
+                {
+                    Capability = new CapabilityReference
+                    {
+                        PluginId = dependsOnPluginId,
+                        CapabilityId = dependsOnCapabilityId,
+                    },
+                    MinimumContractVersion = "1.0.0",
+                    IsOptional = false,
+                },
+            };
+
         return new PluginCapabilityDescriptor
         {
             Id = capabilityId,
@@ -464,6 +472,7 @@ public sealed class RuntimePluginLifecycleTests
             ConfigurationRequirement = ConfigurationRequirement.None,
             ExecutionScope = ExecutionScope.Background,
             Ordering = ordering,
+            Dependencies = dependencies,
         };
     }
 
@@ -552,5 +561,43 @@ public sealed class RuntimePluginLifecycleTests
             OnStop?.Invoke();
             return ValueTask.FromResult(StopResult ?? RuntimeOperationResult.NoOp);
         }
+    }
+
+    [Fact]
+    public async Task CompositeIdentity_TrackingIsIndependentAcrossPlugins()
+    {
+        var log = new List<string>();
+        var sharedCapabilityId = "com.example.shared.cap";
+
+        var pluginA = CreatePlugin(
+            "com.example.plugin-a",
+            [new RecordingCapability(sharedCapabilityId, log)]);
+        var pluginB = CreatePlugin(
+            "com.example.plugin-b",
+            [new RecordingCapability(sharedCapabilityId, log)]);
+
+        var lifecycle = CreateLifecycle([pluginA, pluginB]);
+
+        await lifecycle.ConfigureAsync(CancellationToken.None);
+        await lifecycle.StartAsync(CancellationToken.None);
+
+        log.Should().Contain("configure:com.example.shared.cap");
+        log.Should().Contain("start:com.example.shared.cap");
+
+        var snapshot = lifecycle.GetLifecycleSnapshot();
+        snapshot.Should().HaveCount(2);
+
+        var pluginACap = snapshot.Single(s => s.PluginId.Value == "com.example.plugin-a");
+        var pluginBCap = snapshot.Single(s => s.PluginId.Value == "com.example.plugin-b");
+
+        pluginACap.CapabilityId.Value.Should().Be(sharedCapabilityId);
+        pluginBCap.CapabilityId.Value.Should().Be(sharedCapabilityId);
+        pluginACap.Configure.Should().Be(RuntimeConfigurePhase.Succeeded);
+        pluginBCap.Configure.Should().Be(RuntimeConfigurePhase.Succeeded);
+        pluginACap.Start.Should().Be(RuntimeStartPhase.Started);
+        pluginBCap.Start.Should().Be(RuntimeStartPhase.Started);
+
+        pluginACap.Diagnostics.Should().BeEmpty();
+        pluginBCap.Diagnostics.Should().BeEmpty();
     }
 }

@@ -197,9 +197,11 @@ public sealed class RuntimePluginInventoryCollectorTests
                 CreateDescriptor("com.example.implemented"),
                 CreateDescriptor("com.example.missing"),
             ]);
+        var pluginId = PluginId.Create(plugin.Manifest.Id!);
         var catalog = new IncompleteCatalog(
             plugin.Manifest,
-            plugin.RuntimeCapabilities.ToDictionary(item => item.Id.Value));
+            plugin.RuntimeCapabilities.ToDictionary(
+                item => (pluginId.Value, item.Id.Value)));
         var lifecycle = new RuntimePluginLifecycle(
             TestGateway,
             RuntimeConfiguration.Empty,
@@ -396,19 +398,34 @@ public sealed class RuntimePluginInventoryCollectorTests
     private sealed class IncompleteCatalog : IRuntimePluginCatalog
     {
         private readonly PluginManifest _manifest;
-        private readonly Dictionary<string, IRuntimeCapability> _capabilities;
+        private readonly Dictionary<(string PluginId, string CapabilityId), IRuntimeCapability> _capabilities;
+        private readonly CapabilityDependencyValidationResult _composition;
 
         public IncompleteCatalog(
             PluginManifest manifest,
-            Dictionary<string, IRuntimeCapability> capabilities)
+            Dictionary<(string PluginId, string CapabilityId), IRuntimeCapability> capabilities)
         {
             _manifest = manifest;
             _capabilities = capabilities;
+
+            // Create a composition with both declared capabilities
+            var pluginId = PluginId.Create(manifest.Id!);
+            var capabilityIds = manifest.Capabilities?
+                .Where(d => d is not null && d.Id is not null && (d.Host & PluginHost.GatewayRuntime) != 0)
+                .Select(d => CapabilityId.Create(d.Id!))
+                .ToArray() ?? [];
+
+            var nodes = capabilityIds.Select(capId => new CapabilityDependencyNode(
+                pluginId, capId, SemanticVersion.Parse("1.0.0"))).ToArray();
+
+            _composition = new CapabilityDependencyValidationResult([], nodes);
         }
 
         public IReadOnlyList<PluginManifest> Manifests => [_manifest];
 
         public IReadOnlyList<RuntimePluginPackageInfo> Packages => [];
+
+        public CapabilityDependencyValidationResult? CapabilityComposition => _composition;
 
         public bool TryGetManifest(
             PluginId pluginId,
@@ -419,9 +436,10 @@ public sealed class RuntimePluginInventoryCollectorTests
         }
 
         public bool TryGetCapability(
+            PluginId pluginId,
             CapabilityId capabilityId,
             out IRuntimeCapability? capability) =>
-            _capabilities.TryGetValue(capabilityId.Value, out capability);
+            _capabilities.TryGetValue((pluginId.Value, capabilityId.Value), out capability);
 
         public bool TryGetPackage(
             PluginId pluginId,
