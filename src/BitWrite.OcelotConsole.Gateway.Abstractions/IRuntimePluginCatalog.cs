@@ -49,12 +49,19 @@ public interface IRuntimePluginCatalog
         [NotNullWhen(true)] out PluginManifest? manifest);
 
     /// <summary>
-    /// Attempts to find an active Runtime Capability.
+    /// Attempts to find an active Runtime Capability by composite identity.
     /// </summary>
+    /// <param name="pluginId">The Plugin identity.</param>
     /// <param name="capabilityId">The Capability identity.</param>
     /// <param name="capability">The Capability when found; otherwise <see langword="null"/>.</param>
     /// <returns><see langword="true"/> when the Capability is active; otherwise <see langword="false"/>.</returns>
     bool TryGetCapability(
+        PluginId pluginId,
         CapabilityId capabilityId,
         [NotNullWhen(true)] out IRuntimeCapability? capability);
+
+    /// <summary>
+    /// Gets the validated Capability composition result.
+    /// </summary>
+    CapabilityDependencyValidationResult? CapabilityComposition { get; }
 }

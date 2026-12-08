@@ -138,6 +138,26 @@ public sealed class CapabilityDependencyValidatorTests
     }
 
     [Fact]
+    public void Validate_ReportsOptionalDependencyVersionMismatchAsError()
+    {
+        var consumer = CreateManifest(
+            ConsumerPluginId,
+            CreateCapability(
+                ConsumerCapabilityId,
+                dependencies: [CreateDependency(ProviderPluginId, ProviderCapabilityId, "2.0.0", isOptional: true)]));
+        var provider = CreateManifest(
+            ProviderPluginId,
+            CreateCapability(ProviderCapabilityId, "1.9.0"));
+
+        var result = CapabilityDependencyValidator.Validate([consumer, provider]);
+
+        result.IsValid.Should().BeFalse();
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.CapabilityDependencyVersionMismatch &&
+                          diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
     public void Validate_ReportsDuplicateCapabilityProvider()
     {
         var first = CreateManifest(

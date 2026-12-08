@@ -168,7 +168,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                     var capabilityDiagnostics = new List<PluginDiagnostic>(state.Diagnostics);
                     var health = RuntimeHealthStatus.Unknown;
 
-                    if (!_catalog.TryGetCapability(capabilityId, out var capability))
+                    if (!_catalog.TryGetCapability(pluginId, capabilityId, out var capability))
                     {
                         capabilityDiagnostics.Add(new PluginDiagnostic(
                             PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,

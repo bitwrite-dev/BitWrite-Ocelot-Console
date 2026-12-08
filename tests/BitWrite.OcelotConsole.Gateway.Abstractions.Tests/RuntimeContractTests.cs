@@ -62,10 +62,10 @@ public sealed class RuntimeContractTests
         var capability = new SampleRuntimeCapability();
         var catalog = new FakeRuntimePluginCatalog();
         catalog.AddManifest(new SampleRuntimePlugin().Manifest);
-        catalog.Capabilities[TestData.CapabilityId.Value] = capability;
+        catalog.AddCapability(TestData.PluginId, TestData.CapabilityId, capability);
 
         catalog.TryGetManifest(TestData.PluginId, out var manifest).Should().BeTrue();
-        catalog.TryGetCapability(TestData.CapabilityId, out var found).Should().BeTrue();
+        catalog.TryGetCapability(TestData.PluginId, TestData.CapabilityId, out var found).Should().BeTrue();
 
         manifest!.Id.Should().Be(TestData.PluginId.Value);
         found.Should().BeSameAs(capability);

@@ -45,6 +45,7 @@ public sealed class RuntimePluginServiceCollectionExtensionsTests
         catalog.Manifests.Should().ContainSingle()
             .Which.Id.Should().Be("com.example.test-plugin");
         catalog.TryGetCapability(
+                PluginId.Create("com.example.test-plugin"),
                 CapabilityId.Create("com.example.test-plugin.cap"),
                 out var capability)
             .Should().BeTrue();

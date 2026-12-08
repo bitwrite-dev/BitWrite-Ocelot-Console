@@ -11,12 +11,12 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 /// <remarks>
 /// <para>
 /// <b>Documented activation order.</b> Every Capability is configured first,
-/// then started, in one activation order derived from the active catalog:
-/// Plugins by ordinal Plugin ID; Capabilities topologically ordered by their
-/// declared Capability ordering (<c>Before</c>/<c>After</c>) and by required
-/// Plugin dependencies, with ordinal Capability ID as the tie-break. Shutdown
-/// stops started Capabilities in reverse activation order, as required by
-/// <see cref="IRuntimeLifecycle"/>.
+/// then started, in one activation order derived from the validated Capability
+/// composition in the Runtime Plugin Catalog. Capabilities are topologically
+/// ordered by their declared Capability dependencies and ordering
+/// (<c>Before</c>/<c>After</c>), with ordinal Plugin ID and Capability ID as
+/// the tie-break. Shutdown stops started Capabilities in reverse activation
+/// order, as required by <see cref="IRuntimeLifecycle"/>.
 /// </para>
 /// <para>
 /// <b>Failure handling.</b> A failed Capability result or exception is
@@ -58,8 +58,8 @@ public sealed class RuntimePluginLifecycle
     private LifecycleState _state = LifecycleState.Created;
     private IReadOnlyList<LifecycleEntry>? _entries;
     private List<LifecycleEntry>? _startedEntries;
-    private readonly Dictionary<string, CapabilityLifecycleTracking> _tracking =
-        new(StringComparer.Ordinal);
+    private readonly Dictionary<(PluginId PluginId, CapabilityId CapabilityId), CapabilityLifecycleTracking> _tracking =
+        new();
 
     /// <summary>
     /// Initializes a Runtime Plugin lifecycle.
@@ -131,34 +131,42 @@ public sealed class RuntimePluginLifecycle
                 return;
             }
 
-            foreach (var manifest in _catalog.Manifests)
+            var composition = _catalog.CapabilityComposition;
+            if (composition is null || composition.OrderedCapabilities.Count == 0)
             {
-                if (manifest?.Id is null)
+                return;
+            }
+
+            foreach (var node in composition.OrderedCapabilities)
+            {
+                if (!_catalog.TryGetCapability(node.PluginId, node.CapabilityId, out var capability) || capability is null)
                 {
+                    var missing = new PluginDiagnostic(
+                        PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
+                        DiagnosticSeverity.Error,
+                        DiagnosticStage.Registration,
+                        $"Plugin '{node.PluginId}' declares Gateway Runtime Capability '{node.CapabilityId}' but no implementation is available in the catalog.",
+                        node.PluginId,
+                        node.CapabilityId);
+                    Track(
+                        node.PluginId,
+                        node.CapabilityId,
+                        RuntimeConfigurePhase.NotRun,
+                        RuntimeStartPhase.NotApplicable,
+                        [missing]);
+                    Report(missing);
+                    // Do not throw here - allow inventory collector to report missing capabilities.
+                    // ConfigureAsync/StartAsync will fail when they attempt to process this capability.
                     continue;
                 }
 
-                var pluginId = PluginId.Create(manifest.Id);
-                var descriptors = (manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
-                    .Where(descriptor =>
-                        descriptor is not null &&
-                        descriptor.Id is not null &&
-                        (descriptor.Host & PluginHost.GatewayRuntime) != 0)
-                    .OrderBy(descriptor => descriptor.Id, StringComparer.Ordinal);
-
-                foreach (var descriptor in descriptors)
-                {
-                    var capabilityId = CapabilityId.Create(descriptor.Id!);
-                    _catalog.TryGetCapability(capabilityId, out var capability);
-
-                    Track(
-                        pluginId,
-                        capabilityId,
-                        RuntimeConfigurePhase.NotRun,
-                        capability is IRuntimeLifecycle
-                            ? RuntimeStartPhase.NotRun
-                            : RuntimeStartPhase.NotApplicable);
-                }
+                Track(
+                    node.PluginId,
+                    node.CapabilityId,
+                    RuntimeConfigurePhase.NotRun,
+                    capability is IRuntimeLifecycle
+                        ? RuntimeStartPhase.NotRun
+                        : RuntimeStartPhase.NotApplicable);
             }
         }
     }
@@ -500,9 +508,56 @@ public sealed class RuntimePluginLifecycle
             return cached;
         }
 
-        var entries = new List<LifecycleEntry>();
-        var byCapabilityId = new Dictionary<string, LifecycleEntry>(StringComparer.Ordinal);
+        EnsureTracking();
 
+        var composition = _catalog.CapabilityComposition;
+        if (composition is null || composition.OrderedCapabilities.Count == 0)
+        {
+            _entries = [];
+            return _entries;
+        }
+
+        var entries = new List<LifecycleEntry>(composition.OrderedCapabilities.Count);
+
+        foreach (var node in composition.OrderedCapabilities)
+        {
+            if (!_catalog.TryGetCapability(node.PluginId, node.CapabilityId, out var capability) || capability is null)
+            {
+                var missing = new PluginDiagnostic(
+                    PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
+                    DiagnosticSeverity.Error,
+                    DiagnosticStage.Registration,
+                    $"Plugin '{node.PluginId}' declares Gateway Runtime Capability '{node.CapabilityId}' but no implementation is available in the catalog.",
+                    node.PluginId,
+                    node.CapabilityId);
+                Report(missing);
+                throw new RuntimePluginRegistrationException([missing]);
+            }
+
+            var descriptor = FindDescriptor(node.PluginId, node.CapabilityId);
+            if (descriptor is null)
+            {
+                var missing = new PluginDiagnostic(
+                    PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
+                    DiagnosticSeverity.Error,
+                    DiagnosticStage.Registration,
+                    $"Plugin '{node.PluginId}' declares Gateway Runtime Capability '{node.CapabilityId}' but no descriptor is available in the Manifest.",
+                    node.PluginId,
+                    node.CapabilityId);
+                Report(missing);
+                throw new RuntimePluginRegistrationException([missing]);
+            }
+
+            var entry = new LifecycleEntry(node.PluginId, node.CapabilityId, descriptor, capability);
+            entries.Add(entry);
+        }
+
+        _entries = entries;
+        return entries;
+    }
+
+    private PluginCapabilityDescriptor? FindDescriptor(PluginId pluginId, CapabilityId capabilityId)
+    {
         foreach (var manifest in _catalog.Manifests)
         {
             if (manifest?.Id is null)
@@ -510,181 +565,31 @@ public sealed class RuntimePluginLifecycle
                 continue;
             }
 
-            var pluginId = PluginId.Create(manifest.Id);
-            var descriptors = (manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
-                .Where(descriptor =>
-                    descriptor is not null &&
-                    descriptor.Id is not null &&
-                    (descriptor.Host & PluginHost.GatewayRuntime) != 0)
-                .OrderBy(descriptor => descriptor.Id, StringComparer.Ordinal);
-
-            foreach (var descriptor in descriptors)
-            {
-                var capabilityId = CapabilityId.Create(descriptor.Id!);
-                if (!_catalog.TryGetCapability(capabilityId, out var capability) || capability is null)
-                {
-                    var missing = new PluginDiagnostic(
-                        PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
-                        DiagnosticSeverity.Error,
-                        DiagnosticStage.Registration,
-                        $"Plugin '{pluginId}' declares Gateway Runtime Capability '{capabilityId}' but no implementation is available in the catalog.",
-                        pluginId,
-                        capabilityId);
-                    Track(
-                        pluginId,
-                        capabilityId,
-                        RuntimeConfigurePhase.NotRun,
-                        RuntimeStartPhase.NotApplicable,
-                        [missing]);
-                    Report(missing);
-                    throw new RuntimePluginRegistrationException([missing]);
-                }
-
-                var entry = new LifecycleEntry(pluginId, capabilityId, descriptor, capability);
-                Track(
-                    pluginId,
-                    capabilityId,
-                    RuntimeConfigurePhase.NotRun,
-                    capability is IRuntimeLifecycle
-                        ? RuntimeStartPhase.NotRun
-                        : RuntimeStartPhase.NotApplicable);
-                entries.Add(entry);
-                byCapabilityId[capabilityId.Value] = entry;
-            }
-        }
-
-        var incoming = entries.ToDictionary(
-            entry => entry.CapabilityId.Value,
-            _ => new HashSet<string>(StringComparer.Ordinal),
-            StringComparer.Ordinal);
-        var outgoing = entries.ToDictionary(
-            entry => entry.CapabilityId.Value,
-            _ => new HashSet<string>(StringComparer.Ordinal),
-            StringComparer.Ordinal);
-
-        void AddEdge(string before, string after)
-        {
-            if (before == after ||
-                !incoming.ContainsKey(before) ||
-                !incoming.ContainsKey(after) ||
-                !outgoing[before].Add(after))
-            {
-                return;
-            }
-
-            incoming[after].Add(before);
-        }
-
-        foreach (var entry in entries)
-        {
-            var ordering = entry.Descriptor.Ordering;
-            if (ordering?.After is not null)
-            {
-                foreach (var reference in ordering.After)
-                {
-                    if (!string.IsNullOrWhiteSpace(reference?.CapabilityId))
-                    {
-                        AddEdge(reference.CapabilityId!, entry.CapabilityId.Value);
-                    }
-                }
-            }
-
-            if (ordering?.Before is not null)
-            {
-                foreach (var reference in ordering.Before)
-                {
-                    if (!string.IsNullOrWhiteSpace(reference?.CapabilityId))
-                    {
-                        AddEdge(entry.CapabilityId.Value, reference.CapabilityId!);
-                    }
-                }
-            }
-        }
-
-        foreach (var manifest in _catalog.Manifests)
-        {
-            if (manifest?.Id is null || manifest.Dependencies is null)
+            var manifestPluginId = PluginId.Create(manifest.Id);
+            if (manifestPluginId.Value != pluginId.Value)
             {
                 continue;
             }
 
-            foreach (var dependency in manifest.Dependencies)
+            if (manifest.Capabilities is null)
             {
-                if (dependency is null ||
-                    dependency.IsOptional ||
-                    string.IsNullOrWhiteSpace(dependency.PluginId))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                foreach (var dependencyEntry in entries)
+            foreach (var descriptor in manifest.Capabilities)
+            {
+                if (descriptor is not null &&
+                    descriptor.Id is not null &&
+                    CapabilityId.TryCreate(descriptor.Id, out var descCapabilityId) &&
+                    descCapabilityId.Value == capabilityId.Value &&
+                    (descriptor.Host & PluginHost.GatewayRuntime) != 0)
                 {
-                    if (dependencyEntry.PluginId.Value != dependency.PluginId)
-                    {
-                        continue;
-                    }
-
-                    foreach (var dependentEntry in entries)
-                    {
-                        if (dependentEntry.PluginId.Value == manifest.Id)
-                        {
-                            AddEdge(dependencyEntry.CapabilityId.Value, dependentEntry.CapabilityId.Value);
-                        }
-                    }
+                    return descriptor;
                 }
             }
         }
 
-        var ready = entries
-            .Where(entry => incoming[entry.CapabilityId.Value].Count == 0)
-            .ToList();
-        var ordered = new List<LifecycleEntry>(entries.Count);
-
-        while (ready.Count > 0)
-        {
-            ready.Sort(CompareActivationOrder);
-            var entry = ready[0];
-            ready.RemoveAt(0);
-            ordered.Add(entry);
-
-            foreach (var next in outgoing[entry.CapabilityId.Value])
-            {
-                incoming[next].Remove(entry.CapabilityId.Value);
-                if (incoming[next].Count == 0)
-                {
-                    ready.Add(byCapabilityId[next]);
-                }
-            }
-        }
-
-        if (ordered.Count != entries.Count)
-        {
-            var reached = ordered
-                .Select(entry => entry.CapabilityId.Value)
-                .ToHashSet(StringComparer.Ordinal);
-            var remaining = entries
-                .Where(entry => !reached.Contains(entry.CapabilityId.Value))
-                .Select(entry => entry.CapabilityId.Value);
-            var cycle = new PluginDiagnostic(
-                PluginDiagnosticCodes.CapabilityCompositionCycle,
-                DiagnosticSeverity.Error,
-                DiagnosticStage.Registration,
-                "Runtime Capability ordering constraints form a cycle involving: " +
-                string.Join(", ", remaining) + ".");
-            Report(cycle);
-            throw new RuntimePluginRegistrationException([cycle]);
-        }
-
-        _entries = ordered;
-        return ordered;
-    }
-
-    private static int CompareActivationOrder(LifecycleEntry left, LifecycleEntry right)
-    {
-        var byPlugin = StringComparer.Ordinal.Compare(left.PluginId.Value, right.PluginId.Value);
-        return byPlugin != 0
-            ? byPlugin
-            : StringComparer.Ordinal.Compare(left.CapabilityId.Value, right.CapabilityId.Value);
+        return null;
     }
 
     private RuntimeLifecycleContext CreateLifecycleContext(LifecycleEntry entry) =>
@@ -821,7 +726,8 @@ public sealed class RuntimePluginLifecycle
     {
         lock (_gate)
         {
-            if (_tracking.TryGetValue(capabilityId.Value, out var existing))
+            var key = (pluginId, capabilityId);
+            if (_tracking.TryGetValue(key, out var existing))
             {
                 if (diagnostics is not null)
                 {
@@ -831,7 +737,7 @@ public sealed class RuntimePluginLifecycle
                 return;
             }
 
-            _tracking[capabilityId.Value] = new CapabilityLifecycleTracking(
+            _tracking[key] = new CapabilityLifecycleTracking(
                 pluginId,
                 capabilityId,
                 _tracking.Count,
@@ -849,7 +755,8 @@ public sealed class RuntimePluginLifecycle
     {
         lock (_gate)
         {
-            if (!_tracking.TryGetValue(entry.CapabilityId.Value, out var tracking))
+            var key = (entry.PluginId, entry.CapabilityId);
+            if (!_tracking.TryGetValue(key, out var tracking))
             {
                 return;
             }
