@@ -34,7 +34,7 @@ public static class ConfigurationContributionResultValidator
                 PluginDiagnosticCodes.MissingConfigurationContributionResult,
                 "A contribution result is required.",
                 pluginId,
-                
+
                 "contribution");
 
             return new ConfigurationValidationResult(diagnostics);
@@ -52,7 +52,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.MissingContributionFailureDiagnostic,
                     "A failed contribution result must include at least one error diagnostic.",
                     pluginId,
-                    
+
                     "contribution.diagnostics");
             }
 
@@ -63,7 +63,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.ContributionFailureWithContributions,
                     "A failed contribution result must not include contributions.",
                     pluginId,
-                    
+
                     "contribution.contributions");
             }
         }
@@ -74,7 +74,7 @@ public static class ConfigurationContributionResultValidator
                 PluginDiagnosticCodes.ContributionSuccessWithErrors,
                 "A successful contribution result must not include error diagnostics.",
                 pluginId,
-                
+
                 "contribution.diagnostics");
         }
 
@@ -92,7 +92,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.MissingConfigurationContribution,
                     "A contribution entry is required.",
                     pluginId,
-                    
+
                     basePath);
 
                 continue;
@@ -105,7 +105,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.InvalidConfigurationContributionKey,
                     "A valid contribution key is required.",
                     pluginId,
-                    
+
                     $"{basePath}.key");
             }
             else if (!seenKeys.Add(contribution.Key.Value))
@@ -115,7 +115,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.DuplicateConfigurationContribution,
                     $"Contribution key '{contribution.Key}' is declared more than once.",
                     pluginId,
-                    
+
                     $"{basePath}.key");
             }
 
@@ -126,7 +126,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.InvalidConfigurationContributionValue,
                     "A contribution value is required.",
                     pluginId,
-                    
+
                     $"{basePath}.value");
             }
 
@@ -137,7 +137,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.InvalidConfigurationMergeBehavior,
                     "A supported contribution merge behavior is required.",
                     pluginId,
-                    
+
                     $"{basePath}.mergeBehavior");
             }
         }
