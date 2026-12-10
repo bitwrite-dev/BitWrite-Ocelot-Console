@@ -1,0 +1,1072 @@
+# معماری اکوسیستم Plugin در BitWrite Ocelot Console
+
+**وضعیت سند:** معماری مبنا ــ تصمیم‌های بنیادین تأییدشده، جزئیات فنی
+تکمیلی در دست طراحی\
+**محصول:** BitWrite Ocelot Console\
+**دامنه:** مدیریت، نصب، پیکربندی، انتشار، بارگذاری و اجرای Pluginها در
+Ocelot Gateway\
+**تاریخ:** ۱۰ دسامبر ۲۰۲۶
+
+------------------------------------------------------------------------
+
+## 1. هدف و دامنه
+
+BitWrite Ocelot Console یک Control Plane برای مدیریت چرخه عمر پیکربندی و
+قابلیت‌های اجرایی Ocelot Gateway است. اکوسیستم Plugin به این Control
+Plane امکان می‌دهد رفتار Gateway را با بسته‌های مستقل توسعه‌پذیر گسترش دهد؛
+بدون آنکه برای نصب یا به‌روزرسانی هر Plugin لازم باشد خود Gateway Host
+مجدداً توسعه و منتشر شود.
+
+این سند مدل مفهومی و اصول معماری مورد توافق را تعریف می‌کند. هدف آن ایجاد
+یک مرجع مشترک برای طراحی APIها، مدل داده، Dashboard، Snapshot، Plugin
+Repository و Gateway Runtime است.
+
+این سند در مورد مواردی که هنوز تصمیم نهایی ندارند، صریحاً از برچسب
+«نیازمند تصمیم» استفاده می‌کند. این موارد نباید در پیاده‌سازی به‌صورت
+پیش‌فرض و بدون بررسی تثبیت شوند.
+
+### 1.1 خارج از دامنه
+
+موارد زیر هدف این معماری نیستند:
+
+-   تبدیل BitWrite به یک سیستم مدیریت عمومی برای چند نوع Gateway مستقل
+    از Ocelot.
+-   قرار دادن Metadata اختصاصی BitWrite در فایل استاندارد `ocelot.json`.
+-   اجرای Pluginها در Sidecar یا Agent جداگانه.
+-   فراهم کردن Sandbox امنیتی برای اجرای کد Pluginهای غیرقابل اعتماد.
+-   الزام به Hot Reload کردن کد Plugin درون فرایند فعال Gateway.
+-   تبدیل Capability به واحد اصلی نصب، فعال‌سازی یا پیکربندی در
+    Dashboard.
+
+------------------------------------------------------------------------
+
+## 2. اصول بنیادین معماری
+
+### 2.1 Plugin واحد اصلی معماری است
+
+Plugin مفهوم اصلی و قابل مشاهده در اکوسیستم است. توسعه‌دهنده یک Plugin را
+به‌عنوان یک بسته مستقل ایجاد و منتشر می‌کند. این بسته می‌تواند شامل موارد
+زیر باشد:
+
+-   Runtime Implementation
+-   Plugin Manifest
+-   Configuration Schema
+-   وابستگی‌های مورد نیاز
+-   منابع و Metadata لازم برای نصب و اجرا
+
+مدل عمومی محصول باید حول Plugin طراحی شود؛ نه حول Capability.
+
+ممکن است در پیاده‌سازی داخلی یک Plugin چند جزء یا قابلیت فنی وجود داشته
+باشد، اما این موضوع به‌تنهایی دلیل کافی برای تبدیل Capability به یک مفهوم
+محوری در مدل محصول، Dashboard یا چرخه عمر Plugin نیست.
+
+**قاعده معماری:** فقط زمانی باید یک abstraction جدید مانند Capability
+وارد طراحی شود که یک نیاز فنی واقعی و اثبات‌شده وجود داشته باشد و مدل
+Plugin به‌تنهایی پاسخ‌گوی آن نباشد.
+
+### 2.2 استقلال Plugin از Gateway Host
+
+Plugin باید بسته‌ای مستقل و قابل نصب باشد. توسعه‌دهنده Plugin بتواند کد
+اجرایی، سرویس‌های مورد نیاز و Middleware یا Handlerهای اختصاصی خود را
+پیاده‌سازی کند.
+
+نصب یا به‌روزرسانی Plugin نباید مستلزم Build مجدد BitWrite Gateway Host
+باشد. Gateway Runtime باید یک SDK و قرارداد پایدار برای Pluginها ارائه
+کند و بتواند بسته‌های سازگار را در زمان راه‌اندازی یا اعمال Snapshot
+بارگذاری کند.
+
+### 2.3 اجرای درون‌فرایندی و مدل اعتماد
+
+Pluginها درون فرایند Gateway اجرا می‌شوند و می‌توانند به منابع و سرویس‌های
+مجاز Host دسترسی داشته باشند. این مدل، اجرای کد مورد اعتماد را فرض
+می‌کند.
+
+بارگذاری Assembly یا استفاده از `AssemblyLoadContext` به‌تنهایی Sandbox
+امنیتی ایجاد نمی‌کند. بنابراین:
+
+-   Pluginها باید از منابع مورد اعتماد نصب شوند.
+-   سازگاری و هویت بسته باید بررسی شود.
+-   مرزهای SDK و امکاناتی که Plugin می‌تواند از Host دریافت کند باید مشخص
+    باشند.
+-   نباید اجرای کد ناشناس یا غیرقابل اعتماد به‌عنوان یک قابلیت امن معرفی
+    شود.
+
+### 2.4 جدایی Configuration استاندارد Ocelot از تنظیمات اختصاصی Plugin
+
+فایل تولیدشده `ocelot.json` باید همچنان یک پیکربندی معتبر و قابل فهم
+برای Ocelot باشد.
+
+تنظیمات اختصاصی Plugin و Metadata مورد نیاز Runtime نباید به‌صورت فیلدهای
+اختصاصی و ناشناخته وارد `ocelot.json` شوند. این اطلاعات باید در مدل داده
+و محتوای Snapshot، جدا از پیکربندی استاندارد Ocelot، نگهداری شوند.
+
+### 2.5 یکسان بودن وضعیت اجرایی همه Nodeهای یک Gateway
+
+تمام Nodeهایی که عضو یک Gateway مدیریت‌شده هستند باید مجموعه Plugin
+یکسانی را با نسخه و محتوای دقیق یکسان اجرا کنند و Configuration مؤثر
+یکسانی داشته باشند.
+
+فعال‌سازی یا انتخاب نسخه Plugin به‌صورت مستقل برای هر Node مجاز نیست.
+تفاوت‌های احتمالی محیطی باید در چارچوبی جداگانه و با قواعد صریح تعریف
+شوند؛ نباید به Override مستقل Plugin در سطح Node منجر شوند.
+
+------------------------------------------------------------------------
+
+## 3. مدل مفهومی
+
+اجزای اصلی اکوسیستم عبارت‌اند از:
+
+  -----------------------------------------------------------------------
+  مفهوم                               مسئولیت
+  ----------------------------------- -----------------------------------
+  Plugin Package                      بسته مستقل قابل نصب شامل کد اجرایی
+                                      و منابع مورد نیاز
+
+  Plugin Manifest                     معرفی هویت، نسخه و اطلاعات سازگاری
+                                      و وابستگی Plugin
+
+  Configuration Schema                تعریف ساختار و قواعد اعتبارسنجی
+                                      تنظیمات Plugin
+
+  Plugin Configuration                مقادیر تنظیم‌شده برای یک Plugin در
+                                      محدوده مجاز
+
+  Plugin Repository                   نگهداری و توزیع نسخه‌های منتشرشده
+                                      Plugin Package
+
+  Installed Plugin                    بسته‌ای که در محیط مدیریتی/اجرایی در
+                                      دسترس نصب قرار گرفته است
+
+  Active Plugin                       Plugin نصب‌شده‌ای که در Configuration
+                                      مؤثر فعال شده است
+
+  Snapshot                            تصویر تغییرناپذیر از وضعیت مورد
+                                      انتظار برای انتشار و اجرای Gateway
+
+  Gateway Runtime                     محیط بارگذاری، راه‌اندازی و اجرای
+                                      Pluginها در Gateway Node
+  -----------------------------------------------------------------------
+
+### 3.1 Installed در برابر Active
+
+نصب‌شدن و فعال‌بودن دو وضعیت مستقل‌اند:
+
+-   **Installed:** بسته Plugin در دسترس است و می‌توان آن را در
+    Configuration استفاده کرد.
+-   **Active:** Plugin در Configuration مؤثر فعال شده و باید در Runtime
+    اجرا شود.
+
+نصب Plugin به‌تنهایی نباید باعث اجرای آن یا تغییر رفتار Gateway شود.
+
+Plugin نصب‌شده اما غیرفعال:
+
+-   در فهرست Pluginهای قابل استفاده Dashboard وجود دارد.
+-   می‌تواند بعداً در Configuration فعال شود.
+-   نباید وارد Snapshot شود.
+-   نباید صرفاً به دلیل نصب بودن، در Gateway Runtime بارگذاری یا اجرا
+    شود.
+
+**قاعده قطعی:** Snapshot فقط Pluginهای فعال را شامل می‌شود.
+
+------------------------------------------------------------------------
+
+## 4. گروه‌بندی Pluginها
+
+هر Plugin دقیقاً به یکی از دو گروه زیر تعلق دارد. این گروه‌بندی در سطح خود
+Plugin تعیین می‌شود و به جزء داخلی یا قابلیت احتمالی آن وابسته نیست.
+
+### 4.1 Gateway Plugins
+
+این Pluginها در سطح تنظیمات Gateway مدیریت می‌شوند و رفتار یا زیرساخت
+مشترک Gateway را فراهم می‌کنند.
+
+نمونه‌ها:
+
+-   OpenTelemetry
+-   ELK Logging
+-   Keycloak Provider
+
+این Pluginها فقط در بخش تنظیمات Gateway نمایش داده می‌شوند. در صفحه‌های
+Service و Route نمایش داده نمی‌شوند و از مدل ارث‌بری Service/Route استفاده
+نمی‌کنند.
+
+### 4.2 Service/Route Plugins
+
+این Pluginها برای رفتار مرتبط با Serviceها و Routeها استفاده می‌شوند.
+
+نمونه‌ها:
+
+-   Rate Limiting
+-   JWT Authentication
+
+یک Plugin از این گروه می‌تواند در سطح Service یا Route پیکربندی شود.
+Service برای گروه‌بندی Routeها و اعمال یک پیکربندی مشترک بر آن‌ها به کار
+می‌رود.
+
+### 4.3 قواعد گروه‌بندی
+
+-   هر Plugin دقیقاً یک گروه دارد.
+-   گروه‌بندی در سطح Plugin انجام می‌شود.
+-   تمام اجزای داخلی Plugin از گروه همان Plugin پیروی می‌کنند.
+-   یک Plugin نمی‌تواند هم‌زمان Gateway Plugin و Service/Route Plugin
+    باشد.
+-   Gateway Plugins وارد مدل ارث‌بری Service/Route نمی‌شوند.
+-   Service/Route Plugins در هر دو صفحه Service و Route قابل مدیریت‌اند.
+
+------------------------------------------------------------------------
+
+## 5. محدوده‌های Activation و Configuration مربوط به Plugin
+
+این بخش سلسله‌مراتب تأییدشده Activation برای هر دو گروه Plugin و قواعد
+Configuration قابل اعمال بر آن‌ها را تعریف می‌کند. Resolve کردن Activation
+و Resolve کردن Configuration دو عملیات مستقل هستند.
+
+### 5.1 سلسله‌مراتب Activation
+
+مدل Activation چهار Scope دارد: `Global`، `Gateway`، `Service` و `Route`.
+زنجیره قابل اعمال به گروه Plugin بستگی دارد:
+
+- **Gateway Plugins:** `Global → Gateway`
+- **ServiceRoute Plugins:** `Global → Gateway → Service → Route`
+
+`Global` ریشه سلسله‌مراتب Activation است. `Gateway` به کل استقرار مدیریت‌شده
+Gateway اشاره دارد، نه یک Gateway Node منفرد. Activation مستقل در سطح Node
+مجاز نیست.
+
+وضعیت Activation در هر Scope یکی از موارد زیر است:
+
+- `Inherit`: در این Scope تصمیم صریحی گرفته نشده و نزدیک‌ترین تصمیم معتبر
+  در Scope والد اعمال می‌شود.
+- `Enabled`: Plugin در این Scope فعال است.
+- `Disabled`: Plugin در این Scope غیرفعال است.
+
+نزدیک‌ترین وضعیت صریح در زنجیره قابل اعمال، وضعیت مؤثر را تعیین می‌کند.
+در Scope ریشه `Global` والد وجود ندارد؛ بنابراین `Inherit` در این سطح
+معتبر نیست. اگر برای Plugin هیچ Activation صریحی در Global ثبت نشده باشد،
+وضعیت مؤثر `Disabled` است؛ نصب Plugin به‌تنهایی آن را فعال نمی‌کند.
+Scope محدودتر می‌تواند Plugin غیرفعال‌شده در Scope بالاتر را صریحاً فعال
+کند.
+
+Gateway Plugin فقط می‌تواند در Scopeهای Global و Gateway دارای Binding
+فعال‌سازی باشد. ServiceRoute Plugin می‌تواند در Scopeهای Global، Gateway،
+Service و Route دارای Binding باشد. Binding در Scope نامعتبر برای گروه
+Plugin باید رد شود.
+
+**تفکیک اصطلاحات:** `Global` یک Scope فعال‌سازی Plugin در BitWrite است.
+این مفهوم با `GlobalConfiguration` در Ocelot یکسان نیست. `GlobalConfiguration`
+یک هدف مشارکت در پیکربندی Ocelot است و نباید Scope فعال‌سازی تلقی شود.
+
+### 5.2 رابطه Service و Route
+
+Service مجموعه‌ای از Routeها را گروه‌بندی می‌کند. مدیر سیستم می‌تواند یک
+ServiceRoute Plugin را یک‌بار در سطح Service پیکربندی کند تا تنظیمات آن
+برای Routeهای عضو Service مؤثر باشد.
+
+در صورت وجود Configuration همان Plugin در سطح Route، Configuration سطح
+Route اولویت دارد.
+
+### 5.3 جایگزینی کامل Configuration
+
+Override در سطح Route به معنی جایگزینی کامل Configuration سطح Service
+برای همان Plugin است؛ نه ادغام فیلدبه‌فیلد.
+
+مثال:
+
+- در Service، Plugin مربوط به Rate Limiting با تنظیمات مشخصی پیکربندی شده است.
+- Route شماره ۱ تنظیمات اختصاصی Rate Limiting دارد.
+- Route شماره ۱ فقط از Configuration خودش استفاده می‌کند.
+- Route شماره ۲ که Configuration اختصاصی ندارد، Configuration سطح Service
+  را به ارث می‌برد.
+
+Configuration یک Plugin نباید روی Configuration سایر Pluginها اثر بگذارد.
+
+### 5.4 استقلال Activation از Configuration
+
+وضعیت Activation و منبع Configuration به‌صورت مستقل Resolve می‌شوند.
+Route می‌تواند Pluginای را که در Service صریحاً غیرفعال شده است، در سطح
+خود فعال کند. اگر Route Configuration محلی نداشته باشد، Configuration
+معتبر سطح Service همچنان منبع انتخاب‌شده خواهد بود.
+
+ذخیره Configuration محلی در حالتی که Activation برابر `Inherit` است،
+به‌خودی‌خود وضعیت فعال‌سازی ارث‌رسیده را تغییر نمی‌دهد. Configuration
+هنگام ذخیره اعتبارسنجی می‌شود، حتی اگر Plugin در آن لحظه غیرفعال باشد.
+
+سلسله‌مراتب Activation به‌طور خودکار Scopeهای جدیدی برای Configuration
+ایجاد نمی‌کند. طبق قواعد فعلی:
+
+- Configuration مربوط به Gateway Plugin فقط در تنظیمات Gateway نگهداری می‌شود.
+- Configuration مربوط به ServiceRoute Plugin در سطح Service یا Route
+  نگهداری می‌شود؛ Configuration سطح Route به‌طور کامل جایگزین Service است.
+- اگر هیچ‌یک از Scopeهای مجاز Configuration ارائه نکنند، قواعد موجود Schema
+  و وضعیت‌های `None` / `Optional` / `Required` اعمال می‌شوند.
+
+گسترش آتی محل Configuration مربوط به ServiceRoute Plugin به Global یا
+Gateway نیازمند تصمیم صریح جداگانه است و نباید از سلسله‌مراتب Activation
+استنباط شود.
+
+### 5.5 Gateway Plugins
+
+Configuration مربوط به Gateway Plugin فقط در تنظیمات Gateway انجام می‌شود.
+Activation آن از زنجیره `Global → Gateway` پیروی می‌کند؛ اما هرگز وارد
+ارث‌بری Service یا Route نمی‌شود.
+
+------------------------------------------------------------------------
+
+## 6. Plugin Package و Manifest
+
+### 6.1 ساختار مفهومی بسته
+
+Plugin Package یک واحد مستقل برای انتشار و نصب است. حداقل محتوای مفهومی
+آن عبارت است از:
+
+-   Assemblyها و فایل‌های اجرایی مورد نیاز
+-   Manifest
+-   Configuration Schema
+-   وابستگی‌های مورد نیاز Plugin
+-   منابع جانبی مورد نیاز در زمان اجرا
+
+ساختار فیزیکی نهایی بسته، قالب بسته‌بندی، نام‌گذاری فایل‌ها و قرارداد دقیق
+Manifest هنوز نیازمند تصمیم فنی است.
+
+### 6.2 اطلاعات Manifest
+
+Manifest باید حداقل امکان شناسایی موارد زیر را فراهم کند:
+
+-   شناسه پایدار Plugin
+-   نام نمایشی و توضیحات
+-   نسخه Plugin
+-   گروه Plugin: `Gateway` یا `ServiceRoute`
+-   نسخه‌های SDK/Runtime سازگار
+-   نقطه ورود یا اطلاعات لازم برای بارگذاری Runtime
+-   وابستگی‌های Plugin، در صورت وجود
+
+قواعد دقیق نسخه‌بندی، وابستگی‌ها، سیاست سازگاری و قالب Manifest در مرحله
+طراحی قرارداد Plugin SDK نهایی می‌شوند.
+
+### 6.3 Configuration Schema
+
+هر Plugin باید Schema تنظیمات خودش را ارائه کند تا Dashboard و Control
+Plane بتوانند:
+
+-   ساختار تنظیمات را بشناسند.
+-   ورودی‌ها را اعتبارسنجی کنند.
+-   تنظیمات نامعتبر را پیش از انتشار Snapshot رد کنند.
+-   تنظیمات Plugin را مستقل از ساختار داخلی کد اجرایی آن مدیریت کنند.
+
+قالب Schema و سطح پشتیبانی از ویژگی‌های آن هنوز نیازمند تصمیم فنی است.
+
+------------------------------------------------------------------------
+
+## 7. Plugin Repository و چرخه عمر Package
+
+### 7.1 مسئولیت Repository
+
+Plugin Repository محل نگهداری نسخه‌های منتشرشده Plugin Package است.
+Repository از Snapshot مستقل است.
+
+Repository بسته‌های اجرایی را نگهداری و در اختیار فرآیند نصب یا Gateway
+Node قرار می‌دهد. Gateway Node می‌تواند بسته‌های لازم را از منبع توزیع
+دریافت و Cache کند.
+
+### 7.2 نصب Plugin
+
+نصب به معنی در دسترس قرار گرفتن یک نسخه از Plugin برای استفاده در
+Configuration است.
+
+نصب به‌تنهایی:
+
+-   Plugin را فعال نمی‌کند.
+-   باعث ورود Plugin به Snapshot نمی‌شود.
+-   باعث اجرای Plugin در Gateway Runtime نمی‌شود.
+-   به‌خودی‌خود رفتار Gateway را تغییر نمی‌دهد.
+
+### 7.3 فعال‌سازی و انتشار
+
+Plugin پس از نصب می‌تواند در Configuration مربوط فعال شود. پس از
+اعتبارسنجی و انتشار Snapshot، نسخه فعال آن بخشی از وضعیت مورد انتظار
+Gateway خواهد بود.
+
+### 7.4 حذف یا Uninstall
+
+حذف Package نباید باعث شکستن Snapshotهای قابل استفاده یا
+Configurationهای موجود شود.
+
+حذف Package مجاز نیست اگر:
+
+-   یک Draft موجود همچنان به آن Plugin یا نسخه آن ارجاع می‌دهد.
+-   Configuration جاری از آن Plugin استفاده می‌کند و هنوز Snapshot
+    جایگزین منتشر نشده است.
+-   هر Snapshot نگهداری‌شده‌ای که برای Rollback قابل استفاده است به آن
+    Package ارجاع می‌دهد.
+
+فرآیند مفهومی حذف:
+
+1.  Plugin از Configurationهای جاری حذف یا غیرفعال شود.
+2.  Snapshot جدیدی منتشر شود که دیگر Plugin را فعال نمی‌کند.
+3.  ارجاع‌های باقی‌مانده در Draftها و Snapshotهای نگهداری‌شده بررسی شوند.
+4.  پس از حذف یا انقضای تمام ارجاع‌های معتبر، Package قابل حذف باشد.
+
+**قاعده قطعی:** وجود Plugin در Snapshot تاریخیِ نگهداری‌شده برای Rollback،
+مانع حذف Package مورد نیاز آن Snapshot است.
+
+سیاست Retention Snapshotها و رفتار حذف نسخه‌های Package باید در طراحی
+Storage و Rollback تعیین شود.
+
+------------------------------------------------------------------------
+
+## 8. Snapshot و محتوای آن
+
+### 8.1 نقش Snapshot
+
+Snapshot توصیف تغییرناپذیری از وضعیت مورد انتظار Gateway برای انتشار
+است. Snapshot باید مشخص کند Gateway پس از اعمال آن چه پیکربندی استاندارد
+Ocelot و چه Pluginهای فعالی را اجرا کند.
+
+Snapshot فهرست تمام Packageهای نصب‌شده نیست.
+
+### 8.2 محتوای Plugin در Snapshot
+
+برای هر Plugin فعال، Snapshot باید اطلاعات لازم برای بازیابی دقیق وضعیت
+اجرایی را ثبت کند؛ از جمله:
+
+-   Plugin ID
+-   نسخه دقیق Plugin
+-   Hash محتوای Package
+-   Configuration مؤثر Plugin
+-   اطلاعات لازم برای تشخیص سازگاری و بارگذاری آن
+
+جزئیات Serialization و مدل داده نهایی در طراحی Snapshot Schema تعیین
+می‌شود.
+
+### 8.3 عدم حضور Plugin غیرفعال
+
+Plugin نصب‌شده اما غیرفعال نباید در Snapshot ثبت شود؛ نه به‌عنوان Plugin
+اجرایی و نه صرفاً به‌عنوان یک Package نصب‌شده.
+
+در نتیجه Snapshot فقط مجموعه Pluginهایی را نگه می‌دارد که واقعاً باید در
+Runtime اجرا شوند.
+
+### 8.4 Package در Snapshot ذخیره نمی‌شود
+
+فایل DLL یا بایت‌های Plugin Package نباید داخل Snapshot قرار گیرند.
+
+Snapshot فقط به نسخه و محتوای دقیق Package ارجاع می‌دهد. خود Package در
+Plugin Repository نگهداری می‌شود.
+
+این جدایی مزایای زیر را دارد:
+
+-   Snapshot سبک‌تر و مستقل از باینری‌های اجرایی باقی می‌ماند.
+-   Repository مسئول نگهداری و توزیع Packageها است.
+-   Snapshot هویت دقیق Package مورد نیاز را مشخص می‌کند.
+-   Rollback می‌تواند همان Package دقیق را دوباره بازیابی کند.
+
+### 8.5 Hash و هویت دقیق Package
+
+نسخه به‌تنهایی برای تشخیص بایت‌های دقیق یک Package کافی نیست. Snapshot
+باید Hash محتوای Package را نیز ثبت کند؛ برای مثال SHA-256.
+
+Gateway Node باید Package دریافتی را با Hash ثبت‌شده در Snapshot تطبیق
+دهد تا از اجرای محتوای متفاوت با محتوای مورد انتظار جلوگیری شود.
+
+### 8.6 Rollback
+
+Rollback به معنی بازگرداندن Gateway به وضعیت تعریف‌شده در یک Snapshot
+قبلی است.
+
+برای موفقیت Rollback، Packageهای مورد نیاز Snapshot قبلی باید همچنان در
+Repository یا منبع توزیع قابل بازیابی باشند. بنابراین Retention Snapshot
+و Retention Package به یکدیگر وابسته‌اند.
+
+------------------------------------------------------------------------
+
+## 9. Gateway Runtime و بارگذاری Plugin
+
+### 9.1 مسئولیت Runtime Host
+
+Gateway Runtime باید یک Plugin Runtime Host داشته باشد که مسئولیت‌های زیر
+را بر عهده بگیرد:
+
+-   دریافت وضعیت مورد انتظار از Snapshot
+-   بازیابی Packageهای مورد نیاز
+-   بررسی هویت و Hash Package
+-   بررسی سازگاری Plugin با Runtime/SDK
+-   بارگذاری Assemblyها و وابستگی‌ها
+-   ثبت سرویس‌های Plugin در DI Container
+-   ترکیب Middlewareها یا Handlerهای Plugin در Pipeline
+-   ارائه Configuration مؤثر به Plugin
+-   مدیریت خطاهای راه‌اندازی و وضعیت Pluginها
+
+### 9.2 قرارداد Plugin SDK
+
+Plugin SDK باید API پایدار و کنترل‌شده‌ای برای تعامل Plugin با Gateway
+Host فراهم کند.
+
+Plugin باید بتواند سرویس‌های مورد نیاز خود را ثبت کند و اجزای اجرایی خود
+را از طریق قرارداد رسمی Host معرفی کند.
+
+برای نمونه، یک Plugin مانند `log-elk` ممکن است:
+
+-   یک Elasticsearch Client ثبت کند.
+-   سرویس اختصاصی Logging داشته باشد.
+-   Middleware یا Handler مربوط به ثبت رویدادهای درخواست را معرفی کند.
+-   تنظیمات اختصاصی خود را از Configuration دریافت کند.
+
+این مثال صرفاً مدل مفهومی است و امضای نهایی Interfaceها و Builderها را
+تعیین نمی‌کند.
+
+### 9.3 زمان بارگذاری و ترکیب Pipeline
+
+ثبت سرویس‌ها و ترکیب Pipeline باید در مرحله راه‌اندازی یا اعمال وضعیت جدید
+Runtime انجام شود؛ نه در میانه پردازش یک درخواست.
+
+افزودن یا تغییر Plugin ممکن است به راه‌اندازی مجدد یا بازترکیب Runtime
+نیاز داشته باشد. الزام به Hot Reload در نسخه اولیه این معماری وجود
+ندارد.
+
+### 9.4 محدودیت‌های Host
+
+Plugin نباید امکان جایگزینی دلخواه سرویس‌های حیاتی Host یا تغییر
+کنترل‌نشده چرخه عمر Gateway را داشته باشد.
+
+SDK باید مرز مشخصی بین امکانات قابل توسعه و مسئولیت‌های انحصاری Host
+تعریف کند.
+
+### 9.5 Multiplexing و درخواست‌ها
+
+Ocelot 20 از مسیرهای پردازش موازی و Multiplexing استفاده می‌کند. بنابراین
+هر طراحی برای Context مشترک درخواست یا داده‌های وابسته به Request باید
+رفتار Clone شدن `HttpContext`، اشتراک `RequestServices` و اجرای موازی
+Branchها را در نظر بگیرد.
+
+هیچ قرارداد Request Context نباید بدون اثبات ایمنی در برابر اجرای هم‌زمان
+و شاخه‌های موازی وارد SDK شود.
+
+قرارداد Request Context همچنان موضوعی مستقل برای طراحی فنی است. ترکیب و
+ترتیب اجرای Pluginها مطابق قواعد تأییدشده زیر انجام می‌شود.
+
+### 9.6 اجزای اجرایی Plugin و اجرای شرطی
+
+هر Plugin می‌تواند چند Middleware مستقل و همچنین Handlerها و سرویس‌های
+پشتیبان معرفی کند. تمام این اجزا بخش‌های داخلی Plugin مالک خود هستند.
+توسعه‌دهنده برای آن‌ها واحدهای مستقل نصب یا فعال‌سازی ایجاد نمی‌کند.
+
+ترتیب اجرای Middlewareهای داخلی هر Plugin را خود توسعه‌دهنده همان Plugin
+تعیین می‌کند. Runtime Host ترکیب داخلی Plugin را به‌عنوان یک توالی اجرایی
+متعلق به Plugin در نظر می‌گیرد و نیازی به شناخت منطق داخلی آن ندارد.
+
+اجرای Pluginها با توجه به گروه آن‌ها انجام می‌شود:
+
+- **Gateway Plugins:** در محدوده Gateway و بر اساس Configuration مؤثر
+  Gateway اجرا می‌شوند.
+- **ServiceRoute Plugins:** Runtime با توجه به فعال‌سازی و Configuration
+  مؤثر Service/Route، Pluginهای مربوط به درخواست جاری را انتخاب می‌کند.
+  اجزای یک Plugin نباید برای درخواستی اجرا شوند که در محدوده مؤثر آن،
+  Plugin فعال نیست.
+
+مسئولیت اعمال Activation Scope و انتخاب اجزای ServiceRoute Plugin بر عهده
+Runtime است، نه کد داخلی Plugin. کد Plugin نباید برای تصمیم‌گیری درباره
+اجرا، وضعیت فعال‌سازی Service/Route را بررسی کند یا مستقلاً Route جاری را
+تشخیص دهد.
+
+### 9.7 ترتیب بین Pluginها و نیازمندی‌های اجرایی
+
+ترتیب اجرای Pluginهای مختلف توسط مدیر سیستم در Dashboard مربوط به
+BitWrite Control Plane تعیین می‌شود. توسعه‌دهنده Plugin لازم نیست بداند
+چه Pluginهای دیگری منتشر یا نصب شده‌اند و نباید شناسه Pluginهای دیگر یا
+ترتیب اجرای بین آن‌ها را در کد خود Hard-code کند.
+
+توسعه‌دهنده می‌تواند نیازمندی‌ها و مشارکت‌های اجرایی عمومی Plugin را در
+Manifest اعلام کند:
+
+- **Provides:** یک واقعیت، Context یا شرط اجرایی نام‌گذاری‌شده و مستند
+  که Plugin فراهم می‌کند.
+- **Requires:** یک واقعیت، Context یا شرط اجرایی نام‌گذاری‌شده و مستند
+  که برای اجرای صحیح Plugin باید فراهم باشد.
+
+این اعلان‌ها Metadata داخل Manifest هستند، نه موجودیت‌های مستقل
+Capability و نه اجزای مستقلاً قابل مدیریت. آن‌ها نیازمندی و مشارکت را
+بدون وابستگی به شناسه یک Plugin فراهم‌کننده مشخص بیان می‌کنند.
+
+Control Plane ترتیب انتخاب‌شده توسط مدیر را با توجه به نیازمندی‌ها و
+مشارکت‌های اعلام‌شده اعتبارسنجی می‌کند. این اعتبارسنجی می‌تواند بررسی کند
+که برای هر نیازمندی، فراهم‌کننده واجد شرایطی در میان Pluginهای فعال وجود
+دارد و ترتیب انتخاب‌شده، فراهم‌شدن آن را پیش از اجرای مصرف‌کننده تضمین
+می‌کند. نبود فراهم‌کننده، اعلان‌های ناسازگار، محدودیت‌های متناقض یا
+چرخه در قیود اجرایی نیز می‌توانند باعث رد اعتبارسنجی شوند.
+
+اعلان‌های Manifest یک قرارداد هستند، نه اثبات رفتار واقعی پیاده‌سازی.
+Control Plane فقط Metadata اعلام‌شده و برنامه اجرایی انتخاب‌شده را
+اعتبارسنجی می‌کند؛ کد Plugin را اجرا یا بررسی نمی‌کند و نمی‌تواند تضمین
+کند که Plugin در عمل واقعاً آنچه را اعلام کرده فراهم می‌کند.
+
+Runtime ترتیب مؤثر و اعتبارسنجی‌شده‌ای را که Control Plane منتشر کرده
+اجرا می‌کند و در زمان پردازش درخواست، ترتیب متفاوتی را مستقلاً اختراع
+نمی‌کند. ترتیب Gateway Pluginها و ServiceRoute Pluginها مستقل است و
+ترتیب کلی مشترکی بین دو گروه تعریف نمی‌شود. محل واقعی اجرای آن‌ها در
+Pipeline تابع Stageهای پشتیبانی‌شده Ocelot است.
+
+مدیر سیستم یک فهرست مرتب از Gateway Pluginها را در تنظیمات Gateway نگهداری
+می‌کند. برای ServiceRoute Pluginها، Control Plane یک فهرست مرتب و مشترک
+در سطح خود نگهداری می‌کند که برای تمام Routeها اعمال می‌شود. برای ساخت
+Plan هر Route، این فهرست به Pluginهای فعال همان Route محدود می‌شود و ترتیب
+نسبی انتخاب‌شده حفظ می‌شود. Plan نهایی هر Route کاملاً Materialize شده
+است؛ Runtime در هر درخواست Sorting، ارث‌بری یا ادغام Configuration انجام
+نمی‌دهد.
+
+اعتبارسنجی فهرست ترتیب سخت‌گیرانه است و پیش از تولید Plan معتبر انجام
+می‌شود:
+
+- هر Plugin فعال باید دقیقاً یک‌بار در فهرست ترتیب مربوط به خود حضور داشته
+  باشد. نبود Plugin فعال در فهرست، خطای اعتبارسنجی است؛ Runtime نباید آن
+  را بی‌صدا به انتهای ترتیب اضافه کند یا برای آن ترتیب مستقلی بسازد.
+- وجود Plugin ID تکراری در فهرست ترتیب خطای اعتبارسنجی است؛ حتی اگر آن
+  ورودی در حال حاضر به Plugin غیرفعال مربوط باشد.
+- هر ورودی با Plugin ID ناشناخته یا ثبت‌نشده خطای اعتبارسنجی است.
+- Plugin شناخته‌شده اما غیرفعال می‌تواند در فهرست مدیریتی ترتیب باقی بماند؛
+  هنگام ساخت Plan مؤثر از فهرست حذف می‌شود و اجرا نخواهد شد.
+- فهرست مشترک ServiceRoute برای هر Route به‌صورت مستقل Filter می‌شود و
+  ترتیب نسبی Pluginهای فعال همان Route حفظ خواهد شد.
+
+ترتیب هرگز از Plugin ID، ترتیب نصب Packageها یا Enumeration کاتالوگ
+استخراج نمی‌شود. شکست اعتبارسنجی مانع تولید یا انتشار Plan معتبر است و
+Plan ناقص نباید به‌عنوان خروجی موفق ارائه شود.
+
+`Provides` و `Requires` همچنان Metadata عمومی Manifest هستند که فقط برای
+اعتبارسنجی ترتیب انتخاب‌شده توسط مدیر استفاده می‌شوند. این اعلان‌ها Graph
+از نوع Provider/Consumer ایجاد نمی‌کنند، به Plugin ID مشخصی وابسته
+نیستند و ترتیب اجرا را به‌صورت خودکار تولید نمی‌کنند. برای هر Fact مورد
+نیاز در یک Execution Plan مستقل، باید دقیقاً یک Plugin فعال و واجد شرایط
+در همان Plan، `Provides` متناظر را اعلام کرده باشد. نبود فراهم‌کننده، خطای
+Missing Provider است. وجود بیش از یک فراهم‌کننده فعال و واجد شرایط، خطای
+Ambiguous Provider است. فراهم‌کننده یکتا باید پیش از هر Plugin نیازمند آن
+Fact در فهرست مرتب مربوط اجرا شود؛ در غیر این صورت اعتبارسنجی شکست
+می‌خورد. یک فراهم‌کننده می‌تواند همان Fact را برای چند Plugin نیازمند
+تأمین کند. بخش Gateway، هر Plan مربوط به Route و سایر Planهای مستقل
+جداگانه اعتبارسنجی می‌شوند؛ فراهم‌کننده در بخش دیگر یا Plan مربوط به
+Route دیگر، نیاز این Plan را برآورده نمی‌کند.
+
+این بررسی‌ها صرفاً Metadata اعلام‌شده و ترتیب انتخابی را اعتبارسنجی
+می‌کنند. اعلان‌های Manifest قرارداد هستند، نه اثبات رفتار پیاده‌سازی؛
+Control Plane کد Plugin را اجرا یا بررسی نمی‌کند و نمی‌تواند تضمین کند
+که Plugin در عمل آنچه را اعلام کرده فراهم می‌کند.
+
+### 9.8 برنامه اجرایی تغییرناپذیر Plugin
+
+PE-04.06 (#845) یک `PluginExecutionPlan` تغییرناپذیر و نسخه‌دار در سطح
+Gateway تولید می‌کند. این Plan شامل دو بخش اجرایی مستقل است:
+
+1. فهرست مرتب Pluginهای فعال گروه Gateway.
+2. نقشه‌ای با کلید `Route.Key` موجود و یکتای هر Route که مقدار آن یک Plan
+   مستقل و کاملاً Materialize‌شده از ServiceRoute Pluginهای همان Route است.
+   اگر Route هیچ ServiceRoute Plugin فعالی نداشته باشد، Plan آن خالی است.
+
+قرارداد عمومی این Plan در `Gateway.Abstractions` قرار می‌گیرد و باید
+تغییرناپذیری عمیق داشته باشد؛ یعنی Collectionهای تو‌در‌تو و داده
+Configuration نیز پس از ساخت قابل تغییر نباشند. نمونه مفهومی C# زیر
+صرفاً برای نمایش ساختار است و Schema نهایی Serialization محسوب نمی‌شود:
+
+```csharp
+public sealed record PluginExecutionPlan(
+    int ContractVersion,
+    string GatewayDeploymentId,
+    ImmutableArray<PluginExecutionEntry> GatewayPlugins,
+    ImmutableDictionary<string, ServiceRoutePluginPlan> ServiceRoutePlans);
+
+public sealed record ServiceRoutePluginPlan(
+    string RouteKey,
+    ImmutableArray<PluginExecutionEntry> Plugins);
+
+public sealed record PluginExecutionEntry(
+    PluginId PluginId,
+    string PackageVersion,
+    string ContentDigest,
+    ImmutablePluginConfiguration Configuration);
+```
+
+قرارداد حداقل باید نسخه قرارداد، هویت دقیق Plugin و نسخه Package، مرجع
+Digest محتوا و Configuration مؤثر مورد نیاز Runtime را حمل کند. هر Metadata
+اجرایی اضافه باید نیاز واقعی Runtime داشته باشد. Plan معتبر و نهایی فقط
+Pluginهای فعال را دربر می‌گیرد. Diagnosticهای اعتبارسنجی و خطاهای ساخت
+Plan جدا از Plan نهایی برگردانده می‌شوند؛ Plan ناقص یا نامعتبر نباید به‌عنوان
+Plan معتبر منتشر شود.
+
+PE-04.06 مالک Resolve کردن Activation، Resolve کردن Configuration مؤثر،
+اعتبارسنجی ترتیب، ساخت Plan و قرارداد عمومی Runtime است؛ اما مالک
+Serialization مربوط به Snapshot نیست. PE-05.01 (#797) مسئول Serialization
+این قرارداد پایدار در قالب Snapshot نسخه‌دار، از جمله Plugin Lock، نمایش
+Artifactها، Hashing کانونی و Metadata توزیع است. PE-05 باید قرارداد
+PE-04.06 را مصرف کند و نباید معنای Activation یا Ordering آن را دوباره
+تعریف کند.
+
+### 9.9 Dispatch مبتنی بر Route و مرز چرخه عمر
+
+`Route.Id` در BitWrite هویت داخلی Control Plane باقی می‌ماند.
+`Route.Key` کلید تعریف‌شده توسط کاربر، غیرقابل‌تهی و در کل استقرار Gateway
+یکتا است. مقدار موجود `Route.Key` باید مستقیماً در `FileRoute.Key` تولیدشده
+برای Ocelot قرار گیرد؛ نباید کلید جایگزینی از `Route.Id` یا از ترکیب
+Path/Method/Host ساخته شود.
+
+پس از انتخاب Route توسط Ocelot، Runtime از `DownstreamRoute.Key` همان
+درخواست برای Lookup محدود در `ServiceRoutePlans` استفاده می‌کند. معماری
+موجود Pipeline در PE-03.05 حفظ می‌شود. هویت Route در Stage زودتر
+`PreErrorResponder` در دسترس نیست؛ نخستین Hook موجود و قابل استفاده پس از
+مرحله Route Finder در Pipeline تأییدشده Ocelot `20.0.0`، موقعیت
+`PreAuthentication` است. این کار نباید Stageهای PE-03.05 را بازطراحی کند.
+
+رفتار Aggregate در Ocelot باید پیش از ادعای Dispatch ایمن در سطح Branch،
+با Integration Test اثبات شود. تست‌ها باید نشان دهند هر Branch مقدار
+درست و مخصوص خود را در `DownstreamRoute.Key` دارد، فقط Plan همان Route را
+انتخاب می‌کند و به اشتباه از Plan Branch دیگر استفاده نمی‌کند. Clone شدن
+`HttpContext`، محلی بودن `Items` در Branch و اشتراک `RequestServices` باید
+در نظر گرفته شوند. برای انتقال Route identity بین Branchها نباید به
+State تغییرپذیر مشترک، State ایستا یا فرض کپی‌شدن `HttpContext.Items`
+متکی بود. اگر کلید درست Branch در نقطه Dispatch قابل اثبات نباشد، اجرای
+ServiceRoute Plugin برای آن Branch باید Fail-closed شود؛ این رفتار نیز
+به تست صریح نیاز دارد.
+
+چرخه عمر Package و انتخاب Plugin برای هر درخواست دو موضوع جدا هستند:
+
+- Installed یعنی Package در Plugin Repository / Control Plane موجود و
+  برای انتخاب در Configuration در دسترس است.
+- در دسترس بودن Package روی Gateway Node یک واقعیت توزیع/Inventory است و
+  به‌تنهایی Plugin را فعال نمی‌کند.
+- Plugin فقط وقتی وارد Plan می‌شود که در Scope مربوط به Gateway فعال باشد
+  یا حداقل در Plan مؤثر یک Route فعال باشد.
+- ServiceRoute Plugin که برای یک یا چند Route فعال است، طبق چرخه عمر
+  Runtime به‌عنوان Plugin سطح Process بارگذاری و Initialize می‌شود؛ اما
+  Dispatch آن را فقط برای Routeهایی انتخاب می‌کند که در Plan خود دارند.
+- Pluginای که در تمام Scopeهای مربوط غیرفعال است، از Plan و Snapshot
+  حذف می‌شود و صرفاً به دلیل نصب یا Cache شدن نباید Load یا Execute شود.
+
+Plan پیش از پردازش درخواست ساخته می‌شود. Dispatch در زمان درخواست فقط
+Route.Key را Lookup کرده و Entryهای از پیش مرتب‌شده را اجرا می‌کند؛ در
+هر درخواست Plan را بازسازی نمی‌کند، Activation را Resolve نمی‌کند،
+Configuration را Merge نمی‌کند و Dependency Graph نمی‌سازد. اعمال Snapshot،
+جایگزینی اتمیک Plan، تأیید Node و Rollback در محدوده مسئولیت PE-05 باقی
+می‌مانند.
+
+------------------------------------------------------------------------
+
+## 10. جریان کلی چرخه عمر
+
+جریان مفهومی مدیریت Plugin به این صورت است:
+
+1.  **Development:** توسعه‌دهنده Plugin را با استفاده از SDK توسعه می‌دهد.
+2.  **Package:** کد اجرایی، Manifest، Schema و وابستگی‌ها در قالب Package
+    آماده می‌شوند.
+3.  **Publish:** Package نسخه‌دار در Plugin Repository منتشر می‌شود.
+4.  **Install:** نسخه مورد نظر در محیط BitWrite برای استفاده در دسترس
+    قرار می‌گیرد.
+5.  **Configure:** مدیر سیستم Plugin را در محدوده مجاز آن پیکربندی
+    می‌کند.
+6.  **Validate:** Schema، سازگاری و قواعد Configuration بررسی می‌شوند.
+7.  **Snapshot:** وضعیت مؤثر و فقط Pluginهای فعال در Snapshot ثبت
+    می‌شوند.
+8.  **Publish Snapshot:** Snapshot برای Gateway منتشر می‌شود.
+9.  **Runtime Deployment:** Gateway Node Packageهای دقیق مورد نیاز را
+    دریافت، بررسی و بارگذاری می‌کند.
+10. **Rollback:** در صورت نیاز، Snapshot قبلی و Packageهای دقیق وابسته
+    به آن بازیابی می‌شوند.
+
+نصب Package و انتشار Snapshot دو عملیات مستقل‌اند. انتشار یک Package جدید
+به‌تنهایی به معنی فعال شدن آن در Gateway نیست.
+
+------------------------------------------------------------------------
+
+## 11. مثال end-to-end: Plugin به نام log-elk
+
+فرض کنیم توسعه‌دهنده Pluginای با شناسه `log-elk` و نسخه `1.0.0` تولید
+کرده است.
+
+### 11.1 توسعه و انتشار
+
+Package شامل موارد زیر است:
+
+-   Assemblyهای Runtime
+-   Manifest با شناسه و نسخه Plugin
+-   Configuration Schema برای تنظیمات اتصال و Logging
+-   وابستگی‌های مورد نیاز
+
+Package در Plugin Repository منتشر می‌شود.
+
+### 11.2 نصب
+
+مدیر سیستم نسخه `1.0.0` را نصب می‌کند.
+
+در این لحظه:
+
+-   Plugin در Dashboard قابل انتخاب است.
+-   هنوز فعال نیست.
+-   هیچ تغییری در Gateway Runtime رخ نمی‌دهد.
+-   Plugin در Snapshot قرار نمی‌گیرد.
+
+### 11.3 فعال‌سازی
+
+مدیر سیستم Plugin را در تنظیمات Gateway فعال و Configuration آن را ثبت
+می‌کند.
+
+پس از اعتبارسنجی، Snapshot جدید منتشر می‌شود. Snapshot شامل شناسه Plugin،
+نسخه `1.0.0`، Hash دقیق Package و Configuration مؤثر است؛ اما فایل DLL
+را در خود نگه نمی‌دارد.
+
+### 11.4 اجرا
+
+Gateway Node Snapshot را دریافت می‌کند، Package را از Repository یا منبع
+توزیع بازیابی می‌کند، Hash را بررسی می‌کند و سپس Plugin را در Runtime Host
+بارگذاری و راه‌اندازی می‌کند.
+
+تمام Nodeهای همان Gateway باید همان نسخه و Hash را اجرا کنند.
+
+### 11.5 غیرفعال‌سازی
+
+اگر مدیر سیستم `log-elk` را غیرفعال کند، Snapshot جدید دیگر آن را در
+فهرست Pluginهای فعال ندارد.
+
+با اعمال Snapshot جدید، Plugin نباید در وضعیت اجرایی مورد انتظار حضور
+داشته باشد. با این حال Package می‌تواند نصب‌شده باقی بماند تا در آینده
+دوباره فعال شود.
+
+### 11.6 حذف Package
+
+اگر مدیر سیستم بخواهد Package را حذف کند، ابتدا باید مطمئن شود هیچ Draft
+یا Configuration جاری به آن وابسته نیست و Snapshot جدیدی بدون آن منتشر
+شده است.
+
+اگر Snapshot تاریخی قابل Rollback هنوز به نسخه `1.0.0` ارجاع می‌دهد،
+Package باید حفظ شود. پس از پایان Retention تمام Snapshotهای ارجاع‌دهنده،
+Package قابل حذف است.
+
+------------------------------------------------------------------------
+
+## 12. تصمیم‌های معماری تثبیت‌شده
+
+موارد زیر تصمیم‌های تأییدشده در مباحث معماری هستند و مبنای طراحی‌های بعدی
+محسوب می‌شوند.
+
+  -----------------------------------------------------------------------
+  موضوع                               تصمیم
+  ----------------------------------- -----------------------------------
+  واحد اصلی معماری                    Plugin، نه Capability
+
+  بسته‌بندی                            Plugin یک Package مستقل و قابل نصب
+                                      است
+
+  محتوای بسته                         Runtime Implementation، Manifest،
+                                      Schema و وابستگی‌ها
+
+  اجرای کد                            درون فرایند Gateway و بر مبنای
+                                      Pluginهای مورد اعتماد
+
+  توسعه مستقل                         نصب/به‌روزرسانی Plugin نباید به
+                                      Build مجدد Gateway Host نیاز داشته
+                                      باشد
+
+  گروه‌بندی                            هر Plugin دقیقاً یکی از دو گروه
+                                      Gateway یا ServiceRoute را دارد
+
+  محل تنظیم Gateway Plugin            فقط تنظیمات Gateway
+
+  محل تنظیم Service/Route Plugin      تنظیمات Service یا Route
+
+  سلسله‌مراتب Activation در Gateway    `Global → Gateway`؛ نزدیک‌ترین
+                                      وضعیت صریح تعیین‌کننده است
+
+  سلسله‌مراتب Activation در ServiceRoute  `Global → Gateway → Service →
+                                      Route`؛ نزدیک‌ترین وضعیت صریح
+                                      تعیین‌کننده است
+
+  Configuration در ServiceRoute       در نبود Configuration محلی Route،
+                                      از Configuration سطح Service استفاده می‌شود
+
+  اولویت Route                        Configuration سطح Route،
+                                      Configuration سطح Service را به‌طور
+                                      کامل جایگزین می‌کند
+
+  استقلال Configuration               منبع Configuration از وضعیت
+                                      Activation مستقل است
+
+  اعتبارسنجی                          Configuration هنگام ذخیره
+                                      اعتبارسنجی می‌شود، حتی اگر Plugin
+                                      غیرفعال باشد
+
+  نصب در برابر فعال‌سازی               نصب به‌تنهایی باعث فعال‌سازی یا اجرای
+                                      Plugin نمی‌شود
+
+  محتوای Snapshot                     فقط Pluginهای فعال
+
+  باینری Package                      در Repository، نه داخل Snapshot
+
+  هویت Package در Snapshot            نسخه دقیق به همراه Hash محتوای
+                                      Package
+
+  یکسانی Nodeها                       تمام Nodeهای یک Gateway باید
+                                      Pluginهای فعال و محتوای دقیق یکسان
+                                      داشته باشند
+
+  حذف Package                         تا زمانی که Draft یا Snapshot
+                                      نگهداری‌شده به آن وابسته است، ممنوع
+
+  Rollback                            نیازمند حفظ Packageهای مورد ارجاع
+                                      Snapshotهای قابل Rollback است
+
+  اجزای اجرایی داخلی Plugin           Middleware، Handler و سرویس‌ها تحت
+                                      مالکیت و ترکیب داخلی Plugin هستند؛
+                                      واحد مستقل Capability لازم نیست
+
+  ترتیب Middlewareهای داخلی          توسط Plugin مالک آن‌ها تعیین می‌شود
+
+  ترتیب بین Pluginها                  ترتیب Gateway و ServiceRoute مستقل
+                                      است؛ یک ترتیب مشترک ServiceRoute در
+                                      سطح Control Plane نگهداری می‌شود
+
+  Plugin Execution Plan               یک Plan تغییرناپذیر در سطح Gateway؛
+                                      فهرست مرتب Gateway Plugins و نقشه
+                                      Planهای مستقل مبتنی بر Route.Key
+
+  هویت Route                           استفاده از Route.Key موجود، اجباری
+                                      و یکتا؛ Route.Id هویت داخلی BitWrite
+
+  قرارداد Execution Plan              قرارداد Immutable و Versioned در
+                                      Gateway.Abstractions؛ Serialization
+                                      در مسئولیت PE-05.01 است
+
+  اجرای ServiceRoute                  Runtime بر اساس وضعیت مؤثر
+                                      Service/Route، Pluginهای هر درخواست
+                                      را به‌صورت شرطی انتخاب و اجرا می‌کند
+
+  اعلان‌های اجرایی Manifest           `Provides` و `Requires` عمومی، بدون
+                                      وابستگی Hard-code به شناسه Plugin دیگر
+
+  اعتبارسنجی ترتیب                    هر Plugin فعال دقیقاً یک‌بار در فهرست
+                                      مربوط؛ ورودی تکراری یا ناشناخته خطاست؛
+                                      Plugin غیرفعال شناخته‌شده Filter می‌شود
+
+  قاعده Provides / Requires           برای هر Fact موردنیاز در هر Plan دقیقاً
+                                      یک فراهم‌کننده فعال و واجد شرایط؛ نبود
+                                      یا تعدد فراهم‌کننده خطاست؛ فراهم‌کننده
+                                      باید پیش از مصرف‌کننده اجرا شود
+
+  Ocelot Configuration                `ocelot.json` باید استاندارد و
+                                      مستقل از Metadata اختصاصی Plugin
+                                      باقی بماند
+  -----------------------------------------------------------------------
+
+------------------------------------------------------------------------
+
+## 13. موضوعات باز برای طراحی فنی
+
+موارد زیر با اصول معماری تعارض ندارند، اما هنوز نباید بدون بررسی به‌عنوان
+تصمیم نهایی تلقی شوند.
+
+### 13.1 قرارداد Plugin SDK
+
+-   Interfaceها و Extension Pointهای رسمی Plugin
+-   قرارداد ثبت سرویس‌ها
+-   قرارداد معرفی Middleware و Handler
+-   دسترسی Plugin به Configuration و سرویس‌های Host
+-   سازگاری نسخه SDK و Runtime
+
+### 13.2 قالب Package و Manifest
+
+-   قالب نهایی Package
+-   ساختار فایل‌ها و نقطه ورود Plugin
+-   Schema دقیق Manifest
+-   سیاست Versioning
+-   مدل وابستگی Pluginها و حل تعارض نسخه‌ها
+
+### 13.3 بارگذاری Assembly
+
+-   سیاست دقیق `AssemblyLoadContext`
+-   مدیریت وابستگی‌های مشترک و متعارض
+-   جلوگیری از بارگذاری تکراری یا ناسازگار
+-   رفتار Unload و محدودیت‌های واقعی آن در .NET
+
+### 13.4 Pipeline و ترتیب اجرا
+
+قواعد سطح بالای زیر تأیید شده‌اند: توسعه‌دهنده ترتیب Middlewareهای داخلی
+Plugin خود را تعیین می‌کند؛ مدیر سیستم ترتیب بین Pluginها را در Dashboard
+کنترل Plane انتخاب می‌کند؛ Control Plane این ترتیب را با توجه به اعلان‌های
+عمومی `Provides` و `Requires` در Manifest اعتبارسنجی می‌کند؛ و Runtime
+برنامه اجرایی اعتبارسنجی‌شده را اعمال می‌کند. انتخاب ServiceRoute Pluginها
+نیز بر اساس وضعیت مؤثر Service/Route به‌صورت شرطی انجام می‌شود.
+
+جزئیات پیاده‌سازی زیر برای PE-04.06 همچنان نیازمند نهایی‌سازی هستند:
+
+-   Schema دقیق Manifest و واژگان استاندارد `Provides` و `Requires`، از
+    جمله قواعد رسمی تطبیق Requirement با Fact اعلام‌شده. سیاست تعداد
+    فراهم‌کنندگان و ترتیب اجرای آن‌ها قطعی است.
+-   کدهای Diagnostic پایدار و جزئیات Payload خطاهای Missing، Ambiguous،
+    Duplicate، Unknown و Out-of-order.
+-   نام نهایی Typeهای عمومی C# و نمایش تغییرناپذیر مقدار Configuration در
+    `Gateway.Abstractions`.
+-   نیاز یا عدم نیاز به `GatewayDeploymentId` در قرارداد عمومی Plan.
+-   اثبات Ocelot Aggregate با Integration Test که هر Branch مقدار صحیح
+    `DownstreamRoute.Key` خود را در Hook انتخاب‌شده ارائه می‌کند.
+
+تصمیم‌های تأییدشده‌ای که نباید دوباره باز شوند عبارت‌اند از: استقلال دو
+بخش Gateway و ServiceRoute؛ نگهداری ترتیب Gateway در تنظیمات Gateway؛
+نگهداری یک ترتیب مشترک ServiceRoute در سطح Control Plane؛ حضور دقیقاً یک‌باره
+هر Plugin فعال در فهرست ترتیب مربوط؛ شکست اعتبارسنجی برای ورودی تکراری یا
+ناشناخته؛ حذف Pluginهای شناخته‌شده اما غیرفعال از Plan مؤثر؛ وجود دقیقاً یک
+فراهم‌کننده فعال و واجد شرایط برای هر Fact موردنیاز در هر Plan مستقل؛ شکست
+اعتبارسنجی در صورت نبود یا تعدد فراهم‌کننده؛ اجرای فراهم‌کننده پیش از
+مصرف‌کننده؛ سلسله‌مراتب Activation برابر `Global → Gateway` و
+`Global → Gateway → Service → Route`؛ استفاده از `Route.Key` موجود؛ و
+تعریف قرارداد Immutable و Versioned در `Gateway.Abstractions`.
+
+### 13.5 اعمال Snapshot
+
+قرارداد Immutable مربوط به Plugin Execution Plan در PE-04.06 و در
+`Gateway.Abstractions` تعریف می‌شود. PE-05.01 مالک Serialization آن در
+Snapshot، نسخه‌بندی Schema، Plugin Lock و نمایش Artifactها، Hashing کانونی
+و قالب توزیع است. کار PE-05 باید قرارداد پایدار Plan را مصرف کند و معنای
+آن را دوباره تعریف نکند.
+
+-   مدل دریافت و تأیید Snapshot توسط Node
+-   رفتار در صورت در دسترس نبودن Repository
+-   Cache و بازیابی Package
+-   رفتار در صورت شکست بارگذاری یک Plugin
+-   سیاست Rollback و بازگشت به آخرین وضعیت سالم
+-   نیاز یا عدم نیاز به Restart برای اعمال تغییرات
+
+### 13.6 امنیت و اعتماد
+
+-   سیاست منابع مورد اعتماد
+-   امضای Package و اعتبارسنجی امضا
+-   کنترل Hash و زنجیره تأمین Package
+-   مجوزهای دسترسی Plugin به امکانات Host
+-   ثبت رخدادها و ممیزی عملیات نصب و انتشار
+
+### 13.7 Retention و حذف
+
+-   سیاست نگهداری Snapshotهای تاریخی
+-   سیاست نگهداری نسخه‌های Package
+-   حذف نسخه‌های بلااستفاده
+-   تشخیص ارجاع‌های باقی‌مانده از Draftها و Snapshotها
+
+### 13.8 Request Context و هماهنگی Pluginها
+
+اگر Pluginها به اطلاعات مشترک مربوط به درخواست ورودی نیاز داشته باشند،
+قرارداد Request Context باید جداگانه طراحی شود. این طراحی باید عمومی و
+مستقل از نمونه‌هایی مانند Consumer یا Rate Limiting باشد و رفتار Ocelot
+20 در پردازش موازی را پوشش دهد.
+
+------------------------------------------------------------------------
+
+## 14. راهنمای استفاده از این سند
+
+این سند مرجع تصمیم‌های بنیادین معماری Plugin Ecosystem است. طراحی جزئیات
+فنی، مدل داده، APIها، UI و پیاده‌سازی باید با اصول تثبیت‌شده آن سازگار
+باشد.
+
+هر تغییری که یکی از تصمیم‌های تثبیت‌شده را تغییر دهد، باید به‌عنوان تغییر
+معماری مطرح و پیش از پیاده‌سازی تأیید شود.
+
+موارد بخش «موضوعات باز برای طراحی فنی» باید در مراحل بعدی به‌صورت
+مسئله‌های مستقل بررسی شوند. وجود آن‌ها به معنی مجاز بودن انتخاب خودسرانه
+یک راه‌حل در پیاده‌سازی نیست.
+
+**اصل نهایی:** BitWrite باید Plugin را به‌عنوان یک واحد مستقل توسعه،
+بسته‌بندی، نصب، پیکربندی، انتشار و اجرا مدیریت کند؛ Snapshot فقط وضعیت
+اجرایی فعال را توصیف کند و Plugin Repository مسئول نگهداری و توزیع کد
+اجرایی باشد.

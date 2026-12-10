@@ -1,0 +1,1134 @@
+# BitWrite Ocelot Console --- Plugin Ecosystem Architecture
+
+**Document status:** Foundational architecture --- core decisions
+approved; detailed technical design remains in progress\
+**Product:** BitWrite Ocelot Console\
+**Scope:** Plugin management, installation, configuration, publication,
+loading, and execution in Ocelot Gateway\
+**Date:** December 10, 2026
+
+------------------------------------------------------------------------
+
+## 1. Purpose and Scope
+
+BitWrite Ocelot Console is a Control Plane for managing Ocelot Gateway
+configuration and runtime capabilities. Its Plugin Ecosystem enables the
+Gateway to be extended through independently developed packages without
+requiring the Gateway Host to be rebuilt and re-released whenever a
+Plugin is installed or updated.
+
+This document defines the agreed conceptual model and foundational
+architectural principles. It is intended to provide a shared baseline
+for the design of APIs, data models, the Dashboard, Snapshots, the
+Plugin Repository, and the Gateway Runtime.
+
+Where a decision has not yet been finalized, this document explicitly
+marks it as an open technical design item. Such items must not be
+silently treated as approved implementation decisions.
+
+### 1.1 Out of Scope
+
+This architecture is not intended to:
+
+-   Turn BitWrite into a generic management platform for multiple
+    unrelated Gateway products.
+-   Put BitWrite-specific metadata into the standard `ocelot.json` file.
+-   Execute Plugins in a separate Sidecar or Agent process.
+-   Provide a security sandbox for untrusted Plugin code.
+-   Require in-process hot reload of Plugin code.
+-   Make Capability the primary unit of Plugin installation, activation,
+    or configuration in the product model or Dashboard.
+
+------------------------------------------------------------------------
+
+## 2. Foundational Architecture Principles
+
+### 2.1 Plugin Is the Primary Architectural Unit
+
+Plugin is the primary concept in the ecosystem and the independently
+manageable unit exposed to users and developers. A developer creates and
+publishes a Plugin as an independent package. A package may contain:
+
+-   Runtime implementation
+-   Plugin Manifest
+-   Configuration Schema
+-   Required dependencies
+-   Additional resources and metadata needed for installation and
+    execution
+
+The product-level architecture must be centered on Plugin, not
+Capability.
+
+A Plugin implementation may contain multiple internal execution
+components, such as Middleware, Handlers, and supporting services. These
+components are implementation details owned by the Plugin; they are not
+independently installable, activatable, configurable, or publishable
+architectural units.
+
+**Approved decision:** The architecture does not require an independent
+Capability concept. Do not reintroduce Capability under another name
+without a new, concrete architectural requirement and explicit review.
+
+### 2.2 Plugin Independence from the Gateway Host
+
+A Plugin must be an independent, installable package. Developers must be
+able to implement Plugin-specific services, Middleware, and Handlers.
+
+Installing or updating a Plugin must not require rebuilding the BitWrite
+Gateway Host. The Gateway Runtime must provide a stable Plugin
+SDK/contract and be able to load compatible packages during startup or
+when applying a Snapshot.
+
+### 2.3 In-Process Execution and Trust Model
+
+Plugins execute inside the Gateway process and may access resources and
+services explicitly made available by the Host. This model assumes
+trusted Plugin code.
+
+Assembly loading or `AssemblyLoadContext` does not, by itself, provide a
+security sandbox. Therefore:
+
+-   Plugins must be obtained from trusted sources.
+-   Package identity and compatibility must be verified.
+-   The SDK must define the boundaries of what a Plugin can access
+    through the Host.
+-   The platform must not represent execution of arbitrary or untrusted
+    code as secure isolation.
+
+### 2.4 Separation of Ocelot Configuration and Plugin-Specific Configuration
+
+The generated `ocelot.json` must remain a valid configuration understood
+by Ocelot.
+
+Plugin-specific settings and Runtime metadata must not be inserted as
+unknown BitWrite-specific fields into `ocelot.json`. They must be
+represented separately in the data model and Snapshot content.
+
+### 2.5 Consistent Runtime State Across Nodes of a Gateway
+
+All Nodes belonging to the same managed Gateway deployment must run the
+same Plugin set, with identical exact package versions and package
+content, and the same effective Plugin configuration.
+
+Plugin activation or version selection must not be independently
+overridden per Node. Any environment-specific differences must be
+designed explicitly and must not become independent per-Node Plugin
+overrides.
+
+------------------------------------------------------------------------
+
+## 3. Conceptual Model
+
+The main concepts in the ecosystem are:
+
+  -----------------------------------------------------------------------
+  Concept                             Responsibility
+  ----------------------------------- -----------------------------------
+  Plugin Package                      An independently installable
+                                      package containing executable code
+                                      and required resources
+
+  Plugin Manifest                     Identifies the Plugin, its version,
+                                      compatibility, and dependency
+                                      information
+
+  Configuration Schema                Defines the structure and
+                                      validation rules for Plugin
+                                      settings
+
+  Plugin Configuration                Configured values for a Plugin
+                                      within its permitted scope
+
+  Plugin Repository                   Stores and distributes published
+                                      Plugin Package versions
+
+  Installed Plugin                    A package made available for use in
+                                      the managed environment
+
+  Active Plugin                       An installed Plugin enabled by the
+                                      effective configuration
+
+  Snapshot                            An immutable description of the
+                                      desired Gateway state for
+                                      publication and execution
+
+  Gateway Runtime                     The environment responsible for
+                                      loading, initializing, and
+                                      executing Plugins in Gateway Nodes
+  -----------------------------------------------------------------------
+
+### 3.1 Installed vs. Active
+
+Installation and activation are separate states:
+
+-   **Installed:** The Plugin package is available and can be selected
+    in configuration.
+-   **Active:** The Plugin is enabled by the effective configuration and
+    is expected to execute in the Runtime.
+
+Installing a Plugin must not, by itself, execute it or change Gateway
+behavior.
+
+An installed but inactive Plugin:
+
+-   Is available for selection in the Dashboard.
+-   Can be activated through configuration later.
+-   Must not be included in a Snapshot.
+-   Must not be loaded or executed by the Gateway Runtime merely because
+    it is installed.
+
+**Definitive rule: Snapshots contain active Plugins only.**
+
+------------------------------------------------------------------------
+
+## 4. Plugin Groups
+
+Every Plugin belongs to exactly one of the following two groups. Group
+membership is defined at the Plugin level and does not depend on any
+internal component or capability the Plugin may contain.
+
+### 4.1 Gateway Plugins
+
+These Plugins are managed through Gateway-level settings and provide
+infrastructure-wide or Gateway-wide behavior.
+
+Examples:
+
+-   OpenTelemetry
+-   ELK Logging
+-   Keycloak Provider
+
+Gateway Plugins are displayed and configured only in Gateway settings.
+They are not displayed in Service or Route settings and do not
+participate in Service/Route inheritance.
+
+### 4.2 Service/Route Plugins
+
+These Plugins provide behavior associated with Services and Routes.
+
+Examples:
+
+-   Rate Limiting
+-   JWT Authentication
+
+A Service/Route Plugin can be configured at the Service or Route level.
+A Service groups Routes so that a shared Plugin configuration can be
+applied to its member Routes.
+
+### 4.3 Grouping Rules
+
+-   Every Plugin belongs to exactly one group.
+-   Group membership is defined at the Plugin level.
+-   All internal components of a Plugin follow the group assigned to
+    that Plugin.
+-   A Plugin cannot simultaneously be a Gateway Plugin and a
+    Service/Route Plugin.
+-   Gateway Plugins do not participate in Service/Route inheritance.
+-   Service/Route Plugins are available in both Service and Route
+    settings.
+
+------------------------------------------------------------------------
+
+## 5. Plugin Activation and Configuration Scopes
+
+This section defines the approved activation hierarchy for both Plugin
+groups and the applicable Plugin configuration behavior. Activation
+resolution and Configuration resolution are independent operations.
+
+### 5.1 Activation Scope Hierarchy
+
+The activation model has four scopes: `Global`, `Gateway`, `Service`, and
+`Route`. The applicable hierarchy depends on the Plugin group:
+
+- **Gateway Plugins:** `Global → Gateway`.
+- **ServiceRoute Plugins:** `Global → Gateway → Service → Route`.
+
+`Global` is the root activation scope. `Gateway` means the single managed
+Gateway deployment, not an individual Gateway Node. Activation cannot be
+overridden independently by Nodes.
+
+The activation state at a scope is one of:
+
+- `Inherit`: this scope makes no explicit activation decision and uses
+the nearest applicable parent decision.
+- `Enabled`: the Plugin is enabled at this scope.
+- `Disabled`: the Plugin is disabled at this scope.
+
+The nearest explicit state in the applicable hierarchy wins. At the root
+`Global` scope there is no parent, so `Inherit` is invalid. If no explicit
+Global activation exists, the effective state is Disabled; installation
+alone never activates a Plugin. A narrower scope can explicitly enable a
+Plugin disabled at an ancestor scope.
+
+A Gateway Plugin may have activation bindings only at Global and
+Gateway. A ServiceRoute Plugin may have activation bindings at Global,
+Gateway, Service, and Route. Bindings at unsupported scopes are invalid.
+
+**Terminology boundary:** `Global` is a BitWrite Plugin activation scope.
+It is not Ocelot's `GlobalConfiguration` contribution target. The latter
+is an Ocelot configuration concept and must not be treated as an
+activation scope.
+
+### 5.2 Service and Route Relationship
+
+A Service groups multiple Routes. An administrator can configure a
+ServiceRoute Plugin once at the Service level so that its settings apply
+to the Service's member Routes.
+
+If the same Plugin has its own configuration at a Route level, the Route
+configuration takes precedence.
+
+### 5.3 Full Configuration Replacement
+
+A Route-level override replaces the entire Service-level configuration
+for that Plugin. It is not a field-by-field merge.
+
+Example:
+
+- A Service has a Rate Limiting Plugin configuration.
+- Route 1 defines its own Rate Limiting configuration.
+- Route 1 uses only its own configuration.
+- Route 2, which has no Route-level configuration, inherits the Service
+  configuration.
+
+The configuration of one Plugin must not affect the configuration of
+other Plugins.
+
+### 5.4 Activation Is Independent of Configuration
+
+Activation state and Configuration source are resolved independently.
+A Route may explicitly enable a Plugin even when the Service has
+explicitly disabled it. If the Route has no local Configuration, the
+nearest applicable Service Configuration remains the selected source.
+
+Saving a local Configuration while Activation is `Inherit` does not, by
+itself, change the inherited activation state. Configuration is
+validated when saved, even if the Plugin is currently inactive.
+
+The activation hierarchy does not automatically create additional
+Configuration scopes. Under the currently approved group rules:
+
+- Gateway Plugin Configuration is maintained in Gateway settings.
+- ServiceRoute Plugin Configuration is maintained at Service or Route
+  scope; Route Configuration fully replaces Service Configuration.
+- If neither applicable scope supplies Configuration, the Plugin's
+  existing schema/default and `None`/`Optional`/`Required` rules apply.
+
+Any future expansion of ServiceRoute Configuration to Global or Gateway
+settings requires a separate explicit decision; it must not be inferred
+from the activation hierarchy.
+
+### 5.5 Gateway Plugins
+
+Gateway Plugins are configured in Gateway settings only. Their
+activation follows `Global → Gateway`; they never participate in Service
+or Route inheritance.
+
+------------------------------------------------------------------------
+
+## 6. Plugin Package and Manifest
+
+### 6.1 Conceptual Package Contents
+
+A Plugin Package is an independent unit of publication and installation.
+Its conceptual contents include:
+
+-   Runtime assemblies and required executable files
+-   Manifest
+-   Configuration Schema
+-   Plugin dependencies
+-   Additional resources required at runtime
+
+The final physical package format, file layout, naming conventions, and
+exact Manifest contract remain open technical design items.
+
+### 6.2 Manifest Information
+
+The Manifest must provide enough information to identify at least:
+
+-   Stable Plugin ID
+-   Display name and description
+-   Plugin version
+-   Plugin group: `Gateway` or `ServiceRoute`
+-   Compatible Runtime/SDK versions
+-   Runtime entry-point or loading information
+-   Plugin dependencies, if any
+
+Exact versioning rules, dependency semantics, compatibility policies,
+and Manifest format must be finalized during Plugin SDK contract design.
+
+### 6.3 Configuration Schema
+
+Each Plugin must provide its own Configuration Schema so that the
+Dashboard and Control Plane can:
+
+-   Discover the structure of Plugin settings.
+-   Validate user input.
+-   Reject invalid configuration before Snapshot publication.
+-   Manage Plugin settings independently of the Plugin's internal
+    implementation.
+
+The Schema format and the extent of its supported features remain open
+technical design items.
+
+------------------------------------------------------------------------
+
+## 7. Plugin Repository and Package Lifecycle
+
+### 7.1 Repository Responsibility
+
+The Plugin Repository stores published versions of Plugin Packages and
+is independent of Snapshots.
+
+The Repository stores and distributes executable packages. Gateway Nodes
+may retrieve required packages from the Repository or a package
+distribution source and cache them locally.
+
+### 7.2 Plugin Installation
+
+Installation makes a Plugin version available for use in configuration.
+
+Installation alone:
+
+-   Does not activate the Plugin.
+-   Does not include the Plugin in a Snapshot.
+-   Does not execute the Plugin in the Gateway Runtime.
+-   Does not change Gateway behavior.
+
+### 7.3 Activation and Publication
+
+After installation, a Plugin can be enabled in its permitted
+configuration scope. Once validated and included in a published
+Snapshot, its exact package becomes part of the desired Gateway Runtime
+state.
+
+### 7.4 Package Removal / Uninstallation
+
+A Package must not be removed if doing so would break existing
+configuration or a Snapshot that must remain usable.
+
+Package removal is not allowed while:
+
+-   An existing Draft still references the Plugin or its package
+    version.
+-   The current effective configuration uses the Plugin and a
+    replacement Snapshot has not yet been published.
+-   Any retained Snapshot that remains available for rollback references
+    that Package.
+
+Conceptual removal process:
+
+1.  Remove or deactivate the Plugin from current configuration.
+2.  Publish a new Snapshot that no longer activates the Plugin.
+3.  Check for remaining references in Drafts and retained Snapshots.
+4.  Allow Package removal only after all valid references have been
+    removed or have expired under the retention policy.
+
+**Definitive rule:** A historical Snapshot retained for rollback
+prevents deletion of the Package version it requires.
+
+Snapshot retention and Package retention policies must be designed
+together.
+
+------------------------------------------------------------------------
+
+## 8. Snapshot and Its Contents
+
+### 8.1 Snapshot Responsibility
+
+A Snapshot is an immutable description of the desired Gateway state for
+publication. It specifies the standard Ocelot configuration and the
+active Plugins that the Gateway is expected to execute after applying
+it.
+
+A Snapshot is not an inventory of every installed Plugin Package.
+
+### 8.2 Plugin Information in a Snapshot
+
+For every active Plugin, a Snapshot must record enough information to
+reproduce the exact expected runtime state, including:
+
+-   Plugin ID
+-   Exact Plugin version
+-   Package content hash
+-   Effective Plugin configuration
+-   Information required to validate compatibility and load the Plugin
+
+The final serialization format and data model will be defined as part of
+Snapshot Schema design.
+
+### 8.3 Inactive Plugins Must Not Appear
+
+An installed but inactive Plugin must not be recorded in a Snapshot,
+either as an executable Plugin or merely as an installed package.
+
+A Snapshot therefore contains only the Plugins that are expected to
+execute in the Runtime.
+
+### 8.4 Package Binaries Are Not Stored in Snapshots
+
+Plugin DLLs or other Package binaries must not be embedded in a
+Snapshot.
+
+A Snapshot stores references to the exact package version and content.
+The executable Package itself is stored in the Plugin Repository.
+
+This separation ensures that:
+
+-   Snapshots remain smaller and independent of executable binaries.
+-   The Repository owns package storage and distribution.
+-   A Snapshot identifies the exact Package content it requires.
+-   Rollback can retrieve the same required Package again.
+
+### 8.5 Package Hash and Exact Identity
+
+A version number alone is not sufficient to identify the exact bytes of
+a Package. A Snapshot must also record a content hash, for example
+SHA-256.
+
+A Gateway Node must verify the retrieved Package against the hash
+recorded in the Snapshot before executing it.
+
+### 8.6 Rollback
+
+Rollback restores the Gateway to the state described by a previous
+Snapshot.
+
+For rollback to succeed, all Packages required by that Snapshot must
+remain retrievable from the Repository or another distribution source.
+Snapshot retention and Package retention are therefore coupled.
+
+------------------------------------------------------------------------
+
+## 9. Gateway Runtime and Plugin Loading
+
+### 9.1 Runtime Host Responsibilities
+
+The Gateway Runtime must provide a Plugin Runtime Host responsible for:
+
+-   Receiving the desired state from a Snapshot.
+-   Retrieving required Plugin Packages.
+-   Verifying Package identity and content hash.
+-   Checking Plugin compatibility with the Runtime/SDK.
+-   Loading assemblies and dependencies.
+-   Registering Plugin services in the DI Container.
+-   Composing Plugin Middleware or Handlers into the pipeline.
+-   Providing effective Plugin configuration.
+-   Managing startup failures and Plugin runtime status.
+
+### 9.2 Plugin SDK Contract
+
+The Plugin SDK must provide stable, controlled APIs through which
+Plugins interact with the Gateway Host.
+
+A Plugin must be able to register its required services and expose its
+executable components through official Host contracts.
+
+For example, a Plugin such as `log-elk` might:
+
+-   Register an Elasticsearch Client.
+-   Provide a dedicated logging service.
+-   Contribute Middleware or a Handler that records request events.
+-   Receive its own configuration.
+
+This is a conceptual example only; it does not prescribe final interface
+or builder signatures.
+
+### 9.3 Loading and Pipeline Composition Time
+
+Service registration and pipeline composition must occur during startup
+or when applying a new Runtime state, not in the middle of processing an
+active request.
+
+Adding or changing a Plugin may require Runtime restart or
+recomposition. Hot reload is not a requirement of this initial
+architecture.
+
+### 9.4 Host Boundaries
+
+A Plugin must not be able to arbitrarily replace critical Host services
+or take uncontrolled ownership of the Gateway lifecycle.
+
+The SDK must define clear boundaries between extensible behavior and
+Host-owned responsibilities.
+
+### 9.5 Ocelot Multiplexing and Request Processing
+
+Ocelot 20 includes parallel processing paths and Multiplexing behavior.
+Any design for shared request context or request-scoped data must
+account for `HttpContext` cloning, shared `RequestServices`, and
+concurrent execution of branches.
+
+A Request Context contract must not be added to the SDK without
+demonstrating that it is safe under concurrent execution and parallel
+branches.
+
+The Request Context contract remains a separate technical design item.
+Plugin execution composition and ordering follow the approved rules below.
+
+### 9.6 Plugin Execution Components and Conditional Execution
+
+A Plugin may expose multiple independent Middleware components, as well
+as Handlers and supporting services. All such components remain internal
+parts of their owning Plugin. The Plugin developer does not create
+separate installable or activatable units for them.
+
+The Plugin developer defines the order of the Middleware components
+within that Plugin. The Runtime Host treats the Plugin's internal
+composition as an opaque, Plugin-owned execution sequence; it does not
+need to understand the Plugin's internal business logic.
+
+Execution is group-aware:
+
+- **Gateway Plugins** execute in the Gateway-wide scope according to the
+  effective Gateway configuration.
+- **ServiceRoute Plugins** are selected by the Runtime for the current
+  request according to the effective Service/Route activation and
+  configuration. A Plugin component must not execute for a request whose
+  effective scope does not activate that Plugin.
+
+The Runtime, not the Plugin implementation, is responsible for applying
+activation scope and selecting the ServiceRoute Plugin components that
+participate in processing a request. Plugin code must not need to inspect
+Service/Route activation state or independently resolve the current
+Route in order to decide whether it should run.
+
+### 9.7 Cross-Plugin Ordering and Runtime Requirements
+
+The order of different Plugins is managed in the BitWrite Control Plane
+Dashboard by an administrator. Plugin developers do not need to know
+which other Plugins are published or installed, and must not hard-code
+other Plugin IDs or cross-Plugin ordering declarations in their code.
+
+The developer may declare generic runtime requirements and contributions
+in the Plugin Manifest:
+
+- **Provides:** a named, documented runtime fact, context, or condition
+  that the Plugin makes available.
+- **Requires:** a named, documented runtime fact, context, or condition
+  that must be available for the Plugin to execute correctly.
+
+These declarations are metadata within the Plugin Manifest, not
+independent Capability entities or independently managed components.
+They describe requirements and contributions without identifying a
+specific provider Plugin.
+
+The Control Plane validates the administrator's selected Plugin order
+against the declared requirements and contributions. Validation may
+check that each requirement has an eligible provider among the active
+Plugins and that the provider is ordered early enough for the consumer's
+requirement. The Control Plane may also reject missing providers,
+incompatible declarations, contradictory constraints, or cyclic
+execution constraints.
+
+The Manifest declarations are a contract, not proof of implementation
+behavior. The Control Plane validates only the declared metadata and the
+selected execution plan; it does not execute or inspect Plugin code and
+cannot guarantee that a Plugin actually fulfills its declarations.
+
+The Runtime executes the validated effective order published by the
+Control Plane. It does not independently invent a different order at
+request time. Gateway Plugin ordering and ServiceRoute Plugin ordering
+are independent; no cross-group total order is implied. Their actual
+pipeline placement remains constrained by the supported Ocelot Runtime
+stages.
+
+For Gateway Plugins, the administrator maintains an ordered list in
+Gateway settings. For ServiceRoute Plugins, the Control Plane maintains
+one shared administrator-defined ordered list, applied to every Route.
+For a Route plan, the Control Plane filters that shared list to the
+Plugins active for that Route while preserving the configured relative
+order. The resulting Route plan is fully materialized; Runtime performs
+no per-request sorting, inheritance, or configuration merging.
+
+Order validation is strict and takes place before a valid plan can be
+produced:
+
+- Every active Plugin must appear exactly once in its applicable order.
+  An active Plugin missing from that order is a validation error; Runtime
+  must not silently append it or derive an order for it.
+- Duplicate Plugin IDs in an order are validation errors, including
+  duplicates of entries that are currently inactive.
+- An order entry containing an unknown or unregistered Plugin ID is a
+  validation error.
+- A known but inactive Plugin may remain in the administrator-maintained
+  order. It is filtered out of the effective plan and does not execute.
+- The ServiceRoute order is filtered separately for every Route. Each
+  Route plan preserves the relative order of its active Plugins.
+
+Order must never be derived from Plugin ID, package installation order,
+or catalog enumeration. A validation failure prevents production or
+publication of a valid Execution Plan; no partially valid plan is
+returned as successful.
+
+`Provides` and `Requires` remain generic Manifest metadata constraints
+used only to validate the administrator-selected order. They do not
+create a Provider/Consumer graph, identify specific Plugin IDs, or
+generate an execution order. For each required fact in an individual
+Execution Plan, exactly one eligible active Plugin in that same plan
+must declare the matching `Provides` fact. No eligible provider is a
+missing-provider validation error. More than one eligible active
+provider is an ambiguous-provider validation error. The unique provider
+must appear before every active Plugin that requires that fact in the
+applicable ordered list; otherwise validation fails. One provider may
+satisfy the same fact for multiple requiring Plugins. Gateway and
+ServiceRoute sections, and the individual Route plans, are validated
+independently; a provider in another section or another Route plan does
+not satisfy the requirement.
+
+These checks validate only declared metadata and ordering. Manifest
+claims remain contracts, not proof of implementation behavior; the
+Control Plane does not execute or inspect Plugin code and cannot
+guarantee that a Plugin actually fulfills its declarations.
+
+### 9.8 Immutable Plugin Execution Plan
+
+PE-04.06 (#845) produces one immutable, versioned Gateway-level
+`PluginExecutionPlan`. The plan has two independent execution sections:
+
+1. An ordered list of active Gateway Plugin entries.
+2. A map keyed by the existing, unique `Route.Key`, whose value is an
+   independent, fully materialized ServiceRoute Plugin plan for that
+   Route. A Route with no active ServiceRoute Plugins has an empty plan.
+
+The conceptual public contract belongs in `Gateway.Abstractions` and
+must be immutable, including nested collections and Configuration
+payloads. A C#-style illustration (names are illustrative, not a final
+serialization schema) is:
+
+```csharp
+public sealed record PluginExecutionPlan(
+    int ContractVersion,
+    string GatewayDeploymentId,
+    ImmutableArray<PluginExecutionEntry> GatewayPlugins,
+    ImmutableDictionary<string, ServiceRoutePluginPlan> ServiceRoutePlans);
+
+public sealed record ServiceRoutePluginPlan(
+    string RouteKey,
+    ImmutableArray<PluginExecutionEntry> Plugins);
+
+public sealed record PluginExecutionEntry(
+    PluginId PluginId,
+    string PackageVersion,
+    string ContentDigest,
+    ImmutablePluginConfiguration Configuration);
+```
+
+The contract must carry, at minimum, its contract version, the exact
+Plugin identity and package version, a content-digest reference, and the
+effective Configuration needed by Runtime. Any additional execution
+metadata must be justified by Runtime consumption. A sealed valid plan
+contains only active Plugins. Validation diagnostics and build failures
+are returned separately; an invalid or partially valid plan must not be
+published as a valid plan.
+
+PE-04.06 owns activation resolution, effective Configuration
+resolution, ordering validation, plan construction, and the public
+Runtime contract. It does not own Snapshot serialization. PE-05.01
+(#797) owns serializing the stable plan contract into the versioned
+Snapshot format, including Plugin Lock/artifact representation,
+canonical hashing, and distribution metadata. PE-05 must consume the
+PE-04.06 contract and must not redefine its activation or ordering
+semantics.
+
+### 9.9 Route-aware Runtime Dispatch and Lifecycle Boundary
+
+BitWrite `Route.Id` remains the internal Control Plane identity.
+`Route.Key` is the user-defined, non-null, unique key across the single
+Gateway deployment. Generated Ocelot `FileRoute.Key` must receive this
+existing value directly; a replacement key must not be generated from
+`Route.Id` or from path/method/host values.
+
+After Ocelot has selected a downstream route, Runtime dispatch uses the
+matched `DownstreamRoute.Key` to perform a bounded lookup in
+`ServiceRoutePlans`. The existing PE-03.05 pipeline architecture remains
+intact. Route identity is not available in the earlier
+`PreErrorResponder` stage; the earliest usable existing Plugin hook is
+after Ocelot's route-finder stage (currently the `PreAuthentication`
+position in the verified Ocelot `20.0.0` pipeline). The integration must
+not redesign PE-03.05 stages.
+
+Ocelot Aggregate behavior must be covered by integration tests before
+claiming branch-safe dispatch. Tests must prove that each Aggregate
+branch exposes the correct branch-specific `DownstreamRoute.Key`, that
+it selects only that Route's plan, and that no branch accidentally uses
+another branch's plan. Ocelot's cloned `HttpContext`, branch-local
+`Items`, and shared `RequestServices` must be considered. Do not use
+shared mutable request state, static state, or an assumed copied
+`HttpContext.Items` value to transfer Route identity between branches.
+If the correct branch key cannot be established at the dispatch point,
+ServiceRoute Plugin execution for that branch must fail closed rather
+than execute a potentially incorrect plan. This behavior requires an
+explicit integration test.
+
+Plugin package lifecycle and request selection are separate:
+
+- Installed means a package is available in the Plugin Repository /
+  Control Plane and can be selected in configuration.
+- Package availability on a Gateway Node is a distribution/inventory
+  fact; it does not itself activate the Plugin.
+- A Plugin is included in the plan only if it is active at Gateway scope
+  or in at least one Route's effective ServiceRoute plan.
+- A ServiceRoute Plugin included for one or more Routes is loaded and
+  initialized as a process-level Plugin instance according to the
+  Runtime lifecycle. Request dispatch selects it only for Routes whose
+  plans contain it.
+- A Plugin inactive in every applicable scope is absent from the plan
+  and Snapshot and must not be loaded or executed merely because it is
+  installed or cached.
+
+The plan is built before request processing. Runtime request dispatch
+performs only the Route.Key lookup and execution of the already ordered
+entries; it does not rebuild plans, resolve activation, merge
+Configuration, or construct dependency graphs per request. Snapshot
+application, atomic plan replacement, Node acknowledgement, and rollback
+remain PE-05 responsibilities.
+
+------------------------------------------------------------------------
+
+## 10. Overall Plugin Lifecycle
+
+The conceptual Plugin lifecycle is:
+
+1.  **Development:** A developer implements a Plugin using the SDK.
+2.  **Package:** Runtime code, Manifest, Schema, and dependencies are
+    packaged.
+3.  **Publish:** The versioned Package is published to the Plugin
+    Repository.
+4.  **Install:** The selected version is made available in the BitWrite
+    environment.
+5.  **Configure:** An administrator configures the Plugin in its
+    permitted scope.
+6.  **Validate:** Schema, compatibility, and configuration rules are
+    validated.
+7.  **Snapshot:** The effective state and active Plugins only are
+    recorded in a Snapshot.
+8.  **Publish Snapshot:** The Snapshot is published to the Gateway.
+9.  **Runtime Deployment:** Gateway Nodes retrieve, verify, load, and
+    initialize the exact required Packages.
+10. **Rollback:** If necessary, a previous Snapshot and its exact
+    referenced Packages are restored.
+
+Package installation and Snapshot publication are independent
+operations. Publishing a new Package does not, by itself, activate it in
+the Gateway.
+
+------------------------------------------------------------------------
+
+## 11. End-to-End Example: `log-elk`
+
+Assume a developer creates a Plugin with ID `log-elk` and version
+`1.0.0`.
+
+### 11.1 Development and Publication
+
+The Package contains:
+
+-   Runtime assemblies
+-   A Manifest identifying the Plugin and version
+-   A Configuration Schema for connection and logging settings
+-   Required dependencies
+
+The Package is published to the Plugin Repository.
+
+### 11.2 Installation
+
+An administrator installs version `1.0.0`.
+
+At this point:
+
+-   The Plugin is available for selection in the Dashboard.
+-   It is not yet active.
+-   No Gateway Runtime behavior changes.
+-   The Plugin is not included in a Snapshot.
+
+### 11.3 Activation
+
+The administrator enables the Plugin in Gateway settings and provides
+its configuration.
+
+After validation, a new Snapshot is published. The Snapshot contains the
+Plugin ID, version `1.0.0`, exact Package hash, and effective
+configuration. It does not contain the DLL files.
+
+### 11.4 Execution
+
+A Gateway Node receives the Snapshot, retrieves the Package from the
+Repository or distribution source, verifies its hash, and then loads and
+initializes the Plugin through the Runtime Host.
+
+All Nodes belonging to the same Gateway must run the same version and
+hash.
+
+### 11.5 Deactivation
+
+If the administrator deactivates `log-elk`, the next Snapshot no longer
+includes it in the active Plugin set.
+
+After the new Snapshot is applied, the Plugin is no longer part of the
+desired runtime state. Its Package may remain installed so that it can
+be activated again later.
+
+### 11.6 Package Removal
+
+If the administrator wants to remove the Package, they must first ensure
+that no Draft or current configuration depends on it and publish a new
+Snapshot without the Plugin.
+
+If a retained historical Snapshot available for rollback still
+references version `1.0.0`, the Package must be retained. It can be
+removed only after the retention period or policy no longer requires any
+referencing Snapshot.
+
+------------------------------------------------------------------------
+
+## 12. Approved Architectural Decisions
+
+The following decisions have been explicitly agreed and form the
+baseline for subsequent design work.
+
+  -----------------------------------------------------------------------
+  Area                                Decision
+  ----------------------------------- -----------------------------------
+  Primary architectural unit          Plugin, not Capability
+
+  Packaging                           Each Plugin is an independent,
+                                      installable Package
+
+  Package contents                    Runtime implementation, Manifest,
+                                      Schema, and dependencies
+
+  Code execution                      In-process in the Gateway, assuming
+                                      trusted Plugin code
+
+  Independent development             Installing/updating a Plugin must
+                                      not require rebuilding the Gateway
+                                      Host
+
+  Plugin groups                       Each Plugin belongs to exactly one
+                                      group: Gateway or ServiceRoute
+
+  Gateway Plugin configuration        Gateway settings only
+
+  Service/Route Plugin configuration  Service or Route settings
+
+  Gateway activation hierarchy        `Global → Gateway`; nearest
+                                      explicit state wins
+
+  ServiceRoute activation hierarchy   `Global → Gateway → Service →
+                                      Route`; nearest explicit state wins
+
+  ServiceRoute Configuration          Route inherits Service Configuration
+                                      when no Route Configuration exists
+
+  Route precedence                    Route Configuration fully replaces
+                                      Service Configuration for the same
+                                      Plugin
+
+  Configuration independence          Configuration source is independent
+                                      of activation state
+
+  Validation                          Configuration is validated when
+                                      saved, even if the Plugin is
+                                      inactive
+
+  Installation vs. activation         Installation alone does not
+                                      activate or execute a Plugin
+
+  Snapshot contents                   Active Plugins only
+
+  Package binaries                    Stored in Repository, not inside
+                                      Snapshot
+
+  Package identity in Snapshot        Exact version plus Package content
+                                      hash
+
+  Node consistency                    All Nodes of a Gateway run
+                                      identical active Plugin versions
+                                      and package content
+
+  Package removal                     Blocked while referenced by Drafts
+                                      or retained Snapshots
+
+  Rollback                            Requires retaining Packages
+                                      referenced by rollback-capable
+                                      Snapshots
+
+  Plugin internal components          Middleware, Handlers, and services
+                                      are owned and composed internally by
+                                      their Plugin; no independent
+                                      Capability unit is required
+
+  Internal Middleware order            Defined by the owning Plugin
+
+  Cross-Plugin execution order         Independent ordered Gateway Plugin
+                                      list and one shared ServiceRoute
+                                      order maintained by Control Plane
+
+  Execution Plan                       One immutable Gateway-level plan:
+                                      ordered Gateway Plugins plus a
+                                      Route.Key-keyed map of independent,
+                                      fully materialized ServiceRoute plans
+
+  Route identity                       Existing required and unique
+                                      `Route.Key`; `Route.Id` remains the
+                                      internal Control Plane identity
+
+  Execution Plan contract              Immutable and versioned in
+                                      `Gateway.Abstractions`; Snapshot
+                                      serialization belongs to PE-05.01
+
+  ServiceRoute execution               Runtime conditionally selects and
+                                      executes Plugins for each request
+                                      using effective Service/Route state
+
+  Manifest runtime declarations       Generic `Provides` and `Requires`;
+                                      no hard-coded dependency on another
+                                      Plugin ID
+
+  Execution validation                Control Plane validates declared
+                                      metadata and selected order; it does
+                                      not prove actual Plugin behavior
+
+  Order-list validation               Every active Plugin appears exactly
+                                      once; duplicate or unknown entries
+                                      fail; known inactive entries are
+                                      filtered from effective plans
+
+  Provides / Requires cardinality     Exactly one eligible active provider
+                                      per required fact in each individual
+                                      plan; missing or ambiguous providers
+                                      fail; provider precedes consumer
+
+  Ocelot configuration                `ocelot.json` remains standard and
+                                      free of BitWrite-specific Plugin
+                                      metadata
+  -----------------------------------------------------------------------
+
+------------------------------------------------------------------------
+
+## 13. Open Technical Design Topics
+
+The following topics do not contradict the approved architecture, but
+they have not yet been finalized. They must not be treated as approved
+decisions without further review.
+
+### 13.1 Plugin SDK Contract
+
+-   Official Plugin interfaces and extension points.
+-   Service registration contract.
+-   Middleware and Handler contribution contract.
+-   Plugin access to Host services and configuration.
+-   SDK and Runtime version compatibility.
+
+### 13.2 Package Format and Manifest
+
+-   Final Package format.
+-   File layout and Plugin entry point.
+-   Exact Manifest schema.
+-   Versioning policy.
+-   Plugin dependency model and version conflict resolution.
+
+### 13.3 Assembly Loading
+
+-   Exact `AssemblyLoadContext` strategy.
+-   Shared and conflicting dependency management.
+-   Prevention of duplicate or incompatible assembly loading.
+-   Unload behavior and its actual limitations in .NET.
+
+### 13.4 Pipeline and Execution Ordering
+
+The following high-level rules are approved: Plugin developers define
+their own internal Middleware order; administrators select the order
+between Plugins in the Control Plane Dashboard; the Control Plane
+validates the selected order against generic Manifest `Provides` and
+`Requires` declarations; and the Runtime applies the validated plan.
+ServiceRoute Plugin selection is conditional on the effective
+Service/Route state.
+
+The following implementation details remain open for PE-04.06:
+
+-   Exact Manifest schema and vocabulary for `Provides` and `Requires`,
+    including the formal matching rules for a declared requirement and
+    a declared fact. The cardinality and ordering policy is fixed below.
+-   Stable diagnostic codes and diagnostic payload details for missing,
+    ambiguous, duplicate, unknown, and out-of-order entries.
+-   Final public C# type names and the immutable Configuration value
+    representation in `Gateway.Abstractions`.
+-   Whether `GatewayDeploymentId` is required in the public plan contract.
+-   Ocelot Aggregate integration proof that each branch exposes its own
+    correct `DownstreamRoute.Key` at the selected dispatch hook.
+
+The following decisions are approved and must not be reopened as design
+questions: Gateway and ServiceRoute plans are independent; Gateway
+ordering is maintained in Gateway settings; one shared ServiceRoute
+order is maintained at Control Plane level; every active Plugin must
+appear exactly once in its applicable order; duplicate or unknown order
+entries fail validation; known inactive entries are filtered out; each
+required Manifest fact has exactly one eligible active provider in the
+same individual Execution Plan, with missing or multiple providers
+failing validation and the provider ordered before its consumer;
+activation hierarchies are `Global → Gateway` and
+`Global → Gateway → Service → Route`; Route identity is the existing
+`Route.Key`; and the immutable versioned plan contract is owned by
+`Gateway.Abstractions`.
+
+### 13.5 Snapshot Application
+
+The immutable Plugin Execution Plan contract is defined by PE-04.06 in
+`Gateway.Abstractions`. PE-05.01 owns its Snapshot serialization,
+Snapshot schema/versioning, Plugin Lock and artifact representation,
+canonical hashing, and distribution format. Snapshot work must consume
+the stable plan contract rather than redefine its semantics.
+
+-   Snapshot delivery and Node acknowledgment model.
+-   Behavior when the Repository is unavailable.
+-   Package caching and retrieval.
+-   Behavior when a Plugin fails to load.
+-   Rollback policy and restoration of the last healthy state.
+-   Whether applying changes requires a Runtime restart.
+
+### 13.6 Security and Trust
+
+-   Trusted package source policy.
+-   Package signing and signature verification.
+-   Hash verification and package supply-chain integrity.
+-   Plugin access controls for Host capabilities.
+-   Auditing and logging of installation and publication operations.
+
+### 13.7 Retention and Removal
+
+-   Retention policy for historical Snapshots.
+-   Retention policy for Package versions.
+-   Removal of unused versions.
+-   Detection of remaining references from Drafts and Snapshots.
+
+### 13.8 Request Context and Plugin Coordination
+
+If Plugins need shared information associated with an incoming request,
+the Request Context contract must be designed separately. It must be
+generic and independent of example use cases such as Consumer or Rate
+Limiting, and it must account for Ocelot 20 parallel processing
+behavior.
+
+------------------------------------------------------------------------
+
+## 14. How to Use This Document
+
+This document is the reference for foundational Plugin Ecosystem
+architecture decisions. Detailed technical design, data models, APIs,
+UI, and implementation must remain consistent with its approved
+principles.
+
+Any change to an approved decision must be raised as an architectural
+change and agreed upon before implementation.
+
+Items listed under **Open Technical Design Topics** must be investigated
+as separate design questions. Their presence does not authorize
+implementation to choose an arbitrary solution.
+
+**Final principle:** BitWrite manages Plugin as an independent unit of
+development, packaging, installation, configuration, publication, and
+execution. A Snapshot describes only the desired active runtime state,
+while the Plugin Repository owns executable package storage and
+distribution.
