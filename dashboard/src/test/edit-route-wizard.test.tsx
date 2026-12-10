@@ -70,7 +70,6 @@ const PLUGINS = {
       lastUpdated: null,
       lastEnabled: null,
       lastDisabled: null,
-      capabilities: ['plugin-rate-limiting'],
       configuration: '{"limit":100,"period":"Minute"}',
     },
   ],
@@ -211,9 +210,9 @@ describe('EditRouteWizardPage', () => {
   it('shows and edits the per-route plugin configuration', async () => {
     const route = {
       ...STORED,
-      capabilityBindings: [
+      pluginBindings: [
         {
-          capabilityId: 'plugin-rate-limiting',
+          pluginId: 'plugin-rate-limiting',
           required: true,
           configuration: '{"limit":5,"period":"Second"}',
         },
@@ -239,9 +238,9 @@ describe('EditRouteWizardPage', () => {
 
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(puts[0]).toMatchObject({
-      capabilityBindings: [
+      pluginBindings: [
         {
-          capabilityId: 'plugin-rate-limiting',
+          pluginId: 'plugin-rate-limiting',
           required: true,
           configuration: '{"limit":9,"period":"Minute"}',
         },
@@ -283,7 +282,7 @@ describe('EditRouteWizardPage', () => {
       acceptAnyServerCertificate: false,
       downstreamPathTemplate: null,
       timeoutSeconds: null,
-      capabilityBindings: [],
+      pluginBindings: [],
       routeId: 'route-1',
     })
   })

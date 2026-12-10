@@ -23,45 +23,40 @@ public class PluginAssemblyLoaderTests
         manifest.Id.Should().Be(RateLimitingPlugin.PluginId);
         manifest.Name.Should().Be("Rate Limiting");
         manifest.Version.Should().Be("1.0.0");
-        PluginCategoryResolver.Resolve(manifest).Should().Be(PluginCategory.Configuration);
+        manifest.Group.Should().Be(PluginGroup.ServiceRoute);
 
-        var capability = manifest.Capabilities.Should().ContainSingle().Subject;
-        capability.Id.Should().Be(RateLimitingPlugin.CapabilityKey);
-        capability.Type.Should().Be(CapabilityType.ConfigurationContribution);
-        capability.Host.Should().Be(PluginHost.ControlPlane);
-        capability.ConfigurationRequirement.Should().Be(ConfigurationRequirement.Optional);
-        capability.SupportedConfigurationScopes.Should().Equal(ConfigurationScope.Route);
+        var plugin = discovered.Plugin!;
+        var schema = plugin.GetSchema(ConfigurationScope.Route);
+        schema.Should().NotBeNull();
+        schema!.ConfigurationRequirement.Should().Be(ConfigurationRequirement.Optional);
     }
 
     [Fact]
     public void RateLimitingSchema_ValidatesDefaultsAndRejectsUnknownProperties()
     {
         var plugin = new RateLimitingPlugin();
-        var capability = plugin.ConfigurationCapabilities.Single();
-        var schema = capability.GetSchema(ConfigurationScope.Route);
+        var schema = plugin.GetSchema(ConfigurationScope.Route);
         var pluginId = PluginId.Create(RateLimitingPlugin.PluginId);
 
         schema.Should().NotBeNull();
         schema!.JsonSchema.Should().NotContain("clientIdHeader");
         schema.JsonSchema.Should().NotContain("whitelist");
 
-        ConfigurationSchemaValidator.Validate(schema, ConfigurationScope.Route, pluginId, capability.Id)
+        ConfigurationSchemaValidator.Validate(schema, ConfigurationScope.Route, pluginId)
             .IsValid.Should().BeTrue();
 
         ConfigurationSchemaValidator.ValidateConfiguration(
                 schema,
                 ConfigurationDocument.FromJson("""{"limit":9,"period":"Minute"}"""),
                 ConfigurationScope.Route,
-                pluginId,
-                capability.Id)
+                pluginId)
             .IsValid.Should().BeTrue();
 
         var invalid = ConfigurationSchemaValidator.ValidateConfiguration(
             schema,
             ConfigurationDocument.FromJson("""{"limit":9,"period":"Minute","clientIdHeader":"X"}"""),
             ConfigurationScope.Route,
-            pluginId,
-            capability.Id);
+            pluginId);
 
         invalid.IsValid.Should().BeFalse();
         invalid.Diagnostics.Should().ContainSingle(diagnostic =>
@@ -117,13 +112,11 @@ public class PluginAssemblyLoaderTests
     private static async Task<ConfigurationContributionResult> ContributeAsync(string? configuration)
     {
         var plugin = new RateLimitingPlugin();
-        var capability = plugin.ConfigurationCapabilities.Single();
         var context = new ConfigurationContributionContext(
             PluginId.Create(RateLimitingPlugin.PluginId),
-            capability.Id,
             ConfigurationTarget.ForRoute("route-1"),
             ConfigurationDocument.FromJson(configuration));
 
-        return await capability.ContributeAsync(context, CancellationToken.None);
+        return await plugin.ContributeAsync(context, CancellationToken.None);
     }
 }

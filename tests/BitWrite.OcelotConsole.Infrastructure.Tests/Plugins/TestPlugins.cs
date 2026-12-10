@@ -16,8 +16,12 @@ internal sealed class TestPlugin : IConfigurationPlugin
 
     public PluginManifest Manifest { get; set; } = TestPluginManifest.Create("plugin-default");
 
-    public IReadOnlyList<IConfigurationCapability> ConfigurationCapabilities { get; } =
-        Array.Empty<IConfigurationCapability>();
+    public ConfigurationSchema? GetSchema(ConfigurationScope scope) => null;
+
+    public ValueTask<ConfigurationContributionResult> ContributeAsync(
+        ConfigurationContributionContext context,
+        CancellationToken cancellationToken) =>
+        ValueTask.FromResult(ConfigurationContributionResult.NoOp);
 }
 
 internal sealed class NoParameterlessCtorPlugin : IConfigurationPlugin
@@ -31,8 +35,12 @@ internal sealed class NoParameterlessCtorPlugin : IConfigurationPlugin
 
     public PluginManifest Manifest { get; } = TestPluginManifest.Create("plugin-no-default-constructor");
 
-    public IReadOnlyList<IConfigurationCapability> ConfigurationCapabilities { get; } =
-        Array.Empty<IConfigurationCapability>();
+    public ConfigurationSchema? GetSchema(ConfigurationScope scope) => null;
+
+    public ValueTask<ConfigurationContributionResult> ContributeAsync(
+        ConfigurationContributionContext context,
+        CancellationToken cancellationToken) =>
+        ValueTask.FromResult(ConfigurationContributionResult.NoOp);
 }
 
 internal sealed class ThrowingConstructorPlugin : IConfigurationPlugin
@@ -44,8 +52,12 @@ internal sealed class ThrowingConstructorPlugin : IConfigurationPlugin
 
     public PluginManifest Manifest { get; } = TestPluginManifest.Create("plugin-throwing-constructor");
 
-    public IReadOnlyList<IConfigurationCapability> ConfigurationCapabilities { get; } =
-        Array.Empty<IConfigurationCapability>();
+    public ConfigurationSchema? GetSchema(ConfigurationScope scope) => null;
+
+    public ValueTask<ConfigurationContributionResult> ContributeAsync(
+        ConfigurationContributionContext context,
+        CancellationToken cancellationToken) =>
+        ValueTask.FromResult(ConfigurationContributionResult.NoOp);
 }
 
 internal static class TestPluginManifest
@@ -61,25 +73,12 @@ internal static class TestPluginManifest
             Name = pluginId,
             Version = "1.0.0",
             Publisher = "BitWrite",
+            Group = PluginGroup.ServiceRoute,
             Compatibility = new PluginCompatibility
             {
                 MinimumBitWriteVersion = "1.0.0",
                 SupportedTargetFrameworks = new[] { "net10.0" },
-                SupportedOcelotVersions = new[] { "18.0.0" }
-            },
-            Capabilities = new[]
-            {
-                new PluginCapabilityDescriptor
-                {
-                    Id = capabilityId ?? pluginId,
-                    Name = pluginId,
-                    Type = CapabilityType.ConfigurationContribution,
-                    Host = PluginHost.ControlPlane,
-                    ContractVersion = "1.0.0",
-                    ConfigurationRequirement = ConfigurationRequirement.Optional,
-                    SupportedConfigurationScopes = new[] { ConfigurationScope.Route },
-                    ExecutionScope = ExecutionScope.Unspecified
-                }
+                SupportedOcelotVersions = new[] { "20.0.0" }
             },
             Dependencies = dependencies
         };

@@ -6,9 +6,9 @@ namespace BitWrite.OcelotConsole.Plugin.Configuration;
 /// A Control Plane Configuration Plugin.
 /// </summary>
 /// <remarks>
-/// A Plugin package may expose multiple independently identified Configuration
-/// Capabilities. The Manifest declares all capabilities; this interface exposes
-/// the implementations for the Control Plane configuration capabilities.
+/// The Plugin is the unit of configuration: the host invokes it once per target
+/// and scope. Implementations may be invoked concurrently; they should be
+/// stateless or thread-safe.
 /// </remarks>
 public interface IConfigurationPlugin
 {
@@ -18,7 +18,19 @@ public interface IConfigurationPlugin
     PluginManifest Manifest { get; }
 
     /// <summary>
-    /// The Configuration Capability implementations.
+    /// Gets the configuration schema for a scope.
     /// </summary>
-    IReadOnlyList<IConfigurationCapability> ConfigurationCapabilities { get; }
+    /// <param name="scope">The requested configuration scope.</param>
+    /// <returns>The schema, or <see langword="null"/> when none applies.</returns>
+    ConfigurationSchema? GetSchema(ConfigurationScope scope);
+
+    /// <summary>
+    /// Produces a contribution for one target and scope.
+    /// </summary>
+    /// <param name="context">The contribution context.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The explicit contribution result.</returns>
+    ValueTask<ConfigurationContributionResult> ContributeAsync(
+        ConfigurationContributionContext context,
+        CancellationToken cancellationToken);
 }

@@ -10,7 +10,6 @@ public sealed class PluginDiagnosticTests
     public void Constructor_ExposesDiagnosticContext()
     {
         var pluginId = PluginId.Create("plugin-rate-limiting");
-        var capabilityId = CapabilityId.Create("plugin-rate-limiting.request");
 
         var diagnostic = new PluginDiagnostic(
             PluginDiagnosticCodes.InvalidSemanticVersion,
@@ -18,7 +17,6 @@ public sealed class PluginDiagnosticTests
             DiagnosticStage.ManifestValidation,
             "The manifest version is not valid.",
             pluginId,
-            capabilityId,
             "manifest.version");
 
         diagnostic.Code.Should().Be(PluginDiagnosticCodes.InvalidSemanticVersion);
@@ -26,7 +24,6 @@ public sealed class PluginDiagnosticTests
         diagnostic.Stage.Should().Be(DiagnosticStage.ManifestValidation);
         diagnostic.Message.Should().Be("The manifest version is not valid.");
         diagnostic.PluginId.Should().Be(pluginId);
-        diagnostic.CapabilityId.Should().Be(capabilityId);
         diagnostic.Path.Should().Be("manifest.version");
     }
 

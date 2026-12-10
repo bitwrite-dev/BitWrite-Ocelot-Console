@@ -32,7 +32,7 @@ public sealed record RouteValidationInput(
     RouteKey Key,
     /// The id to exclude from conflict detection, or null for a draft.</summary>
     RouteId? ExistingRouteId,
-    /// Capabilities in use, including ones the route DTO cannot carry yet.</summary>
+    /// Ocelot route features in use, including ones the route DTO cannot carry yet.</summary>
     IReadOnlyList<string> Features);
 
 /// <summary>
@@ -46,7 +46,7 @@ public sealed record RouteValidationInput(
 /// </remarks>
 public class RouteValidator
 {
-    // Capability name to the request field it comes from, so a failure points
+    // Ocelot feature name to the request field it comes from, so a failure points
     // at the step that can fix it.
     private static readonly Dictionary<string, string> FeatureFields = new()
     {
@@ -133,12 +133,12 @@ public class RouteValidator
             error.Code,
             error.Message)));
 
-        // 4. Capability bindings must resolve against installed and available
+        // 4. Plugin bindings must resolve against installed and available
         // Plugin state. Required missing/disabled targets are errors; optional
-        // omissions are warnings. Unknown capabilities are always errors.
+        // omissions are warnings. Unknown Plugins are always errors.
         var plugins = await _pluginRepository.GetAllAsync(cancellationToken);
-        var bindingResolution = CapabilityBindingResolver.Resolve(
-            configuration.CapabilityBindings,
+        var bindingResolution = PluginBindingResolver.Resolve(
+            configuration.PluginBindings,
             plugins,
             _pluginCatalog);
         errors.AddRange(bindingResolution.Errors);

@@ -72,10 +72,10 @@ public record CreateRouteRequest(
     HttpClientOptionsRequest? HttpClientOptions = null,
     [property: Range(1, 86400)] int? TimeoutSeconds = null,
     /// <summary>
-    /// Capabilities bound to this route. Each binding names a capability, not a
-    /// Plugin, and declares whether the route requires it.
+    /// Plugins bound to this route. Each binding names a ServiceRoute Plugin by
+    /// its stable identity and declares whether the route requires it.
     /// </summary>
-    IReadOnlyList<CapabilityBindingRequest>? CapabilityBindings = null,
+    IReadOnlyList<PluginBindingRequest>? PluginBindings = null,
     /// <summary>
     /// The ID of an existing route being edited. When provided, the validation
     /// will exclude this route from conflict detection.
@@ -91,8 +91,8 @@ public record CreateRouteRequest(
 /// generated configuration. A missing required capability is a validation error.
 /// Unknown capabilities are errors regardless of this flag.
 /// </remarks>
-public record CapabilityBindingRequest(
-    [Required][MaxLength(128)] string CapabilityId,
+public record PluginBindingRequest(
+    [Required][MaxLength(128)] string PluginId,
     bool Required = true,
     string? Configuration = null
 );
@@ -154,10 +154,10 @@ public record UpdateRouteRequest(
     HttpClientOptionsRequest? HttpClientOptions = null,
     [property: Range(1, 86400)] int? TimeoutSeconds = null,
     /// <summary>
-    /// Capabilities bound to this route. Each binding names a capability, not a
-    /// Plugin, and declares whether the route requires it.
+    /// Plugins bound to this route. Each binding names a ServiceRoute Plugin by
+    /// its stable identity and declares whether the route requires it.
     /// </summary>
-    IReadOnlyList<CapabilityBindingRequest>? CapabilityBindings = null
+    IReadOnlyList<PluginBindingRequest>? PluginBindings = null
 );
 
 
@@ -223,10 +223,10 @@ public record RouteResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     /// <summary>
-    /// Capabilities bound to this route, including whether each binding is
+    /// Plugins bound to this route, including whether each binding is
     /// required or optional.
     /// </summary>
-    IReadOnlyList<CapabilityBindingResponse> CapabilityBindings,
+    IReadOnlyList<PluginBindingResponse> PluginBindings,
     /// <summary>
     /// Whether this route has changed since a snapshot last captured it.
     /// </summary>
@@ -237,8 +237,8 @@ public record RouteResponse(
     bool IsDraft
 );
 
-public record CapabilityBindingResponse(
-    string CapabilityId,
+public record PluginBindingResponse(
+    string PluginId,
     bool Required,
     string? Configuration
 );

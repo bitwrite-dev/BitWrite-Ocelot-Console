@@ -41,13 +41,13 @@ internal sealed class FakeRuntimeExtensionRegistry : IRuntimeExtensionRegistry
 internal sealed class FakeRuntimePluginCatalog : IRuntimePluginCatalog
 {
     private readonly List<PluginManifest> _manifests = [];
-    private readonly Dictionary<(string PluginId, string CapabilityId), IRuntimeCapability> _capabilities = [];
+    private readonly Dictionary<string, IRuntimePlugin> _plugins = new(StringComparer.Ordinal);
 
     public IReadOnlyList<PluginManifest> Manifests => _manifests;
 
     public IReadOnlyList<RuntimePluginPackageInfo> Packages => [];
 
-    public CapabilityDependencyValidationResult? CapabilityComposition => null;
+    public IReadOnlyList<IRuntimePlugin> Plugins => _plugins.Values.ToArray();
 
     public bool TryGetPackage(
         PluginId pluginId,
@@ -59,9 +59,9 @@ internal sealed class FakeRuntimePluginCatalog : IRuntimePluginCatalog
 
     public void AddManifest(PluginManifest manifest) => _manifests.Add(manifest);
 
-    public void AddCapability(PluginId pluginId, CapabilityId capabilityId, IRuntimeCapability capability)
+    public void AddPlugin(PluginId pluginId, IRuntimePlugin plugin)
     {
-        _capabilities[(pluginId.Value, capabilityId.Value)] = capability;
+        _plugins[pluginId.Value] = plugin;
     }
 
     public bool TryGetManifest(
@@ -72,11 +72,10 @@ internal sealed class FakeRuntimePluginCatalog : IRuntimePluginCatalog
         return manifest is not null;
     }
 
-    public bool TryGetCapability(
+    public bool TryGetPlugin(
         PluginId pluginId,
-        CapabilityId capabilityId,
-        [NotNullWhen(true)] out IRuntimeCapability? capability) =>
-        _capabilities.TryGetValue((pluginId.Value, capabilityId.Value), out capability);
+        [NotNullWhen(true)] out IRuntimePlugin? plugin) =>
+        _plugins.TryGetValue(pluginId.Value, out plugin);
 }
 
 internal sealed class FakeServiceProvider : IServiceProvider

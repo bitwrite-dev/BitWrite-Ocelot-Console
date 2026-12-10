@@ -13,7 +13,6 @@ namespace BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 public class Plugin
 {
     private readonly List<DomainEvent> _domainEvents = new();
-    private readonly List<PluginCapability> _capabilities = new();
 
     public PluginId Id { get; private set; } = null!;
     public string Name { get; private set; } = string.Empty;
@@ -27,7 +26,6 @@ public class Plugin
     public DateTimeOffset? LastDisabled { get; private set; }
     public string? Configuration { get; private set; }
 
-    public IReadOnlyList<PluginCapability> Capabilities => _capabilities.AsReadOnly();
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
     private Plugin() { }
@@ -41,7 +39,6 @@ public class Plugin
         string version,
         string? description = null,
         PluginScope? scope = null,
-        IReadOnlyList<PluginCapability>? capabilities = null,
         string? configuration = null,
         string correlationId = "")
     {
@@ -66,24 +63,19 @@ public class Plugin
             Configuration = configuration
         };
 
-        if (capabilities != null)
-        {
-            plugin._capabilities.AddRange(capabilities);
-        }
-
         plugin.AddDomainEvent(new PluginInstalled(plugin.Id, plugin.Version));
         return plugin;
     }
 
     /// <summary>
     /// Restores a plugin from persisted state, preserving its identity,
-    /// capabilities and configuration without raising lifecycle events.
+    /// configuration without raising lifecycle events.
     /// </summary>
     /// <remarks>
     /// Infrastructure adapters must use this rather than <see cref="Install"/>:
     /// Install mints fresh timestamps and raises <see cref="PluginInstalled"/>,
     /// so reloading a plugin would re-announce installation and drop its
-    /// capabilities and configuration.
+    /// configuration.
     /// </remarks>
     public static Plugin Reconstitute(
         PluginId id,
@@ -96,8 +88,7 @@ public class Plugin
         DateTimeOffset? lastUpdated,
         DateTimeOffset? lastEnabled,
         DateTimeOffset? lastDisabled,
-        string? configuration = null,
-        IReadOnlyList<PluginCapability>? capabilities = null)
+        string? configuration = null)
     {
         if (id == null)
             throw new DomainException("Plugin id cannot be null", "INVALID_PLUGIN_ID");
@@ -116,11 +107,6 @@ public class Plugin
             LastDisabled = lastDisabled,
             Configuration = configuration
         };
-
-        if (capabilities != null)
-        {
-            plugin._capabilities.AddRange(capabilities);
-        }
 
         return plugin;
     }
@@ -198,47 +184,6 @@ public class Plugin
         AddDomainEvent(new PluginUninstalled(Id));
     }
 
-    /// <summary>
-    /// Adds a capability to the plugin.
-    /// </summary>
-    public void AddCapability(PluginCapability capability)
-    {
-        if (_capabilities.Any(c => c.Key == capability.Key))
-            throw new DomainException($"Capability {capability.Key} already exists", "DUPLICATE_CAPABILITY");
-
-        _capabilities.Add(capability);
-        LastUpdated = DateTimeOffset.UtcNow;
-    }
-
-    /// <summary>
-    /// Removes a capability from the plugin.
-    /// </summary>
-    public void RemoveCapability(string capabilityKey)
-    {
-        var capability = _capabilities.FirstOrDefault(c => c.Key == capabilityKey);
-        if (capability != null)
-        {
-            _capabilities.Remove(capability);
-            LastUpdated = DateTimeOffset.UtcNow;
-        }
-    }
-
-    /// <summary>
-    /// Checks if plugin has a specific capability.
-    /// </summary>
-    public bool HasCapability(string capabilityKey)
-    {
-        return _capabilities.Any(c => c.Key == capabilityKey);
-    }
-
-    /// <summary>
-    /// Gets all capability keys.
-    /// </summary>
-    public IReadOnlyList<string> GetCapabilityKeys()
-    {
-        return _capabilities.Select(c => c.Key).ToList().AsReadOnly();
-    }
-
     private void AddDomainEvent(DomainEvent domainEvent)
     {
         _domainEvents.Add(domainEvent);
@@ -248,15 +193,4 @@ public class Plugin
     {
         _domainEvents.Clear();
     }
-}
-
-/// <summary>
-/// Plugin capability entity.
-/// </summary>
-public class PluginCapability
-{
-    public string Key { get; init; } = string.Empty;
-    public string Name { get; init; } = string.Empty;
-    public string? Description { get; init; }
-    public CapabilityScope Scope { get; init; } = CapabilityScope.Route;
 }

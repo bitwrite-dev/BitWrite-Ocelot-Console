@@ -24,13 +24,13 @@ public interface IRuntimePluginInventoryCollector
 /// <remarks>
 /// <para>
 /// Registered facts come from <see cref="IRuntimePluginCatalog"/>; lifecycle
-/// facts come from the Stage 1 per-Capability snapshot. Installation evidence
+/// facts come from the Runtime lifecycle snapshot, observed per Plugin. Installation evidence
 /// is always <see cref="RuntimeInstallationEvidence.Unknown"/> because the
 /// catalog records compile-time registration, not physical deployment.
 /// </para>
 /// <para>
 /// Health evaluation is deferred until the owning Plugin's lifecycle has
-/// successfully started, uses a bounded timeout per Capability, and never
+/// successfully started, uses a bounded timeout per Plugin, and never
 /// converts an unavailable contributor, exception, or timeout into
 /// <see cref="RuntimeHealthStatus.Healthy"/>. Compatibility is reported as
 /// <see cref="RuntimeCompatibilityState.NotEvaluated"/> until an evaluator
@@ -117,9 +117,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                 .GroupBy(static state => state.PluginId.Value, StringComparer.Ordinal)
                 .ToDictionary(
                     group => group.Key,
-                    group => group.ToDictionary(
-                        state => state.CapabilityId.Value,
-                        StringComparer.Ordinal),
+                    group => group.First(),
                     StringComparer.Ordinal);
 
             var plugins = new List<RuntimePluginInventoryEntry>();
@@ -131,88 +129,59 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
 
                 var pluginId = PluginId.Create(manifest.Id!);
                 var pluginDiagnostics = new List<PluginDiagnostic>();
-                var capabilityEntries = new List<RuntimeCapabilityInventoryEntry>();
                 var incomplete = false;
 
-                var descriptors = (manifest.Capabilities ?? [])
-                    .Where(descriptor =>
-                        descriptor is not null &&
-                        descriptor.Id is not null &&
-                        (descriptor.Host & PluginHost.GatewayRuntime) != 0)
-                    .OrderBy(descriptor => descriptor.Id, StringComparer.Ordinal);
+                observations.TryGetValue(pluginId.Value, out var observation);
 
-                foreach (var descriptor in descriptors)
+                var state = observation
+                    ?? new RuntimePluginLifecycleState(
+                        pluginId,
+                        RuntimeConfigurePhase.NotRun,
+                        RuntimeStartPhase.NotRun,
+                        null);
+
+                var initialization = MapInitialization(state);
+                if (initialization == RuntimeInitializationState.MissingImplementation ||
+                    state.Configure == RuntimeConfigurePhase.Failed ||
+                    state.Start is RuntimeStartPhase.Failed or RuntimeStartPhase.RolledBack)
                 {
-                    var capabilityId = CapabilityId.Create(descriptor.Id!);
-                    observations.TryGetValue(pluginId.Value, out var pluginObservations);
-                    RuntimeCapabilityLifecycleState? observation = null;
-                    pluginObservations?.TryGetValue(capabilityId.Value, out observation);
-
-                    var state = observation is null
-                        ? new RuntimeCapabilityLifecycleState(
-                            pluginId,
-                            capabilityId,
-                            RuntimeConfigurePhase.NotRun,
-                            RuntimeStartPhase.NotRun,
-                            null)
-                        : observation;
-
-                    var initialization = MapInitialization(state);
-                    if (initialization == RuntimeInitializationState.MissingImplementation ||
-                        state.Configure == RuntimeConfigurePhase.Failed ||
-                        state.Start is RuntimeStartPhase.Failed or RuntimeStartPhase.RolledBack)
-                    {
-                        incomplete = true;
-                    }
-
-                    var capabilityDiagnostics = new List<PluginDiagnostic>(state.Diagnostics);
-                    var health = RuntimeHealthStatus.Unknown;
-
-                    if (!_catalog.TryGetCapability(pluginId, capabilityId, out var capability))
-                    {
-                        capabilityDiagnostics.Add(new PluginDiagnostic(
-                            PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
-                            DiagnosticSeverity.Error,
-                            DiagnosticStage.Registration,
-                            $"Manifest of Plugin '{pluginId}' declares Capability '{capabilityId}' " +
-                            "but no implementation is registered in the Runtime catalog.",
-                            pluginId,
-                            capabilityId,
-                            "Gateway:Inventory"));
-                        initialization = RuntimeInitializationState.MissingImplementation;
-                        incomplete = true;
-                    }
-                    else if (PluginStarted(pluginObservations?.Values))
-                    {
-                        health = await EvaluateHealthAsync(
-                                pluginId,
-                                capabilityId,
-                                capability,
-                                capabilityDiagnostics,
-                                cancellationToken)
-                            .ConfigureAwait(false);
-
-                        if (health == RuntimeHealthStatus.Unknown &&
-                            capabilityDiagnostics.Any(diagnostic =>
-                                diagnostic.Code == PluginDiagnosticCodes.RuntimeHealthEvaluationFailed ||
-                                diagnostic.Code == PluginDiagnosticCodes.RuntimeHealthEvaluationTimedOut))
-                        {
-                            incomplete = true;
-                        }
-                    }
-
-                    capabilityEntries.Add(new RuntimeCapabilityInventoryEntry(
-                        capabilityId,
-                        descriptor.Type,
-                        descriptor.ContractVersion,
-                        initialization,
-                        health,
-                        RuntimeCompatibilityState.NotEvaluated,
-                        state,
-                        capabilityDiagnostics));
-
-                    pluginDiagnostics.AddRange(state.Diagnostics);
+                    incomplete = true;
                 }
+
+                var health = RuntimeHealthStatus.Unknown;
+
+                if (!_catalog.TryGetPlugin(pluginId, out var plugin))
+                {
+                    pluginDiagnostics.Add(new PluginDiagnostic(
+                        PluginDiagnosticCodes.MissingRuntimePluginImplementation,
+                        DiagnosticSeverity.Error,
+                        DiagnosticStage.Registration,
+                        $"Manifest of Plugin '{pluginId}' is active but no implementation is " +
+                        "registered in the Runtime catalog.",
+                        pluginId,
+                        "Gateway:Inventory"));
+                    initialization = RuntimeInitializationState.MissingImplementation;
+                    incomplete = true;
+                }
+                else if (PluginStarted(state))
+                {
+                    health = await EvaluateHealthAsync(
+                            pluginId,
+                            plugin,
+                            pluginDiagnostics,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (health == RuntimeHealthStatus.Unknown &&
+                        pluginDiagnostics.Any(diagnostic =>
+                            diagnostic.Code == PluginDiagnosticCodes.RuntimeHealthEvaluationFailed ||
+                            diagnostic.Code == PluginDiagnosticCodes.RuntimeHealthEvaluationTimedOut))
+                    {
+                        incomplete = true;
+                    }
+                }
+
+                pluginDiagnostics.AddRange(state.Diagnostics);
 
                 _catalog.TryGetPackage(pluginId, out var package);
 
@@ -228,7 +197,8 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                     RuntimeInstallationEvidence.Unknown,
                     RuntimeRegistrationState.Registered,
                     RuntimeCompatibilityState.NotEvaluated,
-                    capabilityEntries,
+                    initialization,
+                    health,
                     pluginDiagnostics));
 
                 if (incomplete)
@@ -237,7 +207,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                         PluginDiagnosticCodes.RuntimeInventoryCollectionFailed,
                         DiagnosticSeverity.Warning,
                         DiagnosticStage.Runtime,
-                        $"Inventory for Plugin '{pluginId}' is incomplete; see Capability diagnostics.",
+                        $"Inventory for Plugin '{pluginId}' is incomplete; see Plugin diagnostics.",
                         pluginId,
                         path: "Gateway:Inventory"));
                 }
@@ -273,11 +243,10 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
     }
 
     private static RuntimeInitializationState MapInitialization(
-        RuntimeCapabilityLifecycleState state)
+        RuntimePluginLifecycleState state)
     {
         if (state.Diagnostics.Any(diagnostic =>
-                diagnostic.Code == PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation ||
-                diagnostic.Code == PluginDiagnosticCodes.MissingCapabilityDependency))
+                diagnostic.Code == PluginDiagnosticCodes.MissingRuntimePluginImplementation))
         {
             return RuntimeInitializationState.MissingImplementation;
         }
@@ -297,24 +266,17 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
         return RuntimeInitializationState.NotStarted;
     }
 
-    private static bool PluginStarted(
-        IEnumerable<RuntimeCapabilityLifecycleState>? observations)
-    {
-        var states = observations?.ToArray() ?? [];
-        return states.Length > 0 &&
-               states.All(state =>
-                   state.Configure == RuntimeConfigurePhase.Succeeded &&
-                   state.Start is RuntimeStartPhase.Started or RuntimeStartPhase.NotApplicable);
-    }
+    private static bool PluginStarted(RuntimePluginLifecycleState state) =>
+        state.Configure == RuntimeConfigurePhase.Succeeded &&
+        state.Start is RuntimeStartPhase.Started or RuntimeStartPhase.NotApplicable;
 
     private async ValueTask<RuntimeHealthStatus> EvaluateHealthAsync(
         PluginId pluginId,
-        CapabilityId capabilityId,
-        IRuntimeCapability? capability,
+        IRuntimePlugin plugin,
         List<PluginDiagnostic> diagnostics,
         CancellationToken cancellationToken)
     {
-        if (capability is not IRuntimeHealthContributor contributor)
+        if (plugin is not IRuntimeHealthContributor contributor)
         {
             return RuntimeHealthStatus.Unknown;
         }
@@ -326,7 +288,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
         {
             var report = await contributor
                 .GetHealthAsync(
-                    new RuntimeHealthContext(_gateway, pluginId, capabilityId, _services),
+                    new RuntimeHealthContext(_gateway, pluginId, _services),
                     timeout.Token)
                 .ConfigureAwait(false);
 
@@ -335,7 +297,6 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                 diagnostics.Add(HealthDiagnostic(
                     PluginDiagnosticCodes.RuntimeHealthEvaluationFailed,
                     pluginId,
-                    capabilityId,
                     "Health contributor returned no report."));
                 return RuntimeHealthStatus.Unknown;
             }
@@ -348,7 +309,6 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
             diagnostics.Add(HealthDiagnostic(
                 PluginDiagnosticCodes.RuntimeHealthEvaluationTimedOut,
                 pluginId,
-                capabilityId,
                 $"Health evaluation exceeded the {_healthTimeout} timeout."));
             return RuntimeHealthStatus.Unknown;
         }
@@ -357,7 +317,6 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
             diagnostics.Add(HealthDiagnostic(
                 PluginDiagnosticCodes.RuntimeHealthEvaluationFailed,
                 pluginId,
-                capabilityId,
                 $"Health evaluation failed: {exception.GetType().Name}."));
             return RuntimeHealthStatus.Unknown;
         }
@@ -366,7 +325,6 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
     private static PluginDiagnostic HealthDiagnostic(
         string code,
         PluginId pluginId,
-        CapabilityId capabilityId,
         string message) =>
         new(
             code,
@@ -374,6 +332,5 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
             DiagnosticStage.Runtime,
             message,
             pluginId,
-            capabilityId,
             "Gateway:Inventory:Health");
 }

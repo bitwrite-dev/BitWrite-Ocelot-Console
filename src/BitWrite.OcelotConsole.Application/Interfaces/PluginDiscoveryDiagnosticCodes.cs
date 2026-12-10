@@ -9,7 +9,6 @@ public static class PluginDiscoveryDiagnosticCodes
     public const string ConstructorMissing = "plugin.discovery.constructor.missing";
     public const string ConstructorFailed = "plugin.discovery.constructor.failed";
     public const string DuplicatePluginId = "plugin.discovery.plugin.duplicate";
-    public const string DuplicateCapabilityId = "plugin.discovery.capability.duplicate";
     public const string RequiredDependencyMissing = "plugin.discovery.dependency.requiredMissing";
     public const string OptionalDependencyMissing = "plugin.discovery.dependency.optionalMissing";
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
@@ -16,10 +17,8 @@ public sealed class RuntimePluginInventoryCollectorTests
     [Fact]
     public async Task Collect_AfterLifecycleStart_ProducesCompleteInventoryForMultiplePlugins()
     {
-        var first = new HealthCapability("com.example.first");
-        var second = new HealthCapability("com.example.second");
         var collector = CreateCollector(
-            [CreatePlugin("com.alpha", [first]), CreatePlugin("com.beta", [second])],
+            [CreatePlugin("com.alpha"), CreatePlugin("com.beta")],
             out var lifecycle);
 
         await lifecycle.StartAsync(CancellationToken.None);
@@ -34,30 +33,10 @@ public sealed class RuntimePluginInventoryCollectorTests
     }
 
     [Fact]
-    public async Task Collect_MultipleCapabilitiesUnderOnePlugin_AreReportedIndependently()
+    public async Task Collect_MapsLifecycleObservationsOntoInventory()
     {
-        var first = new HealthCapability("com.example.first");
-        var second = new HealthCapability("com.example.second");
         var collector = CreateCollector(
-            [CreatePlugin("com.example.plugin", [first, second])],
-            out var lifecycle);
-
-        await lifecycle.StartAsync(CancellationToken.None);
-        var snapshot = await collector.CollectAsync(CancellationToken.None);
-
-        var plugin = snapshot.Plugins.Single();
-        plugin.Capabilities.Should().HaveCount(2);
-        plugin.Capabilities.Should().OnlyContain(capability =>
-            capability.Initialization == RuntimeInitializationState.Initialized &&
-            capability.Health == RuntimeHealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task Collect_MapsStageOneLifecycleObservationsOntoInventory()
-    {
-        var capability = new HealthCapability("com.example.cap");
-        var collector = CreateCollector(
-            [CreatePlugin("com.example.plugin", [capability])],
+            [new HealthPlugin("com.example.plugin")],
             out var lifecycle);
 
         await lifecycle.ConfigureAsync(CancellationToken.None);
@@ -65,72 +44,61 @@ public sealed class RuntimePluginInventoryCollectorTests
         await lifecycle.StartAsync(CancellationToken.None);
         var afterStart = await collector.CollectAsync(CancellationToken.None);
 
-        beforeStart.Plugins.Single().Capabilities.Single().Lifecycle!
-            .Should().Match<RuntimeCapabilityLifecycleState>(state =>
-                state.Configure == RuntimeConfigurePhase.Succeeded &&
-                state.Start == RuntimeStartPhase.NotRun);
-        afterStart.Plugins.Single().Capabilities.Single().Lifecycle!
-            .Should().Match<RuntimeCapabilityLifecycleState>(state =>
-                state.Configure == RuntimeConfigurePhase.Succeeded &&
-                state.Start == RuntimeStartPhase.Started);
+        beforeStart.Plugins.Single().Initialization
+            .Should().Be(RuntimeInitializationState.NotStarted);
+        afterStart.Plugins.Single().Initialization
+            .Should().Be(RuntimeInitializationState.Initialized);
     }
 
     [Fact]
     public async Task Collect_WithHealthContributorResults_ReportsHealthyUnhealthyAndUnknown()
     {
-        var healthy = new HealthCapability("com.example.healthy")
+        var healthy = new HealthPlugin("com.example.healthy")
         {
             Status = RuntimeHealthStatus.Healthy,
         };
-        var unhealthy = new HealthCapability("com.example.unhealthy")
+        var unhealthy = new HealthPlugin("com.example.unhealthy")
         {
             Status = RuntimeHealthStatus.Unhealthy,
         };
-        var withoutContributor = new ConfigurationOnlyCapability("com.example.no-contributor");
+        var withoutContributor = CreatePlugin("com.example.no-contributor");
         var collector = CreateCollector(
-            [CreatePlugin("com.example.plugin", [healthy, unhealthy, withoutContributor])],
+            [healthy, unhealthy, withoutContributor],
             out var lifecycle);
 
         await lifecycle.StartAsync(CancellationToken.None);
         var snapshot = await collector.CollectAsync(CancellationToken.None);
 
-        var capabilities = snapshot.Plugins.Single().Capabilities
-            .ToDictionary(item => item.CapabilityId.Value);
-        capabilities["com.example.healthy"].Health.Should().Be(RuntimeHealthStatus.Healthy);
-        capabilities["com.example.unhealthy"].Health.Should().Be(RuntimeHealthStatus.Unhealthy);
-        capabilities["com.example.no-contributor"].Health.Should().Be(RuntimeHealthStatus.Unknown);
+        var plugins = snapshot.Plugins.ToDictionary(item => item.PluginId.Value);
+        plugins["com.example.healthy"].Health.Should().Be(RuntimeHealthStatus.Healthy);
+        plugins["com.example.unhealthy"].Health.Should().Be(RuntimeHealthStatus.Unhealthy);
+        plugins["com.example.no-contributor"].Health.Should().Be(RuntimeHealthStatus.Unknown);
     }
 
     [Fact]
     public async Task Collect_BeforeLifecycleStart_SkipsHealthEvaluation()
     {
-        var capability = new HealthCapability("com.example.cap");
-        var collector = CreateCollector(
-            [CreatePlugin("com.example.plugin", [capability])],
-            out _);
+        var plugin = new HealthPlugin("com.example.plugin");
+        var collector = CreateCollector([plugin], out _);
 
-        var snapshot = await collector.CollectAsync(CancellationToken.None);
+        await collector.CollectAsync(CancellationToken.None);
 
-        capability.Evaluations.Should().Be(0);
-        snapshot.Plugins.Single().Capabilities.Single().Health
-            .Should().Be(RuntimeHealthStatus.Unknown);
+        plugin.Evaluations.Should().Be(0);
     }
 
     [Fact]
     public async Task Collect_HealthTimeout_ReportsUnknownAndDiagnostic()
     {
-        var capability = new HealthCapability("com.example.cap")
+        var plugin = new HealthPlugin("com.example.plugin")
         {
             Delay = TimeSpan.FromMilliseconds(500),
         };
-        var collector = CreateCollector(
-            [CreatePlugin("com.example.plugin", [capability])],
-            out var lifecycle);
+        var collector = CreateCollector([plugin], out var lifecycle);
 
         await lifecycle.StartAsync(CancellationToken.None);
         var snapshot = await collector.CollectAsync(CancellationToken.None);
 
-        var entry = snapshot.Plugins.Single().Capabilities.Single();
+        var entry = snapshot.Plugins.Single();
         entry.Health.Should().Be(RuntimeHealthStatus.Unknown);
         entry.Diagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == PluginDiagnosticCodes.RuntimeHealthEvaluationTimedOut);
@@ -140,29 +108,26 @@ public sealed class RuntimePluginInventoryCollectorTests
     [Fact]
     public async Task Collect_HealthFailure_DoesNotPreventOtherPluginCollection()
     {
-        var failing = new ThrowingHealthCapability("com.example.failing");
-        var healthy = new HealthCapability("com.example.healthy");
-        var collector = CreateCollector(
-            [CreatePlugin("com.alpha", [failing]), CreatePlugin("com.beta", [healthy])],
-            out var lifecycle);
+        var failing = new ThrowingHealthPlugin("com.example.failing");
+        var healthy = new HealthPlugin("com.example.healthy");
+        var collector = CreateCollector([failing, healthy], out var lifecycle);
 
         await lifecycle.StartAsync(CancellationToken.None);
         var snapshot = await collector.CollectAsync(CancellationToken.None);
 
         snapshot.Plugins.Should().HaveCount(2);
-        snapshot.Plugins.Single(plugin => plugin.PluginId.Value == "com.beta")
-            .Capabilities.Single().Health.Should().Be(RuntimeHealthStatus.Healthy);
-        snapshot.Plugins.Single(plugin => plugin.PluginId.Value == "com.alpha")
-            .Capabilities.Single().Health.Should().Be(RuntimeHealthStatus.Unknown);
+        snapshot.Plugins.Single(plugin => plugin.PluginId.Value == "com.example.healthy")
+            .Health.Should().Be(RuntimeHealthStatus.Healthy);
+        snapshot.Plugins.Single(plugin => plugin.PluginId.Value == "com.example.failing")
+            .Health.Should().Be(RuntimeHealthStatus.Unknown);
         snapshot.Outcome.Should().Be(RuntimeCollectionOutcome.Partial);
     }
 
     [Fact]
     public async Task Collect_DeclaredDigestIsNeverVerifiedAndInstallationIsUnknown()
     {
-        var capability = new HealthCapability("com.example.cap");
         var collector = CreateCollector(
-            [CreatePlugin("com.example.plugin", [capability], "declared-digest")],
+            [CreatePlugin("com.example.plugin", digest: "declared-digest")],
             out var lifecycle);
 
         await lifecycle.StartAsync(CancellationToken.None);
@@ -189,19 +154,8 @@ public sealed class RuntimePluginInventoryCollectorTests
     [Fact]
     public async Task Collect_MissingImplementation_IsReportedAsMissingNotInferredFromAbsence()
     {
-        var plugin = CreatePlugin(
-            "com.example.plugin",
-            [new HealthCapability("com.example.implemented")],
-            descriptors:
-            [
-                CreateDescriptor("com.example.implemented"),
-                CreateDescriptor("com.example.missing"),
-            ]);
-        var pluginId = PluginId.Create(plugin.Manifest.Id!);
-        var catalog = new IncompleteCatalog(
-            plugin.Manifest,
-            plugin.RuntimeCapabilities.ToDictionary(
-                item => (pluginId.Value, item.Id.Value)));
+        var manifest = CreatePlugin("com.example.plugin").Manifest;
+        var catalog = new IncompleteCatalog(manifest);
         var lifecycle = new RuntimePluginLifecycle(
             TestGateway,
             RuntimeConfiguration.Empty,
@@ -220,32 +174,26 @@ public sealed class RuntimePluginInventoryCollectorTests
 
         var snapshot = await collector.CollectAsync(CancellationToken.None);
 
-        var capabilities = snapshot.Plugins.Single().Capabilities
-            .ToDictionary(item => item.CapabilityId.Value);
-        capabilities["com.example.implemented"].Initialization
-            .Should().Be(RuntimeInitializationState.NotStarted);
-        capabilities["com.example.missing"].Initialization
-            .Should().Be(RuntimeInitializationState.MissingImplementation);
-        capabilities["com.example.missing"].Diagnostics.Should().Contain(diagnostic =>
-            diagnostic.Code == PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation);
+        var entry = snapshot.Plugins.Single();
+        entry.Initialization.Should().Be(RuntimeInitializationState.MissingImplementation);
+        entry.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == PluginDiagnosticCodes.MissingRuntimePluginImplementation);
         snapshot.Outcome.Should().Be(RuntimeCollectionOutcome.Partial);
     }
 
     [Fact]
     public async Task Collect_HealthIsEvaluatedOnlyWhenExplicitlyRequested()
     {
-        var capability = new HealthCapability("com.example.cap");
-        var collector = CreateCollector(
-            [CreatePlugin("com.example.plugin", [capability])],
-            out var lifecycle);
+        var plugin = new HealthPlugin("com.example.plugin");
+        var collector = CreateCollector([plugin], out var lifecycle);
 
         await lifecycle.StartAsync(CancellationToken.None);
-        capability.Evaluations.Should().Be(0);
+        plugin.Evaluations.Should().Be(0);
 
         await collector.CollectAsync(CancellationToken.None);
         await collector.CollectAsync(CancellationToken.None);
 
-        capability.Evaluations.Should().Be(2);
+        plugin.Evaluations.Should().Be(2);
     }
 
     private static RuntimePluginInventoryCollector CreateCollector(
@@ -273,9 +221,7 @@ public sealed class RuntimePluginInventoryCollectorTests
 
     private static TestPlugin CreatePlugin(
         string pluginId,
-        IReadOnlyList<IRuntimeCapability> capabilities,
-        string? digest = null,
-        IReadOnlyList<PluginCapabilityDescriptor>? descriptors = null) =>
+        string? digest = null) =>
         new()
         {
             Manifest = new PluginManifest
@@ -287,42 +233,44 @@ public sealed class RuntimePluginInventoryCollectorTests
                 Publisher = "BitWrite Tests",
                 PackageId = $"{pluginId}.Package",
                 PackageDigest = digest,
+                Group = PluginGroup.ServiceRoute,
                 Compatibility = new PluginCompatibility
                 {
                     MinimumBitWriteVersion = "1.0.0",
                     SupportedTargetFrameworks = ["net10.0"],
                     SupportedOcelotVersions = ["20.0.0"],
                 },
-                Capabilities = descriptors ?? capabilities
-                    .Select(capability => CreateDescriptor(capability.Id.Value))
-                    .ToList(),
             },
-            RuntimeCapabilities = capabilities,
-        };
-
-    private static PluginCapabilityDescriptor CreateDescriptor(string capabilityId) =>
-        new()
-        {
-            Id = capabilityId,
-            Name = capabilityId,
-            Type = CapabilityType.HostedService,
-            Host = PluginHost.GatewayRuntime,
-            ContractVersion = "1.0.0",
-            ConfigurationRequirement = ConfigurationRequirement.None,
-            ExecutionScope = ExecutionScope.Background,
         };
 
     private sealed class TestPlugin : IRuntimePlugin
     {
         public PluginManifest Manifest { get; init; } = new();
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; init; } = [];
+        public ValueTask<RuntimeOperationResult> ConfigureAsync(
+            RuntimePluginRegistrationContext context,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }
 
-    private sealed class HealthCapability(string capabilityId)
-        : IRuntimeCapability, IRuntimeLifecycle, IRuntimeHealthContributor
+    private sealed class HealthPlugin(string pluginId)
+        : IRuntimePlugin, IRuntimeLifecycle, IRuntimeHealthContributor
     {
-        public CapabilityId Id { get; } = CapabilityId.Create(capabilityId);
+        public PluginManifest Manifest { get; } = new()
+        {
+            ManifestVersion = "1.0",
+            Id = pluginId,
+            Name = pluginId,
+            Version = "1.0.0",
+            Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
+            Compatibility = new PluginCompatibility
+            {
+                MinimumBitWriteVersion = "1.0.0",
+                SupportedTargetFrameworks = ["net10.0"],
+                SupportedOcelotVersions = ["20.0.0"],
+            },
+        };
 
         public RuntimeHealthStatus Status { get; init; } = RuntimeHealthStatus.Healthy;
 
@@ -331,7 +279,7 @@ public sealed class RuntimePluginInventoryCollectorTests
         public int Evaluations { get; private set; }
 
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken) =>
             ValueTask.FromResult(RuntimeOperationResult.NoOp);
 
@@ -359,13 +307,27 @@ public sealed class RuntimePluginInventoryCollectorTests
         }
     }
 
-    private sealed class ThrowingHealthCapability(string capabilityId)
-        : IRuntimeCapability, IRuntimeLifecycle, IRuntimeHealthContributor
+    private sealed class ThrowingHealthPlugin(string pluginId)
+        : IRuntimePlugin, IRuntimeLifecycle, IRuntimeHealthContributor
     {
-        public CapabilityId Id { get; } = CapabilityId.Create(capabilityId);
+        public PluginManifest Manifest { get; } = new()
+        {
+            ManifestVersion = "1.0",
+            Id = pluginId,
+            Name = pluginId,
+            Version = "1.0.0",
+            Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
+            Compatibility = new PluginCompatibility
+            {
+                MinimumBitWriteVersion = "1.0.0",
+                SupportedTargetFrameworks = ["net10.0"],
+                SupportedOcelotVersions = ["20.0.0"],
+            },
+        };
 
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken) =>
             ValueTask.FromResult(RuntimeOperationResult.NoOp);
 
@@ -385,67 +347,35 @@ public sealed class RuntimePluginInventoryCollectorTests
             throw new InvalidOperationException("secret must not be exposed");
     }
 
-    private sealed class ConfigurationOnlyCapability(string capabilityId) : IRuntimeCapability
+    private sealed class IncompleteCatalog(PluginManifest manifest) : IRuntimePluginCatalog
     {
-        public CapabilityId Id { get; } = CapabilityId.Create(capabilityId);
-
-        public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
-            CancellationToken cancellationToken) =>
-            ValueTask.FromResult(RuntimeOperationResult.NoOp);
-    }
-
-    private sealed class IncompleteCatalog : IRuntimePluginCatalog
-    {
-        private readonly PluginManifest _manifest;
-        private readonly Dictionary<(string PluginId, string CapabilityId), IRuntimeCapability> _capabilities;
-        private readonly CapabilityDependencyValidationResult _composition;
-
-        public IncompleteCatalog(
-            PluginManifest manifest,
-            Dictionary<(string PluginId, string CapabilityId), IRuntimeCapability> capabilities)
-        {
-            _manifest = manifest;
-            _capabilities = capabilities;
-
-            // Create a composition with both declared capabilities
-            var pluginId = PluginId.Create(manifest.Id!);
-            var capabilityIds = manifest.Capabilities?
-                .Where(d => d is not null && d.Id is not null && (d.Host & PluginHost.GatewayRuntime) != 0)
-                .Select(d => CapabilityId.Create(d.Id!))
-                .ToArray() ?? [];
-
-            var nodes = capabilityIds.Select(capId => new CapabilityDependencyNode(
-                pluginId, capId, SemanticVersion.Parse("1.0.0"))).ToArray();
-
-            _composition = new CapabilityDependencyValidationResult([], nodes);
-        }
-
-        public IReadOnlyList<PluginManifest> Manifests => [_manifest];
+        public IReadOnlyList<PluginManifest> Manifests => [manifest];
 
         public IReadOnlyList<RuntimePluginPackageInfo> Packages => [];
 
-        public CapabilityDependencyValidationResult? CapabilityComposition => _composition;
-
-        public bool TryGetManifest(
-            PluginId pluginId,
-            out PluginManifest? manifest)
-        {
-            manifest = pluginId.Value == _manifest.Id ? _manifest : null;
-            return manifest is not null;
-        }
-
-        public bool TryGetCapability(
-            PluginId pluginId,
-            CapabilityId capabilityId,
-            out IRuntimeCapability? capability) =>
-            _capabilities.TryGetValue((pluginId.Value, capabilityId.Value), out capability);
+        public IReadOnlyList<IRuntimePlugin> Plugins => [];
 
         public bool TryGetPackage(
             PluginId pluginId,
-            out RuntimePluginPackageInfo? package)
+            [NotNullWhen(true)] out RuntimePluginPackageInfo? package)
         {
             package = null;
+            return false;
+        }
+
+        public bool TryGetManifest(
+            PluginId pluginId,
+            [NotNullWhen(true)] out PluginManifest? found)
+        {
+            found = pluginId.Value == manifest.Id ? manifest : null;
+            return found is not null;
+        }
+
+        public bool TryGetPlugin(
+            PluginId pluginId,
+            [NotNullWhen(true)] out IRuntimePlugin? plugin)
+        {
+            plugin = null;
             return false;
         }
     }

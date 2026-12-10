@@ -8,8 +8,8 @@ namespace BitWrite.OcelotConsole.Plugin.Configuration;
 /// source supplies a different value. <see cref="Merge"/> recursively merges
 /// JSON objects; overlapping arrays and scalar values must be equal or the
 /// contribution conflicts. The host applies contributions in ascending ordinal
-/// key order and then by Plugin and Capability identity, so output is
-/// deterministic regardless of the order returned by a Capability.
+/// key order and then by Plugin identity, so output is
+/// deterministic regardless of the order returned by a Plugin.
 /// </remarks>
 public enum ConfigurationMergeBehavior
 {

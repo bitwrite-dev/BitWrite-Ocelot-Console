@@ -672,36 +672,6 @@ public class PluginAggregateTests
         plugin.Version.Should().Be("2.0.0");
     }
 
-    [Fact]
-    public void AddCapability_ShouldAdd()
-    {
-        var plugin = Plugin.Install("my-plugin", "My Plugin", "1.0.0");
-        var capability = new PluginCapability
-        {
-            Key = "custom-auth",
-            Name = "Custom Authentication"
-        };
-
-        plugin.AddCapability(capability);
-
-        plugin.HasCapability("custom-auth").Should().BeTrue();
-    }
-
-    [Fact]
-    public void AddCapability_ShouldThrowOnDuplicate()
-    {
-        var plugin = Plugin.Install("my-plugin", "My Plugin", "1.0.0");
-        var capability = new PluginCapability
-        {
-            Key = "custom-auth",
-            Name = "Custom Authentication"
-        };
-        plugin.AddCapability(capability);
-
-        var act = () => plugin.AddCapability(capability);
-
-        act.Should().Throw<DomainException>();
-    }
 }
 
 public class RuntimeInstanceAggregateTests

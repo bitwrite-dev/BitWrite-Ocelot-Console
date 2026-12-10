@@ -106,8 +106,8 @@ export interface TransportDraft {
   timeoutSeconds: string
 }
 
-export interface CapabilityBindingDraft {
-  capabilityId: string
+export interface PluginBindingDraft {
+  pluginId: string
   required: boolean
   /** Omitted when the binding inherits the plugin's configuration. */
   configuration?: string
@@ -140,10 +140,10 @@ export interface RouteDraft {
    */
   transport?: TransportDraft
   /**
-   * Capabilities bound to this route. Optional so a partial draft still
+   * Plugins bound to this route. Optional so a partial draft still
    * type-checks; a missing value reads as "no bindings".
    */
-  capabilityBindings?: CapabilityBindingDraft[]
+  pluginBindings?: PluginBindingDraft[]
   /** The ID of the route being edited. When provided, the validation will exclude this route from conflict detection. */
   routeId?: string
 }
@@ -213,7 +213,7 @@ export const emptyRouteDraft = (): RouteDraft => ({
   headers: { add: '', transform: '' },
   authorization: { policies: [], requirements: {} },
   claims: { add: '', transform: '' },
-  capabilityBindings: [],
+  pluginBindings: [],
 })
 
 /** The versions Ocelot accepts for a downstream request. */
@@ -663,13 +663,13 @@ const plugins: WizardStep = {
   requires: [6],
   validate: (draft) => {
     const errors: string[] = []
-    for (const binding of draft.capabilityBindings ?? []) {
+    for (const binding of draft.pluginBindings ?? []) {
       // A blank override means "use the plugin's own configuration".
       if (!binding.configuration || binding.configuration.trim() === '') continue
       try {
         JSON.parse(binding.configuration)
       } catch {
-        errors.push(`Configuration for '${binding.capabilityId}' is not valid JSON`)
+        errors.push(`Configuration for '${binding.pluginId}' is not valid JSON`)
       }
     }
     return errors
@@ -743,9 +743,9 @@ export interface CreateRouteRequestBody {
   }
   delegatingHandlers?: string[]
   httpClientOptions?: Record<string, unknown>
-  /** Capabilities bound to this route. An empty list clears bindings. */
-  capabilityBindings?: Array<{
-    capabilityId: string
+  /** Plugins bound to this route. An empty list clears bindings. */
+  pluginBindings?: Array<{
+    pluginId: string
     required: boolean
     configuration?: string
   }>
@@ -855,9 +855,9 @@ export function toCreateRequest(draft: RouteDraft): CreateRouteRequestBody {
       ? { loadBalancerOptions: { algorithm: draft.loadBalancer.algorithm } }
       : {}),
     // Always sent so an edit can remove the last binding; an empty list means
-    // "no capabilities", which is exactly what clearing the selection means.
-    capabilityBindings: (draft.capabilityBindings ?? []).map((binding) => ({
-      capabilityId: binding.capabilityId,
+    // "no plugins", which is exactly what clearing the selection means.
+    pluginBindings: (draft.pluginBindings ?? []).map((binding) => ({
+      pluginId: binding.pluginId,
       required: binding.required,
       // A blank override means "use the plugin default", so it is omitted.
       ...(binding.configuration?.trim()
@@ -888,7 +888,7 @@ const FIELD_TO_STEP: Record<string, StepId> = {
   qosOptions: 'qos',
   cacheOptions: 'advanced',
   loadBalancerOptions: 'advanced',
-  capabilityBindings: 'plugins',
+  pluginBindings: 'plugins',
 }
 
 /**
@@ -1040,8 +1040,8 @@ export function draftFromRoute(route: RouteResponse): RouteDraft {
     }
   }
 
-  draft.capabilityBindings = (route.capabilityBindings ?? []).map((binding) => ({
-    capabilityId: binding.capabilityId,
+  draft.pluginBindings = (route.pluginBindings ?? []).map((binding) => ({
+    pluginId: binding.pluginId,
     required: binding.required,
     ...(binding.configuration ? { configuration: binding.configuration } : {}),
   }))

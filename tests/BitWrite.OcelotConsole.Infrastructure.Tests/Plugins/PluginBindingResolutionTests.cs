@@ -9,50 +9,49 @@ using BitWrite.OcelotConsole.Plugin.Configuration;
 using BitWrite.OcelotConsole.Plugin.RateLimiting;
 using FluentAssertions;
 using Xunit;
-using DomainCapabilityId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.CapabilityId;
 using HttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 using MinimalGlobalConfig = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
 using PluginAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 
-public class CapabilityBindingResolutionTests
+public class PluginBindingResolutionTests
 {
     [Fact]
-    public void RequiredMissingCapability_IsRejected()
+    public void RequiredMissingPlugin_IsRejected()
     {
         var catalog = Catalog();
-        var route = Route(new CapabilityBinding(
-            DomainCapabilityId.From(RateLimitingPlugin.CapabilityKey),
+        var route = Route(new PluginBinding(
+            PluginId.From(RateLimitingPlugin.PluginId),
             Required: true));
 
         var act = () => Build(catalog, route, Array.Empty<PluginAggregate>());
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage($"*Required capability '{RateLimitingPlugin.CapabilityKey}' is not installed*");
+            .WithMessage($"*Required Plugin '{RateLimitingPlugin.PluginId}' is not installed*");
     }
 
     [Fact]
-    public void RequiredDisabledCapability_IsRejected()
+    public void RequiredDisabledPlugin_IsRejected()
     {
         var catalog = Catalog();
-        var route = Route(new CapabilityBinding(
-            DomainCapabilityId.From(RateLimitingPlugin.CapabilityKey),
+        var route = Route(new PluginBinding(
+            PluginId.From(RateLimitingPlugin.PluginId),
             Required: true));
         var installed = Install(catalog, enabled: false);
 
         var act = () => Build(catalog, route, new[] { installed });
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*required capability*disabled*");
+            .WithMessage("*Required Plugin*disabled*");
     }
 
     [Fact]
-    public void OptionalMissingCapability_IsOmitted()
+    public void OptionalMissingPlugin_IsOmitted()
     {
         var catalog = Catalog();
-        var route = Route(new CapabilityBinding(
-            DomainCapabilityId.From(RateLimitingPlugin.CapabilityKey),
+        var route = Route(new PluginBinding(
+            PluginId.From(RateLimitingPlugin.PluginId),
             Required: false));
 
         var emitted = Build(catalog, route, Array.Empty<PluginAggregate>()).Routes.Single();
@@ -61,11 +60,11 @@ public class CapabilityBindingResolutionTests
     }
 
     [Fact]
-    public void OptionalDisabledCapability_IsOmitted()
+    public void OptionalDisabledPlugin_IsOmitted()
     {
         var catalog = Catalog();
-        var route = Route(new CapabilityBinding(
-            DomainCapabilityId.From(RateLimitingPlugin.CapabilityKey),
+        var route = Route(new PluginBinding(
+            PluginId.From(RateLimitingPlugin.PluginId),
             Required: false));
         var installed = Install(catalog, enabled: false);
 
@@ -75,11 +74,11 @@ public class CapabilityBindingResolutionTests
     }
 
     [Fact]
-    public void UnknownOptionalCapability_IsRejected()
+    public void UnknownOptionalPlugin_IsRejected()
     {
         var catalog = Catalog();
-        var route = Route(new CapabilityBinding(
-            DomainCapabilityId.From("plugin-unknown.capability"),
+        var route = Route(new PluginBinding(
+            PluginId.From("plugin-unknown"),
             Required: false));
 
         var act = () => Build(catalog, route, Array.Empty<PluginAggregate>());
@@ -89,11 +88,11 @@ public class CapabilityBindingResolutionTests
     }
 
     [Fact]
-    public void AvailableRequiredCapability_Contributes()
+    public void AvailableRequiredPlugin_Contributes()
     {
         var catalog = Catalog();
-        var route = Route(new CapabilityBinding(
-            DomainCapabilityId.From(RateLimitingPlugin.CapabilityKey),
+        var route = Route(new PluginBinding(
+            PluginId.From(RateLimitingPlugin.PluginId),
             Required: true));
         var installed = Install(catalog, enabled: true);
 
@@ -106,7 +105,7 @@ public class CapabilityBindingResolutionTests
     private static ConfigurationPluginCatalog Catalog() =>
         new(new IConfigurationPlugin[] { new RateLimitingPlugin() });
 
-    private static RouteConfiguration Route(CapabilityBinding binding) =>
+    private static RouteConfiguration Route(PluginBinding binding) =>
         new()
         {
             Id = RouteId.New(),
@@ -117,27 +116,15 @@ public class CapabilityBindingResolutionTests
             {
                 DownstreamTarget.Create("http", "localhost", 5001)
             },
-            CapabilityBindings = new[] { binding }
+            PluginBindings = new[] { binding }
         };
 
     private static PluginAggregate Install(ConfigurationPluginCatalog catalog, bool enabled)
     {
-        var implementation = catalog.Find(RateLimitingPlugin.PluginId)!;
-        var capabilities = implementation.Manifest.Capabilities!
-            .Where(capability => capability.Id is not null)
-            .Select(capability => new PluginCapability
-            {
-                Key = capability.Id!,
-                Name = capability.Name ?? capability.Id!,
-                Description = capability.Description
-            })
-            .ToList();
-
         var plugin = PluginAggregate.Install(
             RateLimitingPlugin.PluginId,
             "Rate Limiting",
             "1.0.0",
-            capabilities: capabilities,
             configuration: """{"limit":100,"period":"Minute"}""");
 
         if (!enabled)

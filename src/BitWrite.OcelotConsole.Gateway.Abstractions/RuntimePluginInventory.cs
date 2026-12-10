@@ -33,7 +33,7 @@ public enum RuntimeRegistrationState
 }
 
 /// <summary>
-/// The observed initialization result of a Capability.
+/// The observed initialization result of a Plugin.
 /// </summary>
 public enum RuntimeInitializationState
 {
@@ -46,7 +46,7 @@ public enum RuntimeInitializationState
     /// <summary>Configuration or start failed.</summary>
     InitializationFailed = 2,
 
-    /// <summary>A declared Capability has no implementation in the catalog.</summary>
+    /// <summary>A declared Plugin has no implementation in the catalog.</summary>
     MissingImplementation = 3,
 }
 
@@ -70,7 +70,7 @@ public enum RuntimePackageDigestEvidence
 }
 
 /// <summary>
-/// The evaluated compatibility of a Plugin or Capability.
+/// The evaluated compatibility of a Plugin.
 /// </summary>
 public enum RuntimeCompatibilityState
 {
@@ -103,70 +103,6 @@ public enum RuntimeCollectionOutcome
 }
 
 /// <summary>
-/// An immutable Capability inventory observation.
-/// </summary>
-public sealed record RuntimeCapabilityInventoryEntry
-{
-    /// <summary>
-    /// Initializes a Capability inventory observation.
-    /// </summary>
-    /// <param name="capabilityId">The Capability identity.</param>
-    /// <param name="capabilityType">The declared Capability type.</param>
-    /// <param name="contractVersion">The declared contract version, when available.</param>
-    /// <param name="initialization">The observed initialization state.</param>
-    /// <param name="health">The observed health state.</param>
-    /// <param name="compatibility">The evaluated compatibility state.</param>
-    /// <param name="lifecycle">The observed lifecycle snapshot, when available.</param>
-    /// <param name="diagnostics">Diagnostics correlated to this Capability.</param>
-    /// <exception cref="ArgumentNullException">An identity is <see langword="null"/>.</exception>
-    public RuntimeCapabilityInventoryEntry(
-        CapabilityId capabilityId,
-        CapabilityType capabilityType,
-        string? contractVersion,
-        RuntimeInitializationState initialization,
-        RuntimeHealthStatus health,
-        RuntimeCompatibilityState compatibility,
-        RuntimeCapabilityLifecycleState? lifecycle,
-        IReadOnlyList<PluginDiagnostic>? diagnostics)
-    {
-        ArgumentNullException.ThrowIfNull(capabilityId);
-
-        CapabilityId = capabilityId;
-        CapabilityType = capabilityType;
-        ContractVersion = contractVersion;
-        Initialization = initialization;
-        Health = health;
-        Compatibility = compatibility;
-        Lifecycle = lifecycle;
-        Diagnostics = Array.AsReadOnly(diagnostics?.ToArray() ?? []);
-    }
-
-    /// <summary>The Capability identity.</summary>
-    public CapabilityId CapabilityId { get; }
-
-    /// <summary>The declared Capability type.</summary>
-    public CapabilityType CapabilityType { get; }
-
-    /// <summary>The declared contract version, when available.</summary>
-    public string? ContractVersion { get; }
-
-    /// <summary>The observed initialization state.</summary>
-    public RuntimeInitializationState Initialization { get; }
-
-    /// <summary>The observed health state. No contributor means Unknown.</summary>
-    public RuntimeHealthStatus Health { get; }
-
-    /// <summary>The evaluated compatibility state.</summary>
-    public RuntimeCompatibilityState Compatibility { get; }
-
-    /// <summary>The observed lifecycle snapshot, when available.</summary>
-    public RuntimeCapabilityLifecycleState? Lifecycle { get; }
-
-    /// <summary>Diagnostics correlated to this Capability.</summary>
-    public IReadOnlyList<PluginDiagnostic> Diagnostics { get; }
-}
-
-/// <summary>
 /// An immutable Plugin inventory observation.
 /// </summary>
 public sealed record RuntimePluginInventoryEntry
@@ -183,9 +119,10 @@ public sealed record RuntimePluginInventoryEntry
     /// <param name="installation">The installation evidence.</param>
     /// <param name="registration">The catalog registration state.</param>
     /// <param name="compatibility">The evaluated compatibility state.</param>
-    /// <param name="capabilities">The Capability observations.</param>
+    /// <param name="initialization">The observed initialization state.</param>
+    /// <param name="health">The observed health state.</param>
     /// <param name="diagnostics">Diagnostics correlated to this Plugin.</param>
-    /// <exception cref="ArgumentNullException">An identity, version, or collection is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">An identity or version is <see langword="null"/>.</exception>
     public RuntimePluginInventoryEntry(
         PluginId pluginId,
         SemanticVersion version,
@@ -196,12 +133,12 @@ public sealed record RuntimePluginInventoryEntry
         RuntimeInstallationEvidence installation,
         RuntimeRegistrationState registration,
         RuntimeCompatibilityState compatibility,
-        IReadOnlyList<RuntimeCapabilityInventoryEntry> capabilities,
+        RuntimeInitializationState initialization,
+        RuntimeHealthStatus health,
         IReadOnlyList<PluginDiagnostic>? diagnostics)
     {
         ArgumentNullException.ThrowIfNull(pluginId);
         ArgumentNullException.ThrowIfNull(version);
-        ArgumentNullException.ThrowIfNull(capabilities);
 
         PluginId = pluginId;
         Version = version;
@@ -212,7 +149,8 @@ public sealed record RuntimePluginInventoryEntry
         Installation = installation;
         Registration = registration;
         Compatibility = compatibility;
-        Capabilities = Array.AsReadOnly(capabilities.ToArray());
+        Initialization = initialization;
+        Health = health;
         Diagnostics = Array.AsReadOnly(diagnostics?.ToArray() ?? []);
     }
 
@@ -243,8 +181,11 @@ public sealed record RuntimePluginInventoryEntry
     /// <summary>The evaluated compatibility state.</summary>
     public RuntimeCompatibilityState Compatibility { get; }
 
-    /// <summary>The Capability observations.</summary>
-    public IReadOnlyList<RuntimeCapabilityInventoryEntry> Capabilities { get; }
+    /// <summary>The observed initialization state.</summary>
+    public RuntimeInitializationState Initialization { get; }
+
+    /// <summary>The observed health state. No contributor means Unknown.</summary>
+    public RuntimeHealthStatus Health { get; }
 
     /// <summary>Diagnostics correlated to this Plugin.</summary>
     public IReadOnlyList<PluginDiagnostic> Diagnostics { get; }

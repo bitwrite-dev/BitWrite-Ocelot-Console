@@ -118,7 +118,6 @@ describe('toCreateRequest', () => {
     const body = toCreateRequest(validDraft())
     expect(Object.keys(body).sort()).toEqual([
       'acceptAnyServerCertificate',
-      'capabilityBindings',
       'downstreamHttpVersion',
       'downstreamHttpVersionPolicy',
       'downstreamMethod',
@@ -127,6 +126,7 @@ describe('toCreateRequest', () => {
       'host',
       'key',
       'method',
+      'pluginBindings',
       'priority',
       'routeId',
       'routeIsCaseSensitive',
@@ -140,14 +140,14 @@ describe('toCreateRequest', () => {
 
   it('sends capability bindings and omits a blank configuration', () => {
     const draft = validDraft()
-    draft.capabilityBindings = [
-      { capabilityId: 'capability.rate-limit', required: true, configuration: '{"limit":5}' },
-      { capabilityId: 'capability.audit', required: false, configuration: '   ' },
+    draft.pluginBindings = [
+      { pluginId: 'plugin.rate-limit', required: true, configuration: '{"limit":5}' },
+      { pluginId: 'plugin.audit', required: false, configuration: '   ' },
     ]
 
-    expect(toCreateRequest(draft).capabilityBindings).toEqual([
-      { capabilityId: 'capability.rate-limit', required: true, configuration: '{"limit":5}' },
-      { capabilityId: 'capability.audit', required: false },
+    expect(toCreateRequest(draft).pluginBindings).toEqual([
+      { pluginId: 'plugin.rate-limit', required: true, configuration: '{"limit":5}' },
+      { pluginId: 'plugin.audit', required: false },
     ])
   })
 

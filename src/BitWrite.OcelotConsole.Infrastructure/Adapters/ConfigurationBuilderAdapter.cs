@@ -63,8 +63,8 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
             var contributions = new ConfigurationContributions();
             var sources = new List<ConfigurationContributionSource>();
             var sequence = 0;
-            var resolution = CapabilityBindingResolver.Resolve(
-                route.CapabilityBindings,
+            var resolution = PluginBindingResolver.Resolve(
+                route.PluginBindings,
                 plugins,
                 _catalog);
 
@@ -81,38 +81,30 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
 
             foreach (var resolved in resolution.Resolved)
             {
-                var capability = resolved.Capability;
-                if (capability is null)
-                {
-                    continue;
-                }
-
-                var schema = capability.GetSchema(ConfigurationScope.Route);
+                var plugin = resolved.Plugin;
+                var schema = plugin.GetSchema(ConfigurationScope.Route);
                 if (schema is null)
                 {
                     continue;
                 }
 
                 var document = ResolveEffectiveConfiguration(
-                    resolved.Plugin,
+                    plugin,
                     schema,
                     resolved.InstalledPlugin.Configuration,
                     resolved.Binding.Configuration);
                 ValidateConfiguration(
-                    resolved.Plugin,
-                    capability,
+                    plugin,
                     schema,
                     document,
                     ConfigurationScope.Route);
                 var contributionResult = Contribute(
-                    resolved.Plugin,
-                    capability,
+                    plugin,
                     ConfigurationTarget.ForRoute(route.Id.ToString()),
                     document);
                 CollectContributions(
                     sources,
-                    resolved.Plugin,
-                    capability,
+                    plugin,
                     contributionResult,
                     ref sequence);
             }
@@ -153,29 +145,22 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                 continue;
             }
 
-            foreach (var capability in plugin.ConfigurationCapabilities)
+            var schema = plugin.GetSchema(ConfigurationScope.Global);
+            if (schema is not null)
             {
-                var schema = capability.GetSchema(ConfigurationScope.Global);
-                if (schema is null)
-                {
-                    continue;
-                }
-
                 var document = ResolveEffectiveConfiguration(
                     plugin,
                     schema,
                     installed.Configuration,
                     resourceOverride: null);
-                ValidateConfiguration(plugin, capability, schema, document, ConfigurationScope.Global);
+                ValidateConfiguration(plugin, schema, document, ConfigurationScope.Global);
                 var contributionResult = Contribute(
                     plugin,
-                    capability,
                     ConfigurationTarget.Global,
                     document);
                 CollectContributions(
                     sources,
                     plugin,
-                    capability,
                     contributionResult,
                     ref sequence);
             }
@@ -217,12 +202,11 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
 
     private static void ValidateConfiguration(
         IConfigurationPlugin plugin,
-        IConfigurationCapability capability,
         ConfigurationSchema schema,
         ConfigurationDocument document,
         ConfigurationScope scope)
     {
-        var requirement = GetConfigurationRequirement(plugin, capability);
+        var requirement = schema.ConfigurationRequirement;
         if (document.IsEmpty &&
             requirement is ConfigurationRequirement.None or ConfigurationRequirement.Optional)
         {
@@ -233,8 +217,7 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
             schema,
             document,
             scope,
-            PublicPluginId.Create(plugin.Manifest.Id!),
-            capability.Id);
+            PublicPluginId.Create(plugin.Manifest.Id!));
 
         if (!configurationValidation.IsValid)
         {
@@ -247,17 +230,15 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
 
     private static ConfigurationContributionResult Contribute(
         IConfigurationPlugin plugin,
-        IConfigurationCapability capability,
         ConfigurationTarget target,
         ConfigurationDocument document)
     {
         var context = new ConfigurationContributionContext(
             PublicPluginId.Create(plugin.Manifest.Id!),
-            capability.Id,
             target,
             document);
 
-        var contributionResult = capability
+        var contributionResult = plugin
             .ContributeAsync(context, CancellationToken.None)
             .AsTask()
             .GetAwaiter()
@@ -277,7 +258,6 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
     private static void CollectContributions(
         List<ConfigurationContributionSource> target,
         IConfigurationPlugin plugin,
-        IConfigurationCapability capability,
         ConfigurationContributionResult result,
         ref int sequence)
     {
@@ -285,7 +265,6 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         {
             target.Add(new ConfigurationContributionSource(
                 plugin.Manifest.Id!,
-                capability.Id.Value,
                 sequence++,
                 contribution));
         }
@@ -302,13 +281,4 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         }
     }
 
-    private static ConfigurationRequirement GetConfigurationRequirement(
-        IConfigurationPlugin plugin,
-        IConfigurationCapability capability) =>
-        (plugin.Manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
-            .FirstOrDefault(candidate => string.Equals(
-                candidate.Id,
-                capability.Id.Value,
-                StringComparison.Ordinal))
-            ?.ConfigurationRequirement ?? ConfigurationRequirement.Unspecified;
 }

@@ -29,7 +29,6 @@ public sealed class PackageBoundaryTests
     public void PublicTypes_UseStableNamespace()
     {
         typeof(IRuntimePlugin).Namespace.Should().Be("BitWrite.OcelotConsole.Gateway.Abstractions");
-        typeof(IRuntimeCapability).Namespace.Should().Be("BitWrite.OcelotConsole.Gateway.Abstractions");
         typeof(GatewayIdentity).Namespace.Should().Be("BitWrite.OcelotConsole.Gateway.Abstractions");
         typeof(RuntimeConfiguration).Namespace.Should().Be("BitWrite.OcelotConsole.Gateway.Abstractions");
         typeof(RuntimeValidationResult).Namespace.Should().Be("BitWrite.OcelotConsole.Gateway.Abstractions");

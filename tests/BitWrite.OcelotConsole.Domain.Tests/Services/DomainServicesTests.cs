@@ -328,21 +328,9 @@ public class OcelotCapabilityResolverTests
     }
 
     [Fact]
-    public void ResolveEffectiveCapabilities_ShouldCombineVersionAndPluginCapabilities()
+    public void ResolveEffectiveCapabilities_ShouldReturnBuiltInCapabilities()
     {
-        var pluginCapabilities = new List<string> { "custom-auth" };
-
-        var capabilities = _resolver.ResolveEffectiveCapabilities(OcelotVersion.V20_0, pluginCapabilities);
-
-        capabilities.Should().Contain(c => c.Value == "http");
-        capabilities.Should().Contain(c => c.Value == "custom-auth");
-    }
-
-    [Fact]
-    public void ResolveEffectiveCapabilities_ShouldReturnBuiltInCapabilitiesWithNoPlugins()
-    {
-        var capabilities = _resolver.ResolveEffectiveCapabilities(
-            OcelotVersion.V20_0, new List<string>());
+        var capabilities = _resolver.ResolveEffectiveCapabilities(OcelotVersion.V20_0);
 
         capabilities.Should().NotBeEmpty();
         capabilities.Should().BeEquivalentTo(_resolver.GetSupportedCapabilities(OcelotVersion.V20_0));

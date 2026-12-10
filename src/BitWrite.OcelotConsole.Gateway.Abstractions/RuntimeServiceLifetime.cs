@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// The lifetime of a service registered by a Runtime Capability.
+/// The lifetime of a service registered by a Runtime Plugin.
 /// </summary>
 /// <remarks>
 /// The Gateway host maps these values to its service container. Registration

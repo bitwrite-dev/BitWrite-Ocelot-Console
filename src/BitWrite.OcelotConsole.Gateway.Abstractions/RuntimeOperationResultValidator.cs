@@ -7,8 +7,8 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 /// Validates a Runtime registration, startup, or shutdown result.
 /// </summary>
 /// <remarks>
-/// The validator checks result consistency and preserves Plugin/Capability
-/// identity in the returned diagnostics. It does not execute the operation.
+/// The validator checks result consistency and preserves Plugin identity in
+/// the returned diagnostics. It does not execute the operation.
 /// </remarks>
 public static class RuntimeOperationResultValidator
 {
@@ -17,13 +17,11 @@ public static class RuntimeOperationResultValidator
     /// </summary>
     /// <param name="result">The result to validate.</param>
     /// <param name="pluginId">The Plugin identity when known.</param>
-    /// <param name="capabilityId">The Capability identity when known.</param>
     /// <param name="stage">The lifecycle stage that produced the result.</param>
     /// <returns>The validation result.</returns>
     public static RuntimeValidationResult Validate(
         RuntimeOperationResult? result,
         PluginId? pluginId = null,
-        CapabilityId? capabilityId = null,
         DiagnosticStage stage = DiagnosticStage.Runtime)
     {
         var diagnostics = new List<PluginDiagnostic>();
@@ -35,7 +33,6 @@ public static class RuntimeOperationResultValidator
                 PluginDiagnosticCodes.MissingRuntimeOperationResult,
                 "A Runtime operation result is required.",
                 pluginId,
-                capabilityId,
                 stage,
                 "operation");
 
@@ -52,7 +49,6 @@ public static class RuntimeOperationResultValidator
                 PluginDiagnosticCodes.MissingRuntimeOperationFailureDiagnostic,
                 "A failed Runtime operation must include at least one error diagnostic.",
                 pluginId,
-                capabilityId,
                 stage,
                 "operation.diagnostics");
         }
@@ -64,7 +60,6 @@ public static class RuntimeOperationResultValidator
                 PluginDiagnosticCodes.RuntimeOperationSuccessWithErrors,
                 "A successful Runtime operation must not include error diagnostics.",
                 pluginId,
-                capabilityId,
                 stage,
                 "operation.diagnostics");
         }
@@ -77,7 +72,6 @@ public static class RuntimeOperationResultValidator
         string code,
         string message,
         PluginId? pluginId,
-        CapabilityId? capabilityId,
         DiagnosticStage stage,
         string path)
     {
@@ -87,7 +81,6 @@ public static class RuntimeOperationResultValidator
             stage,
             message,
             pluginId,
-            capabilityId,
             path));
     }
 }

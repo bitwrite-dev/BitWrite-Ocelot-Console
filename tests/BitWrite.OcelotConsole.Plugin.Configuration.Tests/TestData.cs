@@ -7,14 +7,12 @@ namespace BitWrite.OcelotConsole.Plugin.Configuration.Tests;
 internal static class TestData
 {
     internal static readonly PluginId PluginId = PluginId.Create("com.example.sample-plugin");
-    internal static readonly CapabilityId CapabilityId = CapabilityId.Create("com.example.sample-plugin.rate-limiting");
 
     internal static ConfigurationContributionContext CreateContext(
         ConfigurationTarget? target = null,
         ConfigurationDocument? configuration = null) =>
         new(
             PluginId,
-            CapabilityId,
             target ?? ConfigurationTarget.ForRoute("orders"),
             configuration ?? ConfigurationDocument.Empty);
 

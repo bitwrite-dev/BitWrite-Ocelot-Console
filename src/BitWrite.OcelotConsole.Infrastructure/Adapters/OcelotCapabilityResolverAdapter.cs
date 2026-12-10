@@ -27,10 +27,8 @@ public class OcelotCapabilityResolverAdapter : IOcelotCapabilityResolver
         return _domainResolver.GetSupportedCapabilities(ocelotVersion);
     }
 
-    public IReadOnlyList<CapabilityKey> ResolveEffectiveCapabilities(
-        OcelotVersion ocelotVersion,
-        IReadOnlyList<string> enabledPluginCapabilities)
+    public IReadOnlyList<CapabilityKey> ResolveEffectiveCapabilities(OcelotVersion ocelotVersion)
     {
-        return _domainResolver.ResolveEffectiveCapabilities(ocelotVersion, enabledPluginCapabilities);
+        return _domainResolver.ResolveEffectiveCapabilities(ocelotVersion);
     }
 }

@@ -10,9 +10,9 @@ Public, host-neutral contracts shared by BitWrite Ocelot Console Configuration a
 
 ## Contents
 
-- Plugin identity, manifest, compatibility, and capability metadata.
-- Configuration and execution scope semantics.
-- Capability dependency and ordering metadata.
+- Plugin identity, Manifest, compatibility, and Plugin group metadata.
+- Configuration scope semantics.
+- Plugin group, runtime Provides/Requires metadata, and Plugin dependencies.
 - Structured diagnostics shared by both Plugin hosts.
 
 ## Install

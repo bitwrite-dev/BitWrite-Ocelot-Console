@@ -48,7 +48,6 @@ public class ListPluginsQueryHandler
             plugin.LastUpdated,
             plugin.LastEnabled,
             plugin.LastDisabled,
-            plugin.GetCapabilityKeys(),
             plugin.Configuration
         );
     }

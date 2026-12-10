@@ -469,9 +469,9 @@ public class RoutesController : BaseApiController
             route.TimeoutSeconds,
             route.CreatedAt,
             route.UpdatedAt,
-            route.CapabilityBindings
-                .Select(b => new ApiDtos.CapabilityBindingResponse(
-                    b.CapabilityId.Value,
+            route.PluginBindings
+                .Select(b => new ApiDtos.PluginBindingResponse(
+                    b.PluginId.Value,
                     b.Required,
                     b.Configuration))
                 .ToList(),

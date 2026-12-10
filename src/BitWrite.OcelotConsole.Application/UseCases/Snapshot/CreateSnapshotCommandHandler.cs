@@ -147,7 +147,7 @@ public class CreateSnapshotCommandHandler
                 : string.Join("; ", referenceErrors.Select(e => $"{e.Code}: {e.Message}")),
         });
 
-        // 3.4 Capabilities, checked against the configured version rather than a
+        // 3.4 Ocelot features, checked against the configured version rather than a
         // hard-coded one. It used V20_0 whatever the installation had chosen, so a
         // deployment targeting 18 was validated against 20's capabilities.
         var capabilityErrors = _consistencyValidator.ValidateGlobalConfiguration(

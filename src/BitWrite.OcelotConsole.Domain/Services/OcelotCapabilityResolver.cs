@@ -48,27 +48,11 @@ public class OcelotCapabilityResolver
     }
 
     /// <summary>
-    /// Resolves the effective capabilities for a gateway based on its Ocelot version and enabled plugins.
+    /// Resolves the Ocelot features supported for a given Ocelot version.
     /// </summary>
-    public IReadOnlyList<CapabilityKey> ResolveEffectiveCapabilities(
-        OcelotVersion ocelotVersion,
-        IReadOnlyList<string> enabledPluginCapabilities)
+    public IReadOnlyList<CapabilityKey> ResolveEffectiveCapabilities(OcelotVersion ocelotVersion)
     {
-        var capabilities = new List<CapabilityKey>();
-
-        // Add built-in capabilities
-        capabilities.AddRange(GetSupportedCapabilities(ocelotVersion));
-
-        // Add plugin capabilities
-        foreach (var pluginCapability in enabledPluginCapabilities)
-        {
-            if (!capabilities.Any(c => c.Value == pluginCapability))
-            {
-                capabilities.Add(CapabilityKey.From(pluginCapability));
-            }
-        }
-
-        return capabilities.AsReadOnly();
+        return GetSupportedCapabilities(ocelotVersion);
     }
 
     private Dictionary<string, CapabilityDefinition> InitializeCapabilities()

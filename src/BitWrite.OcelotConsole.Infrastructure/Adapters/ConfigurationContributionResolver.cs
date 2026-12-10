@@ -7,7 +7,6 @@ namespace BitWrite.OcelotConsole.Infrastructure.Adapters;
 
 internal sealed record ConfigurationContributionSource(
     string PluginId,
-    string CapabilityId,
     int Sequence,
     ConfigurationContribution Contribution);
 
@@ -21,7 +20,6 @@ internal static class ConfigurationContributionResolver
         foreach (var group in sources
             .OrderBy(source => source.Contribution.Key.Value, StringComparer.Ordinal)
             .ThenBy(source => source.PluginId, StringComparer.Ordinal)
-            .ThenBy(source => source.CapabilityId, StringComparer.Ordinal)
             .ThenBy(source => source.Sequence)
             .GroupBy(source => source.Contribution.Key.Value, StringComparer.Ordinal))
         {
@@ -110,7 +108,7 @@ internal static class ConfigurationContributionResolver
         var sources = string.Join(
             ", ",
             group.Select(source =>
-                $"plugin '{source.PluginId}' capability '{source.CapabilityId}'"));
+                $"plugin '{source.PluginId}'"));
         var location = string.IsNullOrEmpty(path) ? string.Empty : $" at '{path}'";
 
         return new InvalidOperationException(

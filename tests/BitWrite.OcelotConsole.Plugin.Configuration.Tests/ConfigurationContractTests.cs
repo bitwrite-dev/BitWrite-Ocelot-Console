@@ -9,14 +9,10 @@ public sealed class ConfigurationContractTests
     {
         IConfigurationPlugin plugin = new SampleConfigurationPlugin();
         plugin.Manifest.Id.Should().Be(TestData.PluginId.Value);
-        plugin.ConfigurationCapabilities.Should().ContainSingle();
+        plugin.GetSchema(ConfigurationScope.Route).Should().NotBeNull();
+        plugin.GetSchema(ConfigurationScope.Gateway).Should().BeNull();
 
-        var capability = plugin.ConfigurationCapabilities[0];
-        capability.Id.Should().Be(TestData.CapabilityId);
-        capability.GetSchema(ConfigurationScope.Route).Should().NotBeNull();
-        capability.GetSchema(ConfigurationScope.Gateway).Should().BeNull();
-
-        var result = await capability.ContributeAsync(
+        var result = await plugin.ContributeAsync(
             TestData.CreateContext(),
             CancellationToken.None);
 
@@ -44,14 +40,6 @@ public sealed class ConfigurationContractTests
             Id = TestData.PluginId.Value,
             Name = "Sample Configuration Plugin",
         };
-
-        public IReadOnlyList<IConfigurationCapability> ConfigurationCapabilities { get; } =
-            [new SampleConfigurationCapability()];
-    }
-
-    private sealed class SampleConfigurationCapability : IConfigurationCapability
-    {
-        public CapabilityId Id => TestData.CapabilityId;
 
         public ConfigurationSchema? GetSchema(ConfigurationScope scope) =>
             scope == ConfigurationScope.Route ? TestData.CreateSchema() : null;

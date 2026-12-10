@@ -10,19 +10,17 @@ public sealed class RuntimeContractTests
         IRuntimePlugin plugin = new SampleRuntimePlugin();
 
         plugin.Manifest.Id.Should().Be(TestData.PluginId.Value);
-        plugin.RuntimeCapabilities.Should().ContainSingle();
-        plugin.RuntimeCapabilities[0].Id.Should().Be(TestData.CapabilityId);
     }
 
     [Fact]
-    public async Task Capability_CanRegisterServicesAndExtensions()
+    public async Task Plugin_CanRegisterServicesAndExtensions()
     {
-        var capability = new SampleRuntimeCapability();
+        var plugin = new SampleRuntimePlugin();
         var services = new FakeRuntimeServiceRegistry();
         var extensions = new FakeRuntimeExtensionRegistry();
         var context = TestData.CreateRegistrationContext(services, extensions);
 
-        var result = await capability.ConfigureAsync(context, CancellationToken.None);
+        var result = await plugin.ConfigureAsync(context, CancellationToken.None);
 
         result.Succeeded.Should().BeTrue();
         services.Descriptors.Should().ContainSingle(
@@ -32,24 +30,24 @@ public sealed class RuntimeContractTests
     }
 
     [Fact]
-    public async Task Capability_CanStartAndStop()
+    public async Task Plugin_CanStartAndStop()
     {
-        var capability = new SampleRuntimeCapability();
+        var plugin = new SampleRuntimePlugin();
         var context = TestData.CreateLifecycleContext();
 
-        var started = await capability.StartAsync(context, CancellationToken.None);
-        var stopped = await capability.StopAsync(context, CancellationToken.None);
+        var started = await plugin.StartAsync(context, CancellationToken.None);
+        var stopped = await plugin.StopAsync(context, CancellationToken.None);
 
         started.Succeeded.Should().BeTrue();
         stopped.Succeeded.Should().BeTrue();
     }
 
     [Fact]
-    public async Task Capability_CanReportHealth()
+    public async Task Plugin_CanReportHealth()
     {
-        var capability = new SampleRuntimeCapability();
+        var plugin = new SampleRuntimePlugin();
 
-        var report = await capability.GetHealthAsync(
+        var report = await plugin.GetHealthAsync(
             TestData.CreateHealthContext(),
             CancellationToken.None);
 
@@ -57,27 +55,26 @@ public sealed class RuntimeContractTests
     }
 
     [Fact]
-    public void Catalog_ExposesManifestAndCapability()
+    public void Catalog_ExposesManifestAndPlugin()
     {
-        var capability = new SampleRuntimeCapability();
+        var plugin = new SampleRuntimePlugin();
         var catalog = new FakeRuntimePluginCatalog();
-        catalog.AddManifest(new SampleRuntimePlugin().Manifest);
-        catalog.AddCapability(TestData.PluginId, TestData.CapabilityId, capability);
+        catalog.AddManifest(plugin.Manifest);
+        catalog.AddPlugin(TestData.PluginId, plugin);
 
         catalog.TryGetManifest(TestData.PluginId, out var manifest).Should().BeTrue();
-        catalog.TryGetCapability(TestData.PluginId, TestData.CapabilityId, out var found).Should().BeTrue();
+        catalog.TryGetPlugin(TestData.PluginId, out var found).Should().BeTrue();
 
         manifest!.Id.Should().Be(TestData.PluginId.Value);
-        found.Should().BeSameAs(capability);
+        found.Should().BeSameAs(plugin);
     }
 
     [Fact]
     public void RegistrationContext_RejectsNullArguments()
     {
-        Action act = () => new RuntimeCapabilityRegistrationContext(
+        Action act = () => new RuntimePluginRegistrationContext(
             null!,
             TestData.PluginId,
-            TestData.CapabilityId,
             RuntimeConfiguration.Empty,
             new FakeRuntimePluginCatalog(),
             new FakeRuntimeDiagnostics(),
@@ -93,7 +90,6 @@ public sealed class RuntimeContractTests
         Action act = () => new RuntimeLifecycleContext(
             TestData.Gateway,
             TestData.PluginId,
-            TestData.CapabilityId,
             RuntimeConfiguration.Empty,
             new FakeRuntimePluginCatalog(),
             new FakeRuntimeDiagnostics(),
@@ -108,41 +104,25 @@ public sealed class RuntimeContractTests
         Action act = () => new RuntimeHealthContext(
             TestData.Gateway,
             TestData.PluginId,
-            TestData.CapabilityId,
             null!);
 
         act.Should().Throw<ArgumentNullException>();
     }
 
-    private sealed class SampleRuntimePlugin : IRuntimePlugin
+    private sealed class SampleRuntimePlugin :
+        IRuntimePlugin,
+        IRuntimeLifecycle,
+        IRuntimeHealthContributor
     {
         public PluginManifest Manifest { get; } = new()
         {
             Id = TestData.PluginId.Value,
             Name = "Sample Runtime Plugin",
-            Capabilities =
-            [
-                new PluginCapabilityDescriptor
-                {
-                    Id = TestData.CapabilityId.Value,
-                    Host = PluginHost.GatewayRuntime,
-                },
-            ],
+            Group = PluginGroup.ServiceRoute,
         };
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-            [new SampleRuntimeCapability()];
-    }
-
-    private sealed class SampleRuntimeCapability :
-        IRuntimeCapability,
-        IRuntimeLifecycle,
-        IRuntimeHealthContributor
-    {
-        public CapabilityId Id => TestData.CapabilityId;
-
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken)
         {
             context.Services.AddSingleton<SampleRuntimeState>();

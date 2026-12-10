@@ -12,13 +12,13 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 /// <para>
 /// The catalog is built only from compile-time registrations supplied by the
 /// host. It never scans directories, enumerates files, or loads assemblies.
-/// Plugins are ordered by Plugin ID using ordinal comparison so the catalog is
-/// deterministic regardless of registration order.
+/// Plugins are ordered deterministically by ordinal Plugin ID. Plugin
+/// dependencies are validated separately and never determine execution order.
 /// </para>
 /// <para>
-/// Construction validates Manifest metadata, registration completeness,
-/// duplicate identities, and Plugin dependencies. Invalid registrations fail
-/// with <see cref="RuntimePluginRegistrationException"/> before any catalog is
+/// Construction validates Manifest metadata, duplicate identities, Plugin
+/// dependencies, and dependency cycles. Invalid registrations fail with
+/// <see cref="RuntimePluginRegistrationException"/> before any catalog is
 /// returned.
 /// </para>
 /// <para>
@@ -33,24 +33,23 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
 {
     private readonly IReadOnlyList<PluginManifest> _manifestSnapshots;
     private readonly IReadOnlyDictionary<string, PluginManifest> _manifestsById;
-    private readonly IReadOnlyDictionary<(string PluginId, string CapabilityId), IRuntimeCapability> _capabilitiesByCompositeId;
+    private readonly IReadOnlyDictionary<string, IRuntimePlugin> _pluginsById;
     private readonly IReadOnlyDictionary<string, RuntimePluginPackageInfo> _packagesById;
-    private readonly CapabilityDependencyValidationResult? _capabilityComposition;
 
     private RuntimePluginCatalog(
         IReadOnlyList<PluginManifest> manifestSnapshots,
         IReadOnlyList<RuntimePluginPackageInfo> packages,
+        IReadOnlyList<IRuntimePlugin> plugins,
         IReadOnlyDictionary<string, PluginManifest> manifestsById,
-        IReadOnlyDictionary<(string PluginId, string CapabilityId), IRuntimeCapability> capabilitiesByCompositeId,
-        IReadOnlyDictionary<string, RuntimePluginPackageInfo> packagesById,
-        CapabilityDependencyValidationResult? capabilityComposition)
+        IReadOnlyDictionary<string, IRuntimePlugin> pluginsById,
+        IReadOnlyDictionary<string, RuntimePluginPackageInfo> packagesById)
     {
         _manifestSnapshots = manifestSnapshots;
         Packages = packages;
+        Plugins = plugins;
         _manifestsById = manifestsById;
-        _capabilitiesByCompositeId = capabilitiesByCompositeId;
+        _pluginsById = pluginsById;
         _packagesById = packagesById;
-        _capabilityComposition = capabilityComposition;
     }
 
     /// <summary>
@@ -71,9 +70,10 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
     public IReadOnlyList<RuntimePluginPackageInfo> Packages { get; }
 
     /// <summary>
-    /// Gets the validated Capability composition result.
+    /// Gets the active Runtime Plugin implementations in deterministic activation
+    /// order.
     /// </summary>
-    public CapabilityDependencyValidationResult? CapabilityComposition => _capabilityComposition;
+    public IReadOnlyList<IRuntimePlugin> Plugins { get; }
 
     /// <summary>
     /// Builds an immutable catalog from explicit Runtime Plugin registrations.
@@ -103,12 +103,17 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
         EnsureNoErrors(diagnostics);
 
         ValidatePluginDependencies(candidates, diagnostics);
-        ValidateUniqueRuntimeCapabilityIds(candidates, diagnostics);
-
-        var compositionResult = ValidateCapabilityComposition(candidates, diagnostics);
+        ValidateDependencyCycles(candidates, diagnostics);
         EnsureNoErrors(diagnostics);
 
-        return Build(candidates, compositionResult);
+        // Execution order is ordinal Plugin ID order. Package dependencies are
+        // validated above but never determine execution order; the Control Plane
+        // will publish the effective order in PE-04.06.
+        var ordered = candidates
+            .OrderBy(candidate => candidate.PluginId.Value, StringComparer.Ordinal)
+            .ToArray();
+
+        return Build(candidates, ordered);
     }
 
     /// <inheritdoc />
@@ -133,15 +138,13 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
     }
 
     /// <inheritdoc />
-    public bool TryGetCapability(
+    public bool TryGetPlugin(
         PluginId pluginId,
-        CapabilityId capabilityId,
-        [NotNullWhen(true)] out IRuntimeCapability? capability)
+        [NotNullWhen(true)] out IRuntimePlugin? plugin)
     {
         ArgumentNullException.ThrowIfNull(pluginId);
-        ArgumentNullException.ThrowIfNull(capabilityId);
 
-        return _capabilitiesByCompositeId.TryGetValue((pluginId.Value, capabilityId.Value), out capability);
+        return _pluginsById.TryGetValue(pluginId.Value, out plugin);
     }
 
     /// <summary>
@@ -182,89 +185,9 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
             return;
         }
 
-        ValidateImplementation(plugin, manifest, diagnostics);
-
         if (PluginId.TryCreate(manifest.Id, out var pluginId))
         {
             candidates.Add(new RuntimePluginCandidate(pluginId, plugin, manifest));
-        }
-    }
-
-    private static void ValidateImplementation(
-        IRuntimePlugin plugin,
-        PluginManifest manifest,
-        List<PluginDiagnostic> diagnostics)
-    {
-        var pluginId = PluginId.TryCreate(manifest.Id, out var parsedId) ? parsedId : null;
-
-        var declaredGatewayCapabilityIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var descriptor in manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
-        {
-            if (descriptor is not null &&
-                CapabilityId.TryCreate(descriptor.Id, out var declaredId) &&
-                (descriptor.Host & PluginHost.GatewayRuntime) != 0)
-            {
-                declaredGatewayCapabilityIds.Add(declaredId.Value);
-            }
-        }
-
-        if (plugin.RuntimeCapabilities is null)
-        {
-            diagnostics.Add(CreateDiagnostic(
-                PluginDiagnosticCodes.InvalidRuntimePluginRegistration,
-                $"Plugin '{pluginId}' returned a null Runtime Capability collection.",
-                pluginId));
-
-            return;
-        }
-
-        var implementedCapabilityIds = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var capability in plugin.RuntimeCapabilities)
-        {
-            if (capability?.Id is null)
-            {
-                diagnostics.Add(CreateDiagnostic(
-                    PluginDiagnosticCodes.InvalidRuntimePluginRegistration,
-                    $"Plugin '{pluginId}' registered a Runtime Capability with a missing identity.",
-                    pluginId));
-
-                continue;
-            }
-
-            if (!implementedCapabilityIds.Add(capability.Id.Value))
-            {
-                diagnostics.Add(CreateDiagnostic(
-                    PluginDiagnosticCodes.DuplicateCapabilityId,
-                    $"Plugin '{pluginId}' registers Runtime Capability '{capability.Id}' more than once.",
-                    pluginId,
-                    capability.Id));
-
-                continue;
-            }
-
-            if (!declaredGatewayCapabilityIds.Contains(capability.Id.Value))
-            {
-                diagnostics.Add(CreateDiagnostic(
-                    PluginDiagnosticCodes.UndeclaredRuntimeCapability,
-                    $"Runtime Capability '{capability.Id}' of Plugin '{pluginId}' is not declared in the Manifest as a Gateway Runtime Capability.",
-                    pluginId,
-                    capability.Id));
-            }
-        }
-
-        foreach (var declaredId in declaredGatewayCapabilityIds.OrderBy(
-                     value => value,
-                     StringComparer.Ordinal))
-        {
-            if (!implementedCapabilityIds.Contains(declaredId))
-            {
-                diagnostics.Add(CreateDiagnostic(
-                    PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
-                    $"Manifest declares Gateway Runtime Capability '{declaredId}' for Plugin '{pluginId}', but no Runtime Capability implementation is registered.",
-                    pluginId,
-                    CapabilityId.Create(declaredId)));
-            }
         }
     }
 
@@ -335,56 +258,67 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
         }
     }
 
-    private static void ValidateUniqueRuntimeCapabilityIds(
+    private static void ValidateDependencyCycles(
         List<RuntimePluginCandidate> candidates,
         List<PluginDiagnostic> diagnostics)
     {
-        var owners = new Dictionary<(string PluginId, string CapabilityId), PluginId>();
+        var byId = candidates.ToDictionary(candidate => candidate.PluginId.Value, StringComparer.Ordinal);
+        var state = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        foreach (var candidate in candidates)
+        foreach (var candidate in candidates.OrderBy(c => c.PluginId.Value, StringComparer.Ordinal))
         {
-            foreach (var capability in candidate.Plugin.RuntimeCapabilities)
-            {
-                if (capability?.Id is null)
-                {
-                    continue;
-                }
-
-                var compositeKey = (candidate.PluginId.Value, capability.Id.Value);
-
-                if (!owners.TryAdd(compositeKey, candidate.PluginId))
-                {
-                    diagnostics.Add(CreateDiagnostic(
-                        PluginDiagnosticCodes.DuplicateCapabilityId,
-                        $"Plugin '{candidate.PluginId}' registers Runtime Capability '{capability.Id}' more than once.",
-                        candidate.PluginId,
-                        capability.Id));
-                }
-            }
+            VisitDependency(candidate, byId, state, diagnostics, []);
         }
     }
 
-    private static CapabilityDependencyValidationResult ValidateCapabilityComposition(
-        List<RuntimePluginCandidate> candidates,
-        List<PluginDiagnostic> diagnostics)
+    private static void VisitDependency(
+        RuntimePluginCandidate candidate,
+        IReadOnlyDictionary<string, RuntimePluginCandidate> byId,
+        Dictionary<string, int> state,
+        List<PluginDiagnostic> diagnostics,
+        List<string> path)
     {
-        var result = CapabilityDependencyValidator.Validate(
-            candidates.Select(candidate => candidate.Manifest));
+        var id = candidate.PluginId.Value;
 
-        diagnostics.AddRange(
-            result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        if (state.TryGetValue(id, out var current))
+        {
+            if (current == 2)
+            {
+                return;
+            }
 
-        return result;
+            if (current == 1)
+            {
+                var cycle = string.Join(" -> ", path.SkipWhile(p => p != id).Append(id));
+                diagnostics.Add(CreateDiagnostic(
+                    PluginDiagnosticCodes.PluginCompositionCycle,
+                    $"Plugin dependencies form a cycle: {cycle}.",
+                    candidate.PluginId));
+                return;
+            }
+        }
+
+        state[id] = 1;
+        path.Add(id);
+
+        foreach (var dependency in (candidate.Manifest.Dependencies ?? Array.Empty<PluginDependency>())
+                     .Where(d => d is not null && !string.IsNullOrWhiteSpace(d.PluginId))
+                     .OrderBy(d => d.PluginId, StringComparer.Ordinal))
+        {
+            if (byId.TryGetValue(dependency.PluginId!, out var dependencyCandidate))
+            {
+                VisitDependency(dependencyCandidate, byId, state, diagnostics, path);
+            }
+        }
+
+        path.RemoveAt(path.Count - 1);
+        state[id] = 2;
     }
 
     private static RuntimePluginCatalog Build(
         List<RuntimePluginCandidate> candidates,
-        CapabilityDependencyValidationResult compositionResult)
+        IReadOnlyList<RuntimePluginCandidate> ordered)
     {
-        var ordered = candidates
-            .OrderBy(candidate => candidate.PluginId.Value, StringComparer.Ordinal)
-            .ToArray();
-
         var snapshots = ordered
             .Select(candidate => SnapshotManifest(candidate.Manifest))
             .ToArray();
@@ -400,29 +334,25 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
 
         var manifestsById = new Dictionary<string, PluginManifest>(StringComparer.Ordinal);
         var packagesById = new Dictionary<string, RuntimePluginPackageInfo>(StringComparer.Ordinal);
-        var capabilitiesByCompositeId = new Dictionary<(string PluginId, string CapabilityId), IRuntimeCapability>();
+        var pluginsById = new Dictionary<string, IRuntimePlugin>(StringComparer.Ordinal);
+        var orderedPlugins = new List<IRuntimePlugin>(ordered.Count);
 
-        for (var index = 0; index < ordered.Length; index++)
+        for (var index = 0; index < ordered.Count; index++)
         {
             var candidate = ordered[index];
             manifestsById.Add(candidate.PluginId.Value, snapshots[index]);
             packagesById.Add(candidate.PluginId.Value, packages[index]);
-
-            foreach (var capability in candidate.Plugin.RuntimeCapabilities.OrderBy(
-                         capability => capability.Id.Value,
-                         StringComparer.Ordinal))
-            {
-                capabilitiesByCompositeId.TryAdd((candidate.PluginId.Value, capability.Id.Value), capability);
-            }
+            pluginsById.Add(candidate.PluginId.Value, candidate.Plugin);
+            orderedPlugins.Add(candidate.Plugin);
         }
 
         return new RuntimePluginCatalog(
             manifestSnapshots,
             packages,
+            Array.AsReadOnly(orderedPlugins.ToArray()),
             new ReadOnlyDictionary<string, PluginManifest>(manifestsById),
-            new ReadOnlyDictionary<(string PluginId, string CapabilityId), IRuntimeCapability>(capabilitiesByCompositeId),
-            new ReadOnlyDictionary<string, RuntimePluginPackageInfo>(packagesById),
-            compositionResult);
+            new ReadOnlyDictionary<string, IRuntimePlugin>(pluginsById),
+            new ReadOnlyDictionary<string, RuntimePluginPackageInfo>(packagesById));
     }
 
     private static PluginManifest SnapshotManifest(PluginManifest manifest) => new()
@@ -439,7 +369,9 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
         PackageId = manifest.PackageId,
         PackageDigest = manifest.PackageDigest,
         Compatibility = SnapshotCompatibility(manifest.Compatibility),
-        Capabilities = SnapshotCapabilities(manifest.Capabilities),
+        Group = manifest.Group,
+        Provides = SnapshotStrings(manifest.Provides),
+        Requires = SnapshotStrings(manifest.Requires),
         Dependencies = SnapshotPluginDependencies(manifest.Dependencies),
         Deprecation = SnapshotDeprecation(manifest.Deprecation),
     };
@@ -453,63 +385,6 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
                 SupportedTargetFrameworks = SnapshotStrings(compatibility.SupportedTargetFrameworks),
                 SupportedOcelotVersions = SnapshotStrings(compatibility.SupportedOcelotVersions),
             };
-
-    private static IReadOnlyList<PluginCapabilityDescriptor>? SnapshotCapabilities(
-        IReadOnlyList<PluginCapabilityDescriptor>? capabilities) =>
-        capabilities is null
-            ? null
-            : Array.AsReadOnly(capabilities.Select(SnapshotCapability).ToArray());
-
-    private static PluginCapabilityDescriptor SnapshotCapability(PluginCapabilityDescriptor descriptor) => new()
-    {
-        Id = descriptor.Id,
-        Name = descriptor.Name,
-        Description = descriptor.Description,
-        Type = descriptor.Type,
-        Host = descriptor.Host,
-        ContractVersion = descriptor.ContractVersion,
-        ConfigurationRequirement = descriptor.ConfigurationRequirement,
-        SupportedConfigurationScopes = descriptor.SupportedConfigurationScopes is null
-            ? null
-            : Array.AsReadOnly(descriptor.SupportedConfigurationScopes.ToArray()),
-        ExecutionScope = descriptor.ExecutionScope,
-        Dependencies = descriptor.Dependencies is null
-            ? null
-            : Array.AsReadOnly(descriptor.Dependencies.Select(SnapshotCapabilityDependency).ToArray()),
-        Ordering = SnapshotOrdering(descriptor.Ordering),
-    };
-
-    private static CapabilityDependency SnapshotCapabilityDependency(CapabilityDependency dependency) => new()
-    {
-        Capability = dependency.Capability is null
-            ? null
-            : new CapabilityReference
-            {
-                PluginId = dependency.Capability.PluginId,
-                CapabilityId = dependency.Capability.CapabilityId,
-            },
-        MinimumContractVersion = dependency.MinimumContractVersion,
-        IsOptional = dependency.IsOptional,
-    };
-
-    private static CapabilityOrdering? SnapshotOrdering(CapabilityOrdering? ordering) =>
-        ordering is null
-            ? null
-            : new CapabilityOrdering
-            {
-                Before = SnapshotReferences(ordering.Before),
-                After = SnapshotReferences(ordering.After),
-            };
-
-    private static IReadOnlyList<CapabilityReference>? SnapshotReferences(
-        IReadOnlyList<CapabilityReference>? references) =>
-        references is null
-            ? null
-            : Array.AsReadOnly(references.Select(reference => new CapabilityReference
-            {
-                PluginId = reference.PluginId,
-                CapabilityId = reference.CapabilityId,
-            }).ToArray());
 
     private static IReadOnlyList<PluginDependency>? SnapshotPluginDependencies(
         IReadOnlyList<PluginDependency>? dependencies) =>
@@ -539,15 +414,13 @@ public sealed class RuntimePluginCatalog : IRuntimePluginCatalog
     private static PluginDiagnostic CreateDiagnostic(
         string code,
         string message,
-        PluginId? pluginId = null,
-        CapabilityId? capabilityId = null) =>
+        PluginId? pluginId = null) =>
         new(
             code,
             DiagnosticSeverity.Error,
             DiagnosticStage.Registration,
             message,
-            pluginId,
-            capabilityId);
+            pluginId);
 
     private static void EnsureNoErrors(List<PluginDiagnostic> diagnostics)
     {

@@ -234,38 +234,17 @@ public sealed class BitWriteGatewayBuilderExtensionsTests
             Name = "Registration order plugin",
             Version = "1.0.0",
             Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
             Compatibility = new PluginCompatibility
             {
                 MinimumBitWriteVersion = "1.0.0",
                 SupportedTargetFrameworks = ["net10.0"],
                 SupportedOcelotVersions = ["20.0.0"],
             },
-            Capabilities =
-            [
-                new PluginCapabilityDescriptor
-                {
-                    Id = "com.example.registration-order-plugin.cap",
-                    Name = "Registration order capability",
-                    Type = CapabilityType.HostedService,
-                    Host = PluginHost.GatewayRuntime,
-                    ContractVersion = "1.0.0",
-                    ConfigurationRequirement = ConfigurationRequirement.None,
-                    ExecutionScope = ExecutionScope.Background,
-                },
-            ],
         };
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-            [new RegistrationOrderCapability()];
-    }
-
-    private sealed class RegistrationOrderCapability : IRuntimeCapability
-    {
-        public CapabilityId Id { get; } =
-            CapabilityId.Create("com.example.registration-order-plugin.cap");
-
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken) =>
             ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }

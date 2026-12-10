@@ -33,10 +33,6 @@ public class ListAvailablePluginsQueryHandler
                     manifest.Version!,
                     manifest.Description,
                     ResolveScope(manifest),
-                    manifest.Capabilities?
-                        .Where(capability => capability.Id is not null)
-                        .Select(capability => capability.Id!)
-                        .ToList() ?? new List<string>(),
                     schema?.JsonSchema,
                     schema?.DefaultConfiguration);
             })
@@ -47,22 +43,12 @@ public class ListAvailablePluginsQueryHandler
 
     private static ConfigurationSchema? ResolveSchema(IConfigurationPlugin? plugin)
     {
-        return plugin?.ConfigurationCapabilities
-            .Select(capability =>
-                capability.GetSchema(ConfigurationScope.Global) ??
-                capability.GetSchema(ConfigurationScope.Route))
-            .FirstOrDefault(schema => schema is not null);
+        return plugin?.GetSchema(ConfigurationScope.Global) ??
+               plugin?.GetSchema(ConfigurationScope.Route);
     }
 
-    private static PluginScope ResolveScope(PluginManifest manifest)
-    {
-        var scopes = manifest.Capabilities?
-            .SelectMany(capability =>
-                capability.SupportedConfigurationScopes ?? Array.Empty<ConfigurationScope>())
-            .ToArray() ?? Array.Empty<ConfigurationScope>();
-
-        return scopes.Contains(ConfigurationScope.Global)
+    private static PluginScope ResolveScope(PluginManifest manifest) =>
+        manifest.Group == PluginGroup.Gateway
             ? PluginScope.Global
             : PluginScope.Route;
-    }
 }

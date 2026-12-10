@@ -7,10 +7,9 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions.Tests;
 internal static class TestData
 {
     internal static readonly PluginId PluginId = PluginId.Create("com.example.runtime-plugin");
-    internal static readonly CapabilityId CapabilityId = CapabilityId.Create("com.example.runtime-plugin.handler");
-    internal static readonly GatewayIdentity Gateway = new("gateway-a", "Development", "1.0.0", "18.0.0");
+    internal static readonly GatewayIdentity Gateway = new("gateway-a", "Development", "1.0.0", "20.0.0");
 
-    internal static RuntimeCapabilityRegistrationContext CreateRegistrationContext(
+    internal static RuntimePluginRegistrationContext CreateRegistrationContext(
         FakeRuntimeServiceRegistry? services = null,
         FakeRuntimeExtensionRegistry? extensions = null,
         FakeRuntimePluginCatalog? catalog = null,
@@ -18,7 +17,6 @@ internal static class TestData
         new(
             Gateway,
             PluginId,
-            CapabilityId,
             RuntimeConfiguration.FromJson("""{"enabled":true}"""),
             catalog ?? new FakeRuntimePluginCatalog(),
             diagnostics ?? new FakeRuntimeDiagnostics(),
@@ -31,14 +29,13 @@ internal static class TestData
         new(
             Gateway,
             PluginId,
-            CapabilityId,
             RuntimeConfiguration.Empty,
             catalog ?? new FakeRuntimePluginCatalog(),
             diagnostics ?? new FakeRuntimeDiagnostics(),
             new FakeServiceProvider());
 
     internal static RuntimeHealthContext CreateHealthContext() =>
-        new(Gateway, PluginId, CapabilityId, new FakeServiceProvider());
+        new(Gateway, PluginId, new FakeServiceProvider());
 
     internal static PluginDiagnostic CreateDiagnostic(
         DiagnosticSeverity severity = DiagnosticSeverity.Error,

@@ -7,8 +7,8 @@ namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 /// Runs the Runtime Plugin lifecycle as a Gateway host service.
 /// </summary>
 /// <remarks>
-/// The host configures and starts every registered Runtime Capability before
-/// the Gateway begins serving traffic and stops started Capabilities in reverse
+/// The host configures and starts every registered Runtime Plugin before
+/// the Gateway begins serving traffic and stops started Plugins in reverse
 /// activation order during graceful shutdown, observing the host's cancellation
 /// tokens throughout. Registration failures surface as
 /// <see cref="RuntimePluginRegistrationException"/> and fail host startup with

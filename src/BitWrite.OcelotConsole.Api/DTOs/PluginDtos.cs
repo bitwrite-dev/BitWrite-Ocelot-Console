@@ -8,7 +8,7 @@ public record InstallPluginRequest(
     [Required][MaxLength(50)] string Version,
     [MaxLength(1000)] string? Description,
     string Scope = "Global",
-    IReadOnlyList<string>? CapabilityKeys = null,
+    IReadOnlyList<string>? PluginKeys = null,
     string? Configuration = null
 );
 
@@ -37,7 +37,6 @@ public record PluginResponse(
     DateTimeOffset? LastUpdated,
     DateTimeOffset? LastEnabled,
     DateTimeOffset? LastDisabled,
-    IReadOnlyList<string> Capabilities,
     string? Configuration
 );
 
@@ -57,7 +56,6 @@ public record AvailablePluginResponse(
     string Version,
     string? Description,
     string Scope,
-    IReadOnlyList<string> Capabilities,
     string? ConfigurationSchemaJson,
     string? DefaultConfiguration
 );

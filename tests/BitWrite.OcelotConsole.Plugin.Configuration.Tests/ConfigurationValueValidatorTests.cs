@@ -131,18 +131,16 @@ public sealed class ConfigurationValueValidatorTests
     }
 
     [Fact]
-    public void ValidateConfiguration_AttachesPluginAndCapabilityIdentity()
+    public void ValidateConfiguration_AttachesPluginIdentity()
     {
         var result = ConfigurationSchemaValidator.ValidateConfiguration(
             CreateSchema(TestData.CreateSchema().JsonSchema!),
             ConfigurationDocument.FromJson("""{"limit":0}"""),
             ConfigurationScope.Route,
-            TestData.PluginId,
-            TestData.CapabilityId);
+            TestData.PluginId);
 
         var diagnostic = result.Diagnostics.Should().ContainSingle().Subject;
         diagnostic.PluginId.Should().Be(TestData.PluginId);
-        diagnostic.CapabilityId.Should().Be(TestData.CapabilityId);
         diagnostic.Path.Should().Be("configuration/limit");
     }
 

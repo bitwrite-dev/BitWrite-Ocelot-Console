@@ -11,7 +11,7 @@ public static class RuntimeServiceRegistryHostExtensions
 {
     /// <summary>
     /// Adds every accepted Runtime service descriptor to
-    /// <paramref name="services"/> using the lifetime the Capability declared.
+    /// <paramref name="services"/> using the lifetime the Plugin declared.
     /// </summary>
     /// <remarks>
     /// Hosts must call this while the service collection is still mutable,

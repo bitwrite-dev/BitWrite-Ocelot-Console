@@ -230,7 +230,6 @@ export interface InstallPluginBody {
   version: string
   description?: string | null
   scope?: string
-  capabilityKeys?: string[] | null
   configuration?: string | null
 }
 

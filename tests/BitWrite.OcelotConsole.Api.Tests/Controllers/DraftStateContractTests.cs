@@ -39,7 +39,7 @@ public class DraftStateContractTests
             new List<string>(), null, null,
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow,
-            new List<CapabilityBindingResponse>(),
+            new List<PluginBindingResponse>(),
             true));
 
         var root = JsonDocument.Parse(json).RootElement;

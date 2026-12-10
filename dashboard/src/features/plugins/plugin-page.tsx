@@ -43,7 +43,6 @@ function toInstallBody(plugin: AvailablePluginResponse): InstallPluginBody {
     version: plugin.version,
     description: plugin.description,
     scope: plugin.scope,
-    capabilityKeys: plugin.capabilities,
     configuration: plugin.defaultConfiguration ?? '',
   }
 }
@@ -109,22 +108,6 @@ export function PluginPage() {
       key: 'status',
       header: 'Status',
       cell: (plugin) => <EnabledBadge isEnabled={plugin.isEnabled} />,
-    },
-    {
-      key: 'capabilities',
-      header: 'Capabilities',
-      cell: (plugin) =>
-        plugin.capabilities.length > 0 ? (
-          <div className="flex flex-wrap gap-1">
-            {plugin.capabilities.map((capability) => (
-              <Badge key={capability} variant="secondary" className="font-mono text-xs">
-                {capability}
-              </Badge>
-            ))}
-          </div>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
     },
     {
       key: 'configuration',
@@ -227,14 +210,6 @@ export function PluginPage() {
                     </div>
 
                     <p className="text-sm text-muted-foreground">{plugin.description}</p>
-
-                    <div className="flex flex-wrap gap-1">
-                      {plugin.capabilities.map((capability) => (
-                        <Badge key={capability} variant="secondary" className="font-mono text-xs">
-                          {capability}
-                        </Badge>
-                      ))}
-                    </div>
 
                     <div className="mt-auto pt-2">
                       {isInstalled ? (

@@ -386,7 +386,7 @@ public static class RuntimePipelineCompositionExtensions
     /// <see cref="RuntimeExtensionRegistry.AddDelegatingHandler"/> remains a
     /// public contract, but registering with Ocelot requires the pre-Build
     /// <c>AddBitWriteGateway</c> overload. A declaration from
-    /// <c>IRuntimeCapability.ConfigureAsync</c> would otherwise be accepted
+    /// <c>IRuntimePlugin.ConfigureAsync</c> would otherwise be accepted
     /// silently and never execute. Matching consumes tracked declarations
     /// one-to-one, so declaring the same handler through both paths is rejected
     /// rather than accepted as ambiguous ownership.
@@ -429,7 +429,7 @@ public static class RuntimePipelineCompositionExtensions
                 "configuration phase but is not registered with Ocelot, so it would never execute. " +
                 "Delegating Handlers must be declared through the pre-Build " +
                 "AddBitWriteGateway(IServiceCollection, IConfiguration, params RuntimeDelegatingHandlerRegistration[]) " +
-                "overload. Plugin and Capability identity is not recorded on the declaration.",
+                "overload. Plugin identity is not recorded on the declaration.",
                 path: "Ocelot:DelegatingHandlers"));
         }
 

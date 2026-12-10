@@ -64,7 +64,6 @@ public class DisablePluginCommandHandler
             plugin.LastUpdated,
             plugin.LastEnabled,
             plugin.LastDisabled,
-            plugin.GetCapabilityKeys(),
             plugin.Configuration
         );
     }

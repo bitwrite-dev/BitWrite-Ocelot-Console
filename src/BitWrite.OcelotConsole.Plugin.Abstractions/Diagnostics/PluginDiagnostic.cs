@@ -29,7 +29,6 @@ public sealed record PluginDiagnostic
     /// <param name="stage">The lifecycle stage that produced the diagnostic.</param>
     /// <param name="message">An actionable, secret-free message.</param>
     /// <param name="pluginId">The Plugin identity when known.</param>
-    /// <param name="capabilityId">The Capability identity when known.</param>
     /// <param name="path">An optional configuration or document path.</param>
     /// <exception cref="ArgumentException">
     /// <paramref name="code"/> or <paramref name="message"/> is empty or whitespace,
@@ -41,7 +40,6 @@ public sealed record PluginDiagnostic
         DiagnosticStage stage,
         string message,
         PluginId? pluginId = null,
-        CapabilityId? capabilityId = null,
         string? path = null)
     {
         if (!ContractIdentifier.IsValid(code))
@@ -62,7 +60,6 @@ public sealed record PluginDiagnostic
         Stage = stage;
         Message = message;
         PluginId = pluginId;
-        CapabilityId = capabilityId;
         Path = path;
     }
 
@@ -90,11 +87,6 @@ public sealed record PluginDiagnostic
     /// The Plugin identity when known.
     /// </summary>
     public PluginId? PluginId { get; }
-
-    /// <summary>
-    /// The Capability identity when known.
-    /// </summary>
-    public CapabilityId? CapabilityId { get; }
 
     /// <summary>
     /// An optional configuration or document path.

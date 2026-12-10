@@ -10,30 +10,28 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Documented activation order.</b> Every Capability is configured first,
-/// then started, in one activation order derived from the validated Capability
-/// composition in the Runtime Plugin Catalog. Capabilities are topologically
-/// ordered by their declared Capability dependencies and ordering
-/// (<c>Before</c>/<c>After</c>), with ordinal Plugin ID and Capability ID as
-/// the tie-break. Shutdown stops started Capabilities in reverse activation
-/// order, as required by <see cref="IRuntimeLifecycle"/>.
+/// <b>Documented activation order.</b> Every Plugin is configured first, then
+/// started, in the deterministic activation order published by the Runtime
+/// Plugin Catalog (a topological order over declared Plugin dependencies with
+/// ordinal Plugin ID as the tie-break). Shutdown stops started Plugins in
+/// reverse activation order, as required by <see cref="IRuntimeLifecycle"/>.
 /// </para>
 /// <para>
-/// <b>Failure handling.</b> A failed Capability result or exception is
-/// converted into structured, secret-free diagnostics that are reported to the
+/// <b>Failure handling.</b> A failed Plugin result or exception is converted
+/// into structured, secret-free diagnostics that are reported to the
 /// <see cref="IRuntimeDiagnostics"/> sink and aggregated into
 /// <see cref="RuntimePluginRegistrationException"/>. A failed configuration or
-/// startup phase is terminal: the host must not restart a failed lifecycle.
-/// A failed startup rolls back the Capabilities that already started, in
-/// reverse activation order. A failed shutdown still attempts to stop every
-/// started Capability.
+/// startup phase is terminal: the host must not restart a failed lifecycle. A
+/// failed startup rolls back the Plugins that already started, in reverse
+/// activation order. A failed shutdown still attempts to stop every started
+/// Plugin.
 /// </para>
 /// <para>
 /// <b>Idempotency and cancellation.</b> Repeated configuration or startup calls
 /// after a successful phase are no-ops, and repeated shutdown calls are no-ops,
 /// as required by <see cref="IRuntimeLifecycle"/>. Cancellation is observed at
-/// phase boundaries and passed through to every Capability call. Phase methods
-/// are not safe for concurrent invocation; the Gateway host serializes them.
+/// phase boundaries and passed through to every Plugin call. Phase methods are
+/// not safe for concurrent invocation; the Gateway host serializes them.
 /// </para>
 /// </remarks>
 public sealed class RuntimePluginLifecycle
@@ -58,14 +56,13 @@ public sealed class RuntimePluginLifecycle
     private LifecycleState _state = LifecycleState.Created;
     private IReadOnlyList<LifecycleEntry>? _entries;
     private List<LifecycleEntry>? _startedEntries;
-    private readonly Dictionary<(PluginId PluginId, CapabilityId CapabilityId), CapabilityLifecycleTracking> _tracking =
-        new();
+    private readonly Dictionary<string, PluginLifecycleTracking> _tracking = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a Runtime Plugin lifecycle.
     /// </summary>
-    /// <param name="gateway">The Gateway identity exposed to Capabilities.</param>
-    /// <param name="configuration">The effective Runtime configuration exposed to Capabilities.</param>
+    /// <param name="gateway">The Gateway identity exposed to Plugins.</param>
+    /// <param name="configuration">The effective Runtime configuration exposed to Plugins.</param>
     /// <param name="catalog">The active Runtime Plugin catalog.</param>
     /// <param name="diagnostics">The Runtime diagnostics sink.</param>
     /// <param name="services">The controlled service-registration buffer.</param>
@@ -99,17 +96,17 @@ public sealed class RuntimePluginLifecycle
     }
 
     /// <summary>
-    /// Gets an immutable snapshot of the observed per-Capability lifecycle execution.
+    /// Gets an immutable snapshot of the observed per-Plugin lifecycle execution.
     /// </summary>
     /// <remarks>
     /// The snapshot is safe to read while the lifecycle is changing. It reports
-    /// only observed phase results: a Capability present in the catalog has not
-    /// necessarily been configured or started, and a Capability without an
+    /// only observed phase results: a Plugin present in the catalog has not
+    /// necessarily been configured or started, and a Plugin without an
     /// <see cref="IRuntimeLifecycle"/> implementation has no independent start
     /// phase. Diagnostics are copied into each observation.
     /// </remarks>
-    /// <returns>A snapshot ordered by the activation order of the Capabilities.</returns>
-    public IReadOnlyList<RuntimeCapabilityLifecycleState> GetLifecycleSnapshot()
+    /// <returns>A snapshot ordered by the activation order of the Plugins.</returns>
+    public IReadOnlyList<RuntimePluginLifecycleState> GetLifecycleSnapshot()
     {
         EnsureTracking();
 
@@ -131,55 +128,28 @@ public sealed class RuntimePluginLifecycle
                 return;
             }
 
-            var composition = _catalog.CapabilityComposition;
-            if (composition is null || composition.OrderedCapabilities.Count == 0)
+            var order = 0;
+            foreach (var plugin in _catalog.Plugins)
             {
-                return;
-            }
-
-            foreach (var node in composition.OrderedCapabilities)
-            {
-                if (!_catalog.TryGetCapability(node.PluginId, node.CapabilityId, out var capability) || capability is null)
-                {
-                    var missing = new PluginDiagnostic(
-                        PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
-                        DiagnosticSeverity.Error,
-                        DiagnosticStage.Registration,
-                        $"Plugin '{node.PluginId}' declares Gateway Runtime Capability '{node.CapabilityId}' but no implementation is available in the catalog.",
-                        node.PluginId,
-                        node.CapabilityId);
-                    Track(
-                        node.PluginId,
-                        node.CapabilityId,
-                        RuntimeConfigurePhase.NotRun,
-                        RuntimeStartPhase.NotApplicable,
-                        [missing]);
-                    Report(missing);
-                    // Do not throw here - allow inventory collector to report missing capabilities.
-                    // ConfigureAsync/StartAsync will fail when they attempt to process this capability.
-                    continue;
-                }
-
+                var pluginId = PluginId.Create(plugin.Manifest.Id!);
                 Track(
-                    node.PluginId,
-                    node.CapabilityId,
+                    pluginId,
                     RuntimeConfigurePhase.NotRun,
-                    capability is IRuntimeLifecycle
-                        ? RuntimeStartPhase.NotRun
-                        : RuntimeStartPhase.NotApplicable);
+                    plugin is IRuntimeLifecycle ? RuntimeStartPhase.NotRun : RuntimeStartPhase.NotApplicable,
+                    order++);
             }
         }
     }
 
     /// <summary>
-    /// Runs the configuration phase for every registered Runtime Capability in
+    /// Runs the configuration phase for every registered Runtime Plugin in
     /// activation order.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when configuration succeeds.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     /// <exception cref="RuntimePluginRegistrationException">
-    /// A Capability failed to configure or returned an invalid result.
+    /// A Plugin failed to configure or returned an invalid result.
     /// </exception>
     /// <exception cref="InvalidOperationException">The lifecycle already failed or stopped.</exception>
     public async ValueTask ConfigureAsync(CancellationToken cancellationToken)
@@ -204,10 +174,9 @@ public sealed class RuntimePluginLifecycle
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var context = new RuntimeCapabilityRegistrationContext(
+                var context = new RuntimePluginRegistrationContext(
                     _gateway,
                     entry.PluginId,
-                    entry.CapabilityId,
                     _configuration,
                     _catalog,
                     _diagnostics,
@@ -217,7 +186,7 @@ public sealed class RuntimePluginLifecycle
                 RuntimeOperationResult result;
                 try
                 {
-                    result = await entry.Capability
+                    result = await entry.Plugin
                         .ConfigureAsync(context, cancellationToken)
                         .ConfigureAwait(false);
                 }
@@ -272,19 +241,19 @@ public sealed class RuntimePluginLifecycle
     }
 
     /// <summary>
-    /// Runs the startup phase for every Runtime Capability that implements
+    /// Runs the startup phase for every Runtime Plugin that implements
     /// <see cref="IRuntimeLifecycle"/>, in activation order.
     /// </summary>
     /// <remarks>
     /// When the host has not configured the lifecycle yet, configuration runs
-    /// first. A failed startup rolls back the Capabilities that already started
-    /// in reverse activation order before the failure is reported.
+    /// first. A failed startup rolls back the Plugins that already started in
+    /// reverse activation order before the failure is reported.
     /// </remarks>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when startup succeeds.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     /// <exception cref="RuntimePluginRegistrationException">
-    /// A Capability failed to start or returned an invalid result.
+    /// A Plugin failed to start or returned an invalid result.
     /// </exception>
     /// <exception cref="InvalidOperationException">The lifecycle already failed or stopped.</exception>
     public async ValueTask StartAsync(CancellationToken cancellationToken)
@@ -321,7 +290,7 @@ public sealed class RuntimePluginLifecycle
                 break;
             }
 
-            if (entry.Capability is not IRuntimeLifecycle lifecycle)
+            if (entry.Plugin is not IRuntimeLifecycle lifecycle)
             {
                 continue;
             }
@@ -362,7 +331,7 @@ public sealed class RuntimePluginLifecycle
                     PluginDiagnosticCodes.RuntimeStartupFailed,
                     DiagnosticStage.Activation,
                     entry,
-                    $"Runtime Capability '{entry.CapabilityId}' of Plugin '{entry.PluginId}' failed during startup: {exception.GetType().Name}: {exception.Message}");
+                    $"Runtime Plugin '{entry.PluginId}' failed during startup: {exception.GetType().Name}: {exception.Message}");
                 failures = [diagnostic];
                 Report(diagnostic);
                 Update(entry, null, RuntimeStartPhase.Failed, failures);
@@ -394,11 +363,11 @@ public sealed class RuntimePluginLifecycle
     }
 
     /// <summary>
-    /// Stops every started Runtime Capability in reverse activation order.
+    /// Stops every started Runtime Plugin in reverse activation order.
     /// </summary>
     /// <remarks>
-    /// Every started Capability is offered the chance to stop even when an
-    /// earlier shutdown call fails; failures are reported as diagnostics and
+    /// Every started Plugin is offered the chance to stop even when an earlier
+    /// shutdown call fails; failures are reported as diagnostics and
     /// aggregated. Cancellation stops further attempts but still marks the
     /// lifecycle stopped. Calling this method when nothing was started, or
     /// calling it again after it completed, is a no-op.
@@ -406,7 +375,7 @@ public sealed class RuntimePluginLifecycle
     /// <param name="cancellationToken">The host shutdown token.</param>
     /// <returns>A task that completes when shutdown finishes.</returns>
     /// <exception cref="RuntimePluginRegistrationException">
-    /// One or more Capabilities failed to stop.
+    /// One or more Plugins failed to stop.
     /// </exception>
     public async ValueTask StopAsync(CancellationToken cancellationToken)
     {
@@ -449,7 +418,7 @@ public sealed class RuntimePluginLifecycle
                 break;
             }
 
-            if (entry.Capability is not IRuntimeLifecycle lifecycle)
+            if (entry.Plugin is not IRuntimeLifecycle lifecycle)
             {
                 continue;
             }
@@ -481,7 +450,7 @@ public sealed class RuntimePluginLifecycle
                     PluginDiagnosticCodes.RuntimeShutdownFailed,
                     DiagnosticStage.Runtime,
                     entry,
-                    $"Runtime Capability '{entry.CapabilityId}' of Plugin '{entry.PluginId}' failed during shutdown: {exception.GetType().Name}: {exception.Message}");
+                    $"Runtime Plugin '{entry.PluginId}' failed during shutdown: {exception.GetType().Name}: {exception.Message}");
                 failures.Add(diagnostic);
                 Report(diagnostic);
                 Update(entry, null, RuntimeStartPhase.RolledBack, [diagnostic]);
@@ -494,7 +463,7 @@ public sealed class RuntimePluginLifecycle
                 PluginDiagnosticCodes.RuntimeShutdownFailed,
                 DiagnosticSeverity.Warning,
                 DiagnosticStage.Runtime,
-                "Shutdown was cancelled before every Runtime Capability stopped."));
+                "Shutdown was cancelled before every Runtime Plugin stopped."));
         }
 
         return failures;
@@ -510,93 +479,20 @@ public sealed class RuntimePluginLifecycle
 
         EnsureTracking();
 
-        var composition = _catalog.CapabilityComposition;
-        if (composition is null || composition.OrderedCapabilities.Count == 0)
+        var entries = new List<LifecycleEntry>(_catalog.Plugins.Count);
+        foreach (var plugin in _catalog.Plugins)
         {
-            _entries = [];
-            return _entries;
-        }
-
-        var entries = new List<LifecycleEntry>(composition.OrderedCapabilities.Count);
-
-        foreach (var node in composition.OrderedCapabilities)
-        {
-            if (!_catalog.TryGetCapability(node.PluginId, node.CapabilityId, out var capability) || capability is null)
-            {
-                var missing = new PluginDiagnostic(
-                    PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
-                    DiagnosticSeverity.Error,
-                    DiagnosticStage.Registration,
-                    $"Plugin '{node.PluginId}' declares Gateway Runtime Capability '{node.CapabilityId}' but no implementation is available in the catalog.",
-                    node.PluginId,
-                    node.CapabilityId);
-                Report(missing);
-                throw new RuntimePluginRegistrationException([missing]);
-            }
-
-            var descriptor = FindDescriptor(node.PluginId, node.CapabilityId);
-            if (descriptor is null)
-            {
-                var missing = new PluginDiagnostic(
-                    PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation,
-                    DiagnosticSeverity.Error,
-                    DiagnosticStage.Registration,
-                    $"Plugin '{node.PluginId}' declares Gateway Runtime Capability '{node.CapabilityId}' but no descriptor is available in the Manifest.",
-                    node.PluginId,
-                    node.CapabilityId);
-                Report(missing);
-                throw new RuntimePluginRegistrationException([missing]);
-            }
-
-            var entry = new LifecycleEntry(node.PluginId, node.CapabilityId, descriptor, capability);
-            entries.Add(entry);
+            entries.Add(new LifecycleEntry(PluginId.Create(plugin.Manifest.Id!), plugin));
         }
 
         _entries = entries;
         return entries;
     }
 
-    private PluginCapabilityDescriptor? FindDescriptor(PluginId pluginId, CapabilityId capabilityId)
-    {
-        foreach (var manifest in _catalog.Manifests)
-        {
-            if (manifest?.Id is null)
-            {
-                continue;
-            }
-
-            var manifestPluginId = PluginId.Create(manifest.Id);
-            if (manifestPluginId.Value != pluginId.Value)
-            {
-                continue;
-            }
-
-            if (manifest.Capabilities is null)
-            {
-                continue;
-            }
-
-            foreach (var descriptor in manifest.Capabilities)
-            {
-                if (descriptor is not null &&
-                    descriptor.Id is not null &&
-                    CapabilityId.TryCreate(descriptor.Id, out var descCapabilityId) &&
-                    descCapabilityId.Value == capabilityId.Value &&
-                    (descriptor.Host & PluginHost.GatewayRuntime) != 0)
-                {
-                    return descriptor;
-                }
-            }
-        }
-
-        return null;
-    }
-
     private RuntimeLifecycleContext CreateLifecycleContext(LifecycleEntry entry) =>
         new(
             _gateway,
             entry.PluginId,
-            entry.CapabilityId,
             _configuration,
             _catalog,
             _diagnostics,
@@ -610,7 +506,6 @@ public sealed class RuntimePluginLifecycle
         var validation = RuntimeOperationResultValidator.Validate(
             result,
             entry.PluginId,
-            entry.CapabilityId,
             stage);
 
         ReportAll(validation.Diagnostics);
@@ -655,7 +550,7 @@ public sealed class RuntimePluginLifecycle
             code,
             stage,
             entry,
-            $"Runtime Capability '{entry.CapabilityId}' of Plugin '{entry.PluginId}' failed during {phase}: {exception.GetType().Name}: {exception.Message}");
+            $"Runtime Plugin '{entry.PluginId}' failed during {phase}: {exception.GetType().Name}: {exception.Message}");
 
         Report(diagnostic);
         return new RuntimePluginRegistrationException([diagnostic]);
@@ -671,8 +566,7 @@ public sealed class RuntimePluginLifecycle
             DiagnosticSeverity.Error,
             stage,
             message,
-            entry.PluginId,
-            entry.CapabilityId);
+            entry.PluginId);
 
     private static PluginDiagnostic WithIdentity(PluginDiagnostic diagnostic, LifecycleEntry entry) =>
         new(
@@ -681,7 +575,6 @@ public sealed class RuntimePluginLifecycle
             diagnostic.Stage,
             diagnostic.Message,
             entry.PluginId,
-            entry.CapabilityId,
             diagnostic.Path);
 
     private static IReadOnlyList<PluginDiagnostic> Tag(
@@ -719,15 +612,14 @@ public sealed class RuntimePluginLifecycle
 
     private void Track(
         PluginId pluginId,
-        CapabilityId capabilityId,
         RuntimeConfigurePhase configure,
         RuntimeStartPhase start,
+        int order,
         IReadOnlyList<PluginDiagnostic>? diagnostics = null)
     {
         lock (_gate)
         {
-            var key = (pluginId, capabilityId);
-            if (_tracking.TryGetValue(key, out var existing))
+            if (_tracking.TryGetValue(pluginId.Value, out var existing))
             {
                 if (diagnostics is not null)
                 {
@@ -737,10 +629,9 @@ public sealed class RuntimePluginLifecycle
                 return;
             }
 
-            _tracking[key] = new CapabilityLifecycleTracking(
+            _tracking[pluginId.Value] = new PluginLifecycleTracking(
                 pluginId,
-                capabilityId,
-                _tracking.Count,
+                order,
                 configure,
                 start,
                 diagnostics);
@@ -755,8 +646,7 @@ public sealed class RuntimePluginLifecycle
     {
         lock (_gate)
         {
-            var key = (entry.PluginId, entry.CapabilityId);
-            if (!_tracking.TryGetValue(key, out var tracking))
+            if (!_tracking.TryGetValue(entry.PluginId.Value, out var tracking))
             {
                 return;
             }
@@ -778,17 +668,14 @@ public sealed class RuntimePluginLifecycle
         }
     }
 
-    private sealed class CapabilityLifecycleTracking(
+    private sealed class PluginLifecycleTracking(
         PluginId pluginId,
-        CapabilityId capabilityId,
         int order,
         RuntimeConfigurePhase configure,
         RuntimeStartPhase start,
         IReadOnlyList<PluginDiagnostic>? diagnostics)
     {
         public PluginId PluginId { get; } = pluginId;
-
-        public CapabilityId CapabilityId { get; } = capabilityId;
 
         public int Order { get; } = order;
 
@@ -799,13 +686,11 @@ public sealed class RuntimePluginLifecycle
         public List<PluginDiagnostic> Diagnostics { get; } =
             diagnostics?.ToList() ?? [];
 
-        public RuntimeCapabilityLifecycleState ToObservation() =>
-            new(PluginId, CapabilityId, Configure, Start, Diagnostics);
+        public RuntimePluginLifecycleState ToObservation() =>
+            new(PluginId, Configure, Start, Diagnostics);
     }
 
     private sealed record LifecycleEntry(
         PluginId PluginId,
-        CapabilityId CapabilityId,
-        PluginCapabilityDescriptor Descriptor,
-        IRuntimeCapability Capability);
+        IRuntimePlugin Plugin);
 }

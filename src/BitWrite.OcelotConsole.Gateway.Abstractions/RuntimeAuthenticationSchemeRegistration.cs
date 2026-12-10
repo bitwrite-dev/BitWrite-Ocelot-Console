@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// Registers an authentication scheme supplied by a Runtime Capability.
+/// Registers an authentication scheme supplied by a Runtime Plugin.
 /// </summary>
 /// <remarks>
 /// The handler and options types are resolved by the Gateway host. The contract

@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Plugin.Abstractions;
 
 /// <summary>
-/// Identifies whether a Capability requires configuration.
+/// Identifies whether a Plugin requires configuration.
 /// </summary>
 public enum ConfigurationRequirement
 {
@@ -11,17 +11,17 @@ public enum ConfigurationRequirement
     Unspecified = 0,
 
     /// <summary>
-    /// The Capability does not accept configuration.
+    /// The Plugin does not accept configuration.
     /// </summary>
     None = 1,
 
     /// <summary>
-    /// The Capability accepts configuration but can operate without it.
+    /// The Plugin accepts configuration but can operate without it.
     /// </summary>
     Optional = 2,
 
     /// <summary>
-    /// The Capability cannot operate without configuration.
+    /// The Plugin cannot operate without configuration.
     /// </summary>
     Required = 3,
 }

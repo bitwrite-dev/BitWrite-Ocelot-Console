@@ -13,7 +13,7 @@ public sealed class RuntimePluginCatalogTests
         catalog.Manifests.Should().BeEmpty();
         catalog.Packages.Should().BeEmpty();
         catalog.TryGetManifest(TestData.PluginId, out _).Should().BeFalse();
-        catalog.TryGetCapability(TestData.PluginId, TestData.CapabilityId, out _).Should().BeFalse();
+        catalog.TryGetPlugin(TestData.PluginId, out _).Should().BeFalse();
     }
 
     [Fact]
@@ -46,10 +46,22 @@ public sealed class RuntimePluginCatalogTests
     }
 
     [Fact]
-    public void Create_ResolvesManifestsAndCapabilitiesThroughLookups()
+    public void Create_DoesNotDeriveExecutionOrderFromPluginDependencies()
+    {
+        // aaa depends on zzz: ordinal order (aaa, zzz) must win over dependency order.
+        var dependent = CreatePlugin("com.example.aaa", dependencies: [RequiredDependency("com.example.zzz")]);
+        var dependency = CreatePlugin("com.example.zzz");
+
+        var catalog = RuntimePluginCatalog.Create([dependency, dependent]);
+
+        catalog.Plugins.Select(plugin => plugin.Manifest.Id!)
+            .Should().Equal("com.example.aaa", "com.example.zzz");
+    }
+
+    [Fact]
+    public void Create_ResolvesManifestsAndPluginsThroughLookups()
     {
         var plugin = CreatePlugin("com.example.lookup");
-        var capabilityId = CapabilityId.Create("com.example.lookup.cap");
         var pluginId = PluginId.Create("com.example.lookup");
 
         var catalog = RuntimePluginCatalog.Create([plugin]);
@@ -58,18 +70,9 @@ public sealed class RuntimePluginCatalogTests
             .Should().BeTrue();
         manifest.Should().NotBeSameAs(plugin.Manifest);
         manifest.Should().BeEquivalentTo(plugin.Manifest);
-
-        catalog.TryGetCapability(pluginId, capabilityId, out var capability)
-            .Should().BeTrue();
-        capability.Should().BeSameAs(plugin.RuntimeCapabilities[0]);
-
-        catalog.TryGetManifest(PluginId.Create("com.example.missing"), out var missingManifest)
-            .Should().BeFalse();
-        missingManifest.Should().BeNull();
-
-        catalog.TryGetCapability(PluginId.Create("com.example.missing"), CapabilityId.Create("com.example.missing"), out var missingCapability)
-            .Should().BeFalse();
-        missingCapability.Should().BeNull();
+        catalog.TryGetPlugin(pluginId, out var found).Should().BeTrue();
+        found.Should().BeSameAs(plugin);
+        catalog.Plugins.Should().ContainSingle().Which.Should().BeSameAs(plugin);
     }
 
     [Fact]
@@ -160,22 +163,12 @@ public sealed class RuntimePluginCatalogTests
                 RequiredDependency("com.example.base"),
             });
 
+        consumer.Manifest.Provides = new List<string> { "example.provide" };
         var catalog = RuntimePluginCatalog.Create([basePlugin, consumer]);
 
         ((List<string>)consumer.Manifest.Compatibility!.SupportedTargetFrameworks!).Add("net9.0");
         ((List<string>)consumer.Manifest.Compatibility.SupportedOcelotVersions!).Clear();
-        consumer.Manifest.Capabilities![0].Id = "com.example.consumer.tampered";
-        consumer.Manifest.Capabilities[0].ContractVersion = "9.9.9";
-        ((List<PluginCapabilityDescriptor>)consumer.Manifest.Capabilities).Add(new PluginCapabilityDescriptor
-        {
-            Id = "com.example.consumer.injected",
-            Name = "injected",
-            Type = CapabilityType.DelegatingHandler,
-            Host = PluginHost.GatewayRuntime,
-            ContractVersion = "1.0.0",
-            ConfigurationRequirement = ConfigurationRequirement.None,
-            ExecutionScope = ExecutionScope.Request,
-        });
+        ((List<string>)consumer.Manifest.Provides!).Add("injected.provide");
         ((List<PluginDependency>)consumer.Manifest.Dependencies!).Add(new PluginDependency
         {
             PluginId = "com.example.missing-plugin",
@@ -185,9 +178,7 @@ public sealed class RuntimePluginCatalogTests
             .Should().BeTrue();
         snapshot!.Compatibility!.SupportedTargetFrameworks.Should().Equal("net10.0");
         snapshot.Compatibility.SupportedOcelotVersions.Should().Equal("20.0.0");
-        snapshot.Capabilities.Should().ContainSingle();
-        snapshot.Capabilities![0].Id.Should().Be("com.example.consumer.cap");
-        snapshot.Capabilities[0].ContractVersion.Should().Be("1.0.0");
+        snapshot.Provides.Should().Equal("example.provide");
         snapshot.Dependencies.Should().ContainSingle();
         snapshot.Dependencies![0].PluginId.Should().Be("com.example.base");
 
@@ -206,28 +197,21 @@ public sealed class RuntimePluginCatalogTests
         first.Name = "Tampered";
         first.Version = "9.9.9";
         first.Compatibility!.MinimumBitWriteVersion = "9.9.9";
-        first.Capabilities![0].Id = "com.example.tampered.cap";
+        first.Provides = new List<string> { "tampered.provide" };
 
         var second = catalog.Manifests.Should().ContainSingle().Which;
         second.Id.Should().Be("com.example.protected");
         second.Name.Should().Be("com.example.protected");
         second.Version.Should().Be("1.0.0");
         second.Compatibility!.MinimumBitWriteVersion.Should().Be("1.0.0");
-        second.Capabilities![0].Id.Should().Be("com.example.protected.cap");
 
         catalog.Manifests[0].Publisher = "Tampered";
         catalog.Manifests[0].Publisher.Should().Be("BitWrite Tests");
 
-        var capabilityList = second.Capabilities!
-            .Should().BeAssignableTo<IList<PluginCapabilityDescriptor>>().Subject;
-        capabilityList.IsReadOnly.Should().BeTrue();
-        var addAct = () => capabilityList.Add(new PluginCapabilityDescriptor());
-        addAct.Should().Throw<NotSupportedException>();
 
         catalog.TryGetManifest(PluginId.Create("com.example.protected"), out var third)
             .Should().BeTrue();
         third!.Id.Should().Be("com.example.protected");
-        third.Capabilities![0].Id.Should().Be("com.example.protected.cap");
     }
 
     [Fact]
@@ -347,107 +331,6 @@ public sealed class RuntimePluginCatalogTests
     }
 
     [Fact]
-    public void Create_RejectsUndeclaredRuntimeCapability()
-    {
-        var plugin = CreatePlugin(
-            "com.example.mismatch",
-            declaredCapabilityIds: ["com.example.mismatch.declared"],
-            implementedCapabilityIds: ["com.example.mismatch.declared", "com.example.mismatch.extra"]);
-
-        var act = () => RuntimePluginCatalog.Create([plugin]);
-
-        var exception = act.Should().Throw<RuntimePluginRegistrationException>().Which;
-        exception.Diagnostics.Should().Contain(diagnostic =>
-            diagnostic.Code == PluginDiagnosticCodes.UndeclaredRuntimeCapability &&
-            diagnostic.CapabilityId!.Value == "com.example.mismatch.extra");
-    }
-
-    [Fact]
-    public void Create_RejectsGatewayCapabilityWithoutImplementation()
-    {
-        var plugin = CreatePlugin(
-            "com.example.incomplete",
-            declaredCapabilityIds: ["com.example.incomplete.cap"],
-            implementedCapabilityIds: []);
-
-        var act = () => RuntimePluginCatalog.Create([plugin]);
-
-        var exception = act.Should().Throw<RuntimePluginRegistrationException>().Which;
-        exception.Diagnostics.Should().Contain(diagnostic =>
-            diagnostic.Code == PluginDiagnosticCodes.MissingRuntimeCapabilityImplementation);
-        exception.Message.Should().Contain("com.example.incomplete.cap");
-    }
-
-    [Fact]
-    public void Create_RejectsDuplicateCompositeCapabilityIdentity()
-    {
-        const string sharedCapability = "com.example.shared.capability";
-
-        // Register the same Plugin with the same CapabilityId twice in one call - should fail
-        IRuntimePlugin[] registrations =
-        [
-            CreatePlugin(
-                "com.example.provider-a",
-                declaredCapabilityIds: [sharedCapability],
-                implementedCapabilityIds: [sharedCapability, sharedCapability]), // Duplicate within same plugin
-        ];
-
-        var act = () => RuntimePluginCatalog.Create(registrations);
-
-        var exception = act.Should().Throw<RuntimePluginRegistrationException>().Which;
-        exception.Diagnostics.Should().Contain(diagnostic =>
-            diagnostic.Code == PluginDiagnosticCodes.DuplicateCapabilityId);
-        exception.Message.Should().Contain("provider-a");
-        exception.Message.Should().Contain(sharedCapability);
-    }
-
-    [Fact]
-    public void Create_AllowsSameCapabilityIdInDifferentPlugins()
-    {
-        const string sharedCapability = "com.example.shared.capability";
-        IRuntimePlugin[] registrations =
-        [
-            CreatePlugin(
-                "com.example.provider-a",
-                declaredCapabilityIds: [sharedCapability],
-                implementedCapabilityIds: [sharedCapability]),
-            CreatePlugin(
-                "com.example.provider-b", // Different PluginId - should succeed
-                declaredCapabilityIds: [sharedCapability],
-                implementedCapabilityIds: [sharedCapability]),
-        ];
-
-        var act = () => RuntimePluginCatalog.Create(registrations);
-
-        act.Should().NotThrow();
-        var catalog = RuntimePluginCatalog.Create(registrations);
-        catalog.Manifests.Should().HaveCount(2);
-
-        // Both capabilities should be accessible via composite lookup
-        catalog.TryGetCapability(PluginId.Create("com.example.provider-a"), CapabilityId.Create(sharedCapability), out var capA).Should().BeTrue();
-        catalog.TryGetCapability(PluginId.Create("com.example.provider-b"), CapabilityId.Create(sharedCapability), out var capB).Should().BeTrue();
-        capA.Should().NotBeNull();
-        capB.Should().NotBeNull();
-        capA.Should().NotBeSameAs(capB);
-    }
-
-    [Fact]
-    public void Create_RejectsDuplicateRuntimeCapabilityWithinPlugin()
-    {
-        var plugin = CreatePlugin(
-            "com.example.doubled",
-            declaredCapabilityIds: ["com.example.doubled.cap"],
-            implementedCapabilityIds: ["com.example.doubled.cap", "com.example.doubled.cap"]);
-
-        var act = () => RuntimePluginCatalog.Create([plugin]);
-
-        var exception = act.Should().Throw<RuntimePluginRegistrationException>().Which;
-        exception.Diagnostics.Should().Contain(diagnostic =>
-            diagnostic.Code == PluginDiagnosticCodes.DuplicateCapabilityId &&
-            diagnostic.Stage == DiagnosticStage.Registration);
-    }
-
-    [Fact]
     public void Create_ReturnsReadOnlyCollections()
     {
         var catalog = RuntimePluginCatalog.Create([CreatePlugin("com.example.readonly")]);
@@ -493,14 +376,8 @@ public sealed class RuntimePluginCatalogTests
         string version = "1.0.0",
         IReadOnlyList<PluginDependency>? dependencies = null,
         string? packageId = null,
-        string? packageDigest = null,
-        IReadOnlyList<string>? declaredCapabilityIds = null,
-        IReadOnlyList<string>? implementedCapabilityIds = null)
+        string? packageDigest = null)
     {
-        var defaultCapabilityId = $"{id}.cap";
-        var declared = declaredCapabilityIds ?? [defaultCapabilityId];
-        var implemented = implementedCapabilityIds ?? declared;
-
         var manifest = new PluginManifest
         {
             ManifestVersion = "1.0",
@@ -511,30 +388,18 @@ public sealed class RuntimePluginCatalogTests
             PackageId = packageId,
             PackageDigest = packageDigest,
             Dependencies = dependencies,
+            Group = PluginGroup.ServiceRoute,
             Compatibility = new PluginCompatibility
             {
                 MinimumBitWriteVersion = "1.0.0",
                 SupportedTargetFrameworks = new List<string> { "net10.0" },
                 SupportedOcelotVersions = new List<string> { "20.0.0" },
             },
-            Capabilities = declared.Select(capabilityId => new PluginCapabilityDescriptor
-            {
-                Id = capabilityId,
-                Name = capabilityId,
-                Type = CapabilityType.DelegatingHandler,
-                Host = PluginHost.GatewayRuntime,
-                ContractVersion = "1.0.0",
-                ConfigurationRequirement = ConfigurationRequirement.None,
-                ExecutionScope = ExecutionScope.Request,
-            }).ToList(),
         };
 
         return new TestRuntimePlugin
         {
             Manifest = manifest,
-            RuntimeCapabilities = implemented
-                .Select(capabilityId => (IRuntimeCapability)new TestRuntimeCapability(capabilityId))
-                .ToArray(),
         };
     }
 
@@ -542,15 +407,8 @@ public sealed class RuntimePluginCatalogTests
     {
         public PluginManifest Manifest { get; init; } = new();
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; init; } = [];
-    }
-
-    private sealed class TestRuntimeCapability(string capabilityId) : IRuntimeCapability
-    {
-        public CapabilityId Id { get; } = CapabilityId.Create(capabilityId);
-
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken) =>
             ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }
