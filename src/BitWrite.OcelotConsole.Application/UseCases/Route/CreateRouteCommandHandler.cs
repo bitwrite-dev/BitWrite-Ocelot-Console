@@ -40,7 +40,7 @@ public class CreateRouteCommandHandler
             command.DownstreamTargets,
             command.Key,
             command.Host,
-            capabilityBindings: command.CapabilityBindings,
+            pluginBindings: command.PluginBindings,
             downstreamTemplate: command.DownstreamTemplate
         );
 

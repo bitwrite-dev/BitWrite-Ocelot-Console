@@ -50,13 +50,11 @@ public static class ConfigurationSchemaValidator
     /// <param name="schema">The schema to validate.</param>
     /// <param name="expectedScope">The scope the host requested, when known.</param>
     /// <param name="pluginId">The Plugin identity when known.</param>
-    /// <param name="capabilityId">The Capability identity when known.</param>
     /// <returns>The validation result.</returns>
     public static ConfigurationValidationResult Validate(
         ConfigurationSchema? schema,
         ConfigurationScope? expectedScope = null,
-        PluginId? pluginId = null,
-        CapabilityId? capabilityId = null)
+        PluginId? pluginId = null)
     {
         var diagnostics = new List<PluginDiagnostic>();
 
@@ -67,7 +65,6 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.MissingConfigurationSchema,
                 "A configuration schema is required.",
                 pluginId,
-                capabilityId,
                 SchemaPath);
 
             return new ConfigurationValidationResult(diagnostics);
@@ -81,7 +78,6 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.InvalidConfigurationSchemaScope,
                 "A supported configuration schema scope is required.",
                 pluginId,
-                capabilityId,
                 "schema.scope");
         }
         else if (expectedScope is not null && schema.Scope != expectedScope.Value)
@@ -91,7 +87,6 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.ConfigurationSchemaScopeMismatch,
                 $"The configuration schema scope '{schema.Scope}' does not match the requested scope '{expectedScope}'.",
                 pluginId,
-                capabilityId,
                 "schema.scope");
         }
 
@@ -102,7 +97,6 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.MissingConfigurationSchemaVersion,
                 "A configuration schema version is required.",
                 pluginId,
-                capabilityId,
                 "schema.version");
         }
 
@@ -113,7 +107,6 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.MissingConfigurationSchema,
                 "A JSON Schema document is required.",
                 pluginId,
-                capabilityId,
                 SchemaJsonPath);
 
             return new ConfigurationValidationResult(diagnostics);
@@ -126,7 +119,6 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.InvalidConfigurationSchema,
                 schemaError,
                 pluginId,
-                capabilityId,
                 SchemaJsonPath);
 
             return new ConfigurationValidationResult(diagnostics);
@@ -144,7 +136,6 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.InvalidConfigurationDefault,
                 "The default configuration must be valid JSON with an object root.",
                 pluginId,
-                capabilityId,
                 SchemaDefaultPath);
 
             return new ConfigurationValidationResult(diagnostics);
@@ -157,7 +148,6 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.InvalidConfigurationSchema,
                 "The configuration schema could not be evaluated.",
                 pluginId,
-                capabilityId,
                 SchemaJsonPath);
 
             return new ConfigurationValidationResult(diagnostics);
@@ -170,8 +160,7 @@ public static class ConfigurationSchemaValidator
                 PluginDiagnosticCodes.InvalidConfigurationDefault,
                 SchemaDefaultPath,
                 "Default configuration",
-                pluginId,
-                capabilityId));
+                pluginId));
         }
 
         return new ConfigurationValidationResult(diagnostics);
@@ -184,7 +173,6 @@ public static class ConfigurationSchemaValidator
     /// <param name="configuration">The effective configuration, or <see langword="null"/> or empty for <c>{}</c>.</param>
     /// <param name="expectedScope">The scope the host requested, when known.</param>
     /// <param name="pluginId">The Plugin identity when known.</param>
-    /// <param name="capabilityId">The Capability identity when known.</param>
     /// <param name="configurationPath">The diagnostic path prefix for the configuration document.</param>
     /// <returns>The validation result.</returns>
     public static ConfigurationValidationResult ValidateConfiguration(
@@ -192,10 +180,9 @@ public static class ConfigurationSchemaValidator
         ConfigurationDocument? configuration,
         ConfigurationScope? expectedScope = null,
         PluginId? pluginId = null,
-        CapabilityId? capabilityId = null,
         string configurationPath = "configuration")
     {
-        var schemaResult = Validate(schema, expectedScope, pluginId, capabilityId);
+        var schemaResult = Validate(schema, expectedScope, pluginId);
         if (!schemaResult.IsValid || schema is null)
         {
             return schemaResult;
@@ -215,7 +202,6 @@ public static class ConfigurationSchemaValidator
                     PluginDiagnosticCodes.InvalidConfigurationSchema,
                     "The configuration schema could not be evaluated.",
                     pluginId,
-                    capabilityId,
                     SchemaJsonPath)
             });
         }
@@ -230,8 +216,7 @@ public static class ConfigurationSchemaValidator
             PluginDiagnosticCodes.InvalidConfigurationValue,
             configurationPath,
             "Configuration",
-            pluginId,
-            capabilityId));
+            pluginId));
     }
 
     private static IReadOnlyList<PluginDiagnostic> CreateEvaluationDiagnostics(
@@ -239,11 +224,10 @@ public static class ConfigurationSchemaValidator
         string code,
         string pathPrefix,
         string subject,
-        PluginId? pluginId,
-        CapabilityId? capabilityId)
+        PluginId? pluginId)
     {
         var diagnostics = new List<PluginDiagnostic>();
-        Collect(results, code, pathPrefix, subject, pluginId, capabilityId, diagnostics);
+        Collect(results, code, pathPrefix, subject, pluginId, diagnostics);
 
         if (diagnostics.Count == 0 && !results.IsValid && FindFirstError(results) is { } firstError)
         {
@@ -254,7 +238,6 @@ public static class ConfigurationSchemaValidator
                 pathPrefix,
                 subject,
                 pluginId,
-                capabilityId,
                 diagnostics);
         }
 
@@ -271,14 +254,13 @@ public static class ConfigurationSchemaValidator
         string pathPrefix,
         string subject,
         PluginId? pluginId,
-        CapabilityId? capabilityId,
         List<PluginDiagnostic> diagnostics)
     {
         if (result.Details is { Count: > 0 })
         {
             foreach (var detail in result.Details)
             {
-                Collect(detail, code, pathPrefix, subject, pluginId, capabilityId, diagnostics);
+                Collect(detail, code, pathPrefix, subject, pluginId, diagnostics);
             }
         }
 
@@ -303,7 +285,6 @@ public static class ConfigurationSchemaValidator
                     pathPrefix,
                     subject,
                     pluginId,
-                    capabilityId,
                     diagnostics);
             }
 
@@ -325,7 +306,6 @@ public static class ConfigurationSchemaValidator
                 pathPrefix,
                 subject,
                 pluginId,
-                capabilityId,
                 diagnostics);
         }
     }
@@ -337,7 +317,6 @@ public static class ConfigurationSchemaValidator
         string pathPrefix,
         string subject,
         PluginId? pluginId,
-        CapabilityId? capabilityId,
         List<PluginDiagnostic> diagnostics)
     {
         if (string.Equals(keyword, "required", StringComparison.Ordinal))
@@ -355,7 +334,6 @@ public static class ConfigurationSchemaValidator
                         code,
                         $"{subject} is missing required property '{propertyName}'.",
                         pluginId,
-                        capabilityId,
                         AppendPointer(pathPrefix, propertyName)));
                 }
 
@@ -370,7 +348,6 @@ public static class ConfigurationSchemaValidator
             pathPrefix,
             subject,
             pluginId,
-            capabilityId,
             diagnostics);
     }
 
@@ -381,7 +358,6 @@ public static class ConfigurationSchemaValidator
         string pathPrefix,
         string subject,
         PluginId? pluginId,
-        CapabilityId? capabilityId,
         List<PluginDiagnostic> diagnostics)
     {
         var path = string.IsNullOrEmpty(instancePointer)
@@ -394,14 +370,13 @@ public static class ConfigurationSchemaValidator
                 ? $"{subject} does not satisfy the '{keyword}' constraint."
                 : $"{subject} at '{path}' does not satisfy the '{keyword}' constraint.";
 
-        diagnostics.Add(CreateDiagnostic(code, message, pluginId, capabilityId, path));
+        diagnostics.Add(CreateDiagnostic(code, message, pluginId, path));
     }
 
     private static PluginDiagnostic CreateDiagnostic(
         string code,
         string message,
         PluginId? pluginId,
-        CapabilityId? capabilityId,
         string path) =>
         new(
             code,
@@ -409,7 +384,6 @@ public static class ConfigurationSchemaValidator
             DiagnosticStage.ConfigurationValidation,
             message,
             pluginId,
-            capabilityId,
             path);
 
     private static bool TryEvaluate(
@@ -595,7 +569,6 @@ public static class ConfigurationSchemaValidator
         string code,
         string message,
         PluginId? pluginId,
-        CapabilityId? capabilityId,
         string path)
     {
         diagnostics.Add(new PluginDiagnostic(
@@ -604,7 +577,6 @@ public static class ConfigurationSchemaValidator
             DiagnosticStage.ConfigurationValidation,
             message,
             pluginId,
-            capabilityId,
             path));
     }
 }

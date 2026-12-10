@@ -31,4 +31,9 @@ public sealed record ConfigurationSchema
     /// Gets or sets the optional default configuration JSON object.
     /// </summary>
     public string? DefaultConfiguration { get; init; }
+
+    /// <summary>
+    /// Gets or sets whether configuration is required for this scope.
+    /// </summary>
+    public ConfigurationRequirement ConfigurationRequirement { get; init; } = ConfigurationRequirement.Unspecified;
 }

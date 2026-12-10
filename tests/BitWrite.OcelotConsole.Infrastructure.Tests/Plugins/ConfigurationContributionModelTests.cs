@@ -4,6 +4,7 @@ using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 using BitWrite.OcelotConsole.Infrastructure.Adapters;
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
@@ -12,11 +13,9 @@ using BitWrite.OcelotConsole.Plugin.Configuration;
 using BitWrite.OcelotConsole.Plugin.RateLimiting;
 using FluentAssertions;
 using Xunit;
-using DomainCapabilityId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.CapabilityId;
 using HttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 using MinimalGlobalConfig = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
 using PluginAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
-using PublicCapabilityId = BitWrite.OcelotConsole.Plugin.Abstractions.CapabilityId;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 
@@ -33,8 +32,8 @@ public class ConfigurationContributionModelTests
 
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { rateLimiting, qos });
         var route = Route(
-            new CapabilityBinding(DomainCapabilityId.From(RateLimitingPlugin.PluginId), true, """{"limit":5,"period":"Minute"}"""),
-            new CapabilityBinding(DomainCapabilityId.From("plugin-qos"), true, """{"timeoutValue":10,"durationOfBreak":20}"""));
+            new PluginBinding(DomainPluginId.From(RateLimitingPlugin.PluginId), true, """{"limit":5,"period":"Minute"}"""),
+            new PluginBinding(DomainPluginId.From("plugin-qos"), true, """{"timeoutValue":10,"durationOfBreak":20}"""));
 
         var installed = new[]
         {
@@ -79,7 +78,7 @@ public class ConfigurationContributionModelTests
             new ContributionSpec("ocelot.route.http-handler", """{"maxConnectionsPerServer":50}"""),
             new ContributionSpec("ocelot.route.timeout", "45"));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-route-settings"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-route-settings"), true, "{}"));
         var installed = new[]
         {
             Install(
@@ -127,7 +126,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.unknown", "{}"));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-unknown"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-unknown"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-unknown", "Unknown", "1.0.0", configuration: "{}")
@@ -147,7 +146,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.global.base-url", "\"https://gateway.example\""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-wrong-scope"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-wrong-scope"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-wrong-scope", "Wrong Scope", "1.0.0", configuration: "{}")
@@ -172,8 +171,8 @@ public class ConfigurationContributionModelTests
             new ContributionSpec("ocelot.route.timeout", "60"));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { first, second });
         var route = Route(
-            new CapabilityBinding(DomainCapabilityId.From("plugin-conflict-a"), true, "{}"),
-            new CapabilityBinding(DomainCapabilityId.From("plugin-conflict-b"), true, "{}"));
+            new PluginBinding(DomainPluginId.From("plugin-conflict-a"), true, "{}"),
+            new PluginBinding(DomainPluginId.From("plugin-conflict-b"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-conflict-a", "Conflict A", "1.0.0", configuration: "{}"),
@@ -229,8 +228,8 @@ public class ConfigurationContributionModelTests
                 ConfigurationMergeBehavior.Merge));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { first, second });
         var route = Route(
-            new CapabilityBinding(DomainCapabilityId.From("plugin-merge-a"), true, "{}"),
-            new CapabilityBinding(DomainCapabilityId.From("plugin-merge-b"), true, "{}"));
+            new PluginBinding(DomainPluginId.From("plugin-merge-a"), true, "{}"),
+            new PluginBinding(DomainPluginId.From("plugin-merge-b"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-merge-a", "Merge A", "1.0.0", configuration: "{}"),
@@ -263,8 +262,8 @@ public class ConfigurationContributionModelTests
                 ConfigurationMergeBehavior.Merge));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { first, second });
         var route = Route(
-            new CapabilityBinding(DomainCapabilityId.From("plugin-merge-conflict-a"), true, "{}"),
-            new CapabilityBinding(DomainCapabilityId.From("plugin-merge-conflict-b"), true, "{}"));
+            new PluginBinding(DomainPluginId.From("plugin-merge-conflict-a"), true, "{}"),
+            new PluginBinding(DomainPluginId.From("plugin-merge-conflict-b"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-merge-conflict-a", "Merge Conflict A", "1.0.0", configuration: "{}"),
@@ -300,8 +299,8 @@ public class ConfigurationContributionModelTests
             new[]
             {
                 Route(
-                    new CapabilityBinding(DomainCapabilityId.From("plugin-order-timeout"), true, "{}"),
-                    new CapabilityBinding(DomainCapabilityId.From("plugin-order-cache"), true, "{}"))
+                    new PluginBinding(DomainPluginId.From("plugin-order-timeout"), true, "{}"),
+                    new PluginBinding(DomainPluginId.From("plugin-order-cache"), true, "{}"))
             },
             installed);
         var second = Build(
@@ -309,8 +308,8 @@ public class ConfigurationContributionModelTests
             new[]
             {
                 Route(
-                    new CapabilityBinding(DomainCapabilityId.From("plugin-order-cache"), true, "{}"),
-                    new CapabilityBinding(DomainCapabilityId.From("plugin-order-timeout"), true, "{}"))
+                    new PluginBinding(DomainPluginId.From("plugin-order-cache"), true, "{}"),
+                    new PluginBinding(DomainPluginId.From("plugin-order-timeout"), true, "{}"))
             },
             installed);
         var canonicalizer = new ConfigurationCanonicalizer();
@@ -326,7 +325,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Second"}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-second"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-rate-second"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-rate-second", "Rate Second", "1.0.0", configuration: "{}")
@@ -346,7 +345,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Minute"}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-minute"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-rate-minute"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-rate-minute", "Rate Minute", "1.0.0", configuration: "{}")
@@ -366,7 +365,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Hour"}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-hour"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-rate-hour"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-rate-hour", "Rate Hour", "1.0.0", configuration: "{}")
@@ -386,7 +385,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Day"}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-day"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-rate-day"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-rate-day", "Rate Day", "1.0.0", configuration: "{}")
@@ -406,7 +405,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("bitwrite.rate-limiting", """{"limit":5,"period":"Week"}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-rate-invalid"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-rate-invalid"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-rate-invalid", "Rate Invalid", "1.0.0", configuration: "{}")
@@ -426,7 +425,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.qos", """{"timeoutValue":5,"durationOfBreak":30}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-seconds"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-qos-seconds"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-qos-seconds", "QoS Seconds", "1.0.0", configuration: "{}")
@@ -448,7 +447,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.qos", $$"""{"timeoutValue":{{MaxSafeSeconds}},"durationOfBreak":1}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-max-safe"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-qos-max-safe"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-qos-max-safe", "QoS Max Safe", "1.0.0", configuration: "{}")
@@ -470,7 +469,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.qos", $$"""{"timeoutValue":{{FirstOverflowSeconds}},"durationOfBreak":1}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-timeout-overflow"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-qos-timeout-overflow"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-qos-timeout-overflow", "QoS Timeout Overflow", "1.0.0", configuration: "{}")
@@ -490,7 +489,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.qos", """{"timeoutValue":2147483647,"durationOfBreak":1}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-timeout-max"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-qos-timeout-max"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-qos-timeout-max", "QoS Timeout Max", "1.0.0", configuration: "{}")
@@ -511,7 +510,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.qos", $$"""{"timeoutValue":1,"durationOfBreak":{{MaxSafeSeconds}}}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-break-max-safe"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-qos-break-max-safe"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-qos-break-max-safe", "QoS Break Max Safe", "1.0.0", configuration: "{}")
@@ -533,7 +532,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.qos", $$"""{"timeoutValue":1,"durationOfBreak":{{FirstOverflowSeconds}}}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-break-overflow"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-qos-break-overflow"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-qos-break-overflow", "QoS Break Overflow", "1.0.0", configuration: "{}")
@@ -553,7 +552,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.qos", """{"timeoutValue":1,"durationOfBreak":2147483647}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-qos-break-max"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-qos-break-max"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-qos-break-max", "QoS Break Max", "1.0.0", configuration: "{}")
@@ -573,7 +572,7 @@ public class ConfigurationContributionModelTests
             ConfigurationScope.Route,
             new ContributionSpec("ocelot.route.http-handler", """{"pooledConnectionLifetime":30}"""));
         var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[] { plugin });
-        var route = Route(new CapabilityBinding(DomainCapabilityId.From("plugin-http-handler-unsupported"), true, "{}"));
+        var route = Route(new PluginBinding(DomainPluginId.From("plugin-http-handler-unsupported"), true, "{}"));
         var installed = new[]
         {
             Install(catalog, "plugin-http-handler-unsupported", "Http Handler Unsupported", "1.0.0", configuration: "{}")
@@ -592,22 +591,10 @@ public class ConfigurationContributionModelTests
         string version,
         string? configuration = null)
     {
-        var implementation = catalog.Find(pluginId);
-        var capabilities = implementation?.Manifest.Capabilities?
-            .Where(capability => capability.Id is not null)
-            .Select(capability => new BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginCapability
-            {
-                Key = capability.Id!,
-                Name = capability.Name ?? capability.Id!,
-                Description = capability.Description
-            })
-            .ToList();
-
         return PluginAggregate.Install(
             pluginId,
             name,
             version,
-            capabilities: capabilities,
             configuration: configuration);
     }
 
@@ -627,7 +614,7 @@ public class ConfigurationContributionModelTests
             plugins);
     }
 
-    private static RouteConfiguration Route(params CapabilityBinding[] bindings) =>
+    private static RouteConfiguration Route(params PluginBinding[] bindings) =>
         new()
         {
             Id = RouteId.New(),
@@ -638,7 +625,7 @@ public class ConfigurationContributionModelTests
             {
                 DownstreamTarget.Create("http", "localhost", 5001)
             },
-            CapabilityBindings = bindings
+            PluginBindings = bindings
         };
 
     private sealed record ContributionSpec(
@@ -648,56 +635,20 @@ public class ConfigurationContributionModelTests
 
     private sealed class StaticContributionPlugin : IConfigurationPlugin
     {
-        private readonly StaticContributionCapability _capability;
+        private readonly ConfigurationScope _scope;
+        private readonly IReadOnlyList<ContributionSpec> _contributions;
 
         public StaticContributionPlugin(
             string pluginId,
             ConfigurationScope scope,
             params ContributionSpec[] contributions)
         {
-            Manifest = TestPluginManifest.Create(pluginId) with
-            {
-                Capabilities = new[]
-                {
-                    new PluginCapabilityDescriptor
-                    {
-                        Id = pluginId,
-                        Name = pluginId,
-                        Type = CapabilityType.ConfigurationContribution,
-                        Host = PluginHost.ControlPlane,
-                        ContractVersion = "1.0.0",
-                        ConfigurationRequirement = ConfigurationRequirement.Optional,
-                        SupportedConfigurationScopes = new[] { scope },
-                        ExecutionScope = ExecutionScope.Unspecified
-                    }
-                }
-            };
-
-            _capability = new StaticContributionCapability(pluginId, scope, contributions);
-            ConfigurationCapabilities = new[] { _capability };
-        }
-
-        public PluginManifest Manifest { get; }
-
-        public IReadOnlyList<IConfigurationCapability> ConfigurationCapabilities { get; }
-    }
-
-    private sealed class StaticContributionCapability : IConfigurationCapability
-    {
-        private readonly ConfigurationScope _scope;
-        private readonly IReadOnlyList<ContributionSpec> _contributions;
-
-        public StaticContributionCapability(
-            string capabilityId,
-            ConfigurationScope scope,
-            IReadOnlyList<ContributionSpec> contributions)
-        {
-            Id = PublicCapabilityId.Create(capabilityId);
+            Manifest = TestPluginManifest.Create(pluginId);
             _scope = scope;
             _contributions = contributions;
         }
 
-        public PublicCapabilityId Id { get; }
+        public PluginManifest Manifest { get; }
 
         public ConfigurationSchema? GetSchema(ConfigurationScope scope) =>
             scope == _scope

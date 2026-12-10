@@ -9,8 +9,8 @@ public sealed class RuntimePluginLifecycleTests
     public async Task Phases_RunInDeterministicOrder_AndStopReverses()
     {
         var log = new List<string>();
-        var zulu = CreatePlugin("com.example.zulu", [CreateCapability("com.example.zulu.cap", log)]);
-        var alpha = CreatePlugin("com.example.alpha", [CreateCapability("com.example.alpha.cap", log)]);
+        var zulu = CreatePlugin("com.example.zulu", log);
+        var alpha = CreatePlugin("com.example.alpha", log);
         var lifecycle = CreateLifecycle([zulu, alpha]);
 
         await lifecycle.ConfigureAsync(CancellationToken.None);
@@ -18,115 +18,69 @@ public sealed class RuntimePluginLifecycleTests
         await lifecycle.StopAsync(CancellationToken.None);
 
         log.Should().Equal(
-            "configure:com.example.alpha.cap",
-            "configure:com.example.zulu.cap",
-            "start:com.example.alpha.cap",
-            "start:com.example.zulu.cap",
-            "stop:com.example.zulu.cap",
-            "stop:com.example.alpha.cap");
+            "configure:com.example.alpha",
+            "configure:com.example.zulu",
+            "start:com.example.alpha",
+            "start:com.example.zulu",
+            "stop:com.example.zulu",
+            "stop:com.example.alpha");
     }
 
     [Fact]
-    public async Task Start_HonorsDeclaredCapabilityOrdering()
+    public async Task Start_DoesNotDeriveExecutionOrderFromPluginDependencies()
     {
         var log = new List<string>();
-        var first = CreateCapability("com.example.first.cap", log);
-        var second = CreateCapability("com.example.second.cap", log);
 
-        // Despite 'first' sorting before 'second' by ID, its declared
-        // After constraint forces it to activate later.
-        var firstPlugin = CreatePlugin(
-            "com.example.first",
-            [first],
-            descriptors:
-            [
-                CreateDescriptor(
-                    "com.example.first.cap",
-                    afterPluginId: "com.example.second",
-                    afterCapabilityId: "com.example.second.cap"),
-            ]);
-        var secondPlugin = CreatePlugin(
-            "com.example.second",
-            [second],
-            descriptors: [CreateDescriptor("com.example.second.cap")]);
-
-        var lifecycle = CreateLifecycle([firstPlugin, secondPlugin]);
-
-        await lifecycle.StartAsync(CancellationToken.None);
-
-        log.Should().Equal(
-            "configure:com.example.second.cap",
-            "configure:com.example.first.cap",
-            "start:com.example.second.cap",
-            "start:com.example.first.cap");
-    }
-
-    [Fact]
-    public async Task Start_HonorsRequiredCapabilityDependencies()
-    {
-        var log = new List<string>();
-        var dependent = CreateCapability("com.example.aaa.cap", log);
-        var dependency = CreateCapability("com.example.bbb.cap", log);
-
-        // 'com.example.aaa' depends on 'com.example.bbb' via explicit Capability dependency
-        var dependentPlugin = CreatePlugin(
+        // 'com.example.aaa' depends on 'com.example.zzz'. Package dependencies
+        // are a separate concern: execution order stays ordinal Plugin ID order.
+        var dependent = CreatePlugin(
             "com.example.aaa",
-            [dependent],
-            dependencies: null,
-            descriptors:
-            [
-                CreateDescriptor(
-                    "com.example.aaa.cap",
-                    dependsOnPluginId: "com.example.bbb",
-                    dependsOnCapabilityId: "com.example.bbb.cap"),
-            ]);
-        var dependencyPlugin = CreatePlugin("com.example.bbb", [dependency]);
+            log,
+            dependencies: [new PluginDependency { PluginId = "com.example.zzz" }]);
+        var dependency = CreatePlugin("com.example.zzz", log);
 
-        var lifecycle = CreateLifecycle([dependentPlugin, dependencyPlugin]);
+        var lifecycle = CreateLifecycle([dependent, dependency]);
 
         await lifecycle.StartAsync(CancellationToken.None);
 
         log.Should().Equal(
-            "configure:com.example.bbb.cap",
-            "configure:com.example.aaa.cap",
-            "start:com.example.bbb.cap",
-            "start:com.example.aaa.cap");
+            "configure:com.example.aaa",
+            "configure:com.example.zzz",
+            "start:com.example.aaa",
+            "start:com.example.zzz");
     }
 
     [Fact]
     public async Task Configure_IsIdempotent()
     {
         var log = new List<string>();
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.single", [CreateCapability("com.example.single.cap", log)])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.single", log)]);
 
         await lifecycle.ConfigureAsync(CancellationToken.None);
         await lifecycle.ConfigureAsync(CancellationToken.None);
 
-        log.Should().Equal("configure:com.example.single.cap");
+        log.Should().Equal("configure:com.example.single");
     }
 
     [Fact]
     public async Task Start_WithoutExplicitConfigure_RunsConfigureFirst_AndIsIdempotent()
     {
         var log = new List<string>();
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.single", [CreateCapability("com.example.single.cap", log)])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.single", log)]);
 
         await lifecycle.StartAsync(CancellationToken.None);
         await lifecycle.StartAsync(CancellationToken.None);
 
         log.Should().Equal(
-            "configure:com.example.single.cap",
-            "start:com.example.single.cap");
+            "configure:com.example.single",
+            "start:com.example.single");
     }
 
     [Fact]
     public async Task Stop_WithoutStart_IsNoOp_AndStopIsIdempotent()
     {
         var log = new List<string>();
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.single", [CreateCapability("com.example.single.cap", log)])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.single", log)]);
 
         await lifecycle.StopAsync(CancellationToken.None);
         await lifecycle.StopAsync(CancellationToken.None);
@@ -137,22 +91,20 @@ public sealed class RuntimePluginLifecycleTests
         await lifecycle.StopAsync(CancellationToken.None);
 
         log.Should().Equal(
-            "configure:com.example.single.cap",
-            "start:com.example.single.cap",
-            "stop:com.example.single.cap");
+            "configure:com.example.single",
+            "start:com.example.single",
+            "stop:com.example.single");
     }
 
     [Fact]
     public async Task Start_Failure_ReportsStructuredDiagnostic_AndRollsBack()
     {
         var log = new List<string>();
-        var healthy = CreateCapability("com.example.aaa.cap", log);
-        var failing = CreateCapability("com.example.bbb.cap", log);
+        var healthy = CreatePlugin("com.example.aaa", log);
+        var failing = CreatePlugin("com.example.bbb", log);
         failing.OnStart = () => throw new InvalidOperationException("start exploded");
         var diagnostics = new RuntimeDiagnostics();
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.plugin", [healthy, failing])],
-            diagnostics);
+        var lifecycle = CreateLifecycle([healthy, failing], diagnostics);
 
         var act = async () => await lifecycle.StartAsync(CancellationToken.None);
 
@@ -166,9 +118,9 @@ public sealed class RuntimePluginLifecycleTests
         diagnostics.Diagnostics.Should().Contain(
             diagnostic => diagnostic.Code == PluginDiagnosticCodes.RuntimeStartupFailed);
 
-        log.Should().Contain("start:com.example.aaa.cap");
-        log.Should().Contain("stop:com.example.aaa.cap");
-        log.Should().NotContain("stop:com.example.bbb.cap");
+        log.Should().Contain("start:com.example.aaa");
+        log.Should().Contain("stop:com.example.aaa");
+        log.Should().NotContain("stop:com.example.bbb");
 
         var afterFailure = async () => await lifecycle.StartAsync(CancellationToken.None);
         (await afterFailure.Should().ThrowAsync<InvalidOperationException>()).Which.Message
@@ -179,9 +131,9 @@ public sealed class RuntimePluginLifecycleTests
     public async Task Configure_Failure_IsTerminal()
     {
         var log = new List<string>();
-        var failing = CreateCapability("com.example.failing.cap", log);
+        var failing = CreatePlugin("com.example.failing", log);
         failing.OnConfigure = _ => throw new InvalidOperationException("configure exploded");
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [failing])]);
+        var lifecycle = CreateLifecycle([failing]);
 
         var configure = async () => await lifecycle.ConfigureAsync(CancellationToken.None);
         (await configure.Should().ThrowAsync<RuntimePluginRegistrationException>()).Which.Diagnostics
@@ -199,12 +151,10 @@ public sealed class RuntimePluginLifecycleTests
     public async Task FailedResultWithoutDiagnostics_ProducesValidationDiagnostic()
     {
         var log = new List<string>();
-        var capability = CreateCapability("com.example.failing.cap", log);
-        capability.StartResult = RuntimeOperationResult.Failure();
+        var plugin = CreatePlugin("com.example.failing", log);
+        plugin.StartResult = RuntimeOperationResult.Failure();
         var diagnostics = new RuntimeDiagnostics();
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.plugin", [capability])],
-            diagnostics);
+        var lifecycle = CreateLifecycle([plugin], diagnostics);
 
         var act = async () => await lifecycle.StartAsync(CancellationToken.None);
 
@@ -221,14 +171,14 @@ public sealed class RuntimePluginLifecycleTests
     public async Task FailedResultWithDiagnostics_IsAggregated()
     {
         var log = new List<string>();
-        var capability = CreateCapability("com.example.failing.cap", log);
-        capability.StartResult = RuntimeOperationResult.Failure(
+        var plugin = CreatePlugin("com.example.failing", log);
+        plugin.StartResult = RuntimeOperationResult.Failure(
             new PluginDiagnostic(
                 "plugin.test.failure",
                 DiagnosticSeverity.Error,
                 DiagnosticStage.Runtime,
-                "The capability refused to start."));
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [capability])]);
+                "The plugin refused to start."));
+        var lifecycle = CreateLifecycle([plugin]);
 
         var act = async () => await lifecycle.StartAsync(CancellationToken.None);
 
@@ -238,13 +188,13 @@ public sealed class RuntimePluginLifecycleTests
     }
 
     [Fact]
-    public async Task Stop_AttemptsEveryStartedCapabilityAfterAFailure()
+    public async Task Stop_AttemptsEveryStartedPluginAfterAFailure()
     {
         var log = new List<string>();
-        var first = CreateCapability("com.example.aaa.cap", log);
-        var second = CreateCapability("com.example.bbb.cap", log);
+        var first = CreatePlugin("com.example.aaa", log);
+        var second = CreatePlugin("com.example.bbb", log);
         second.OnStop = () => throw new InvalidOperationException("stop exploded");
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [first, second])]);
+        var lifecycle = CreateLifecycle([first, second]);
         await lifecycle.StartAsync(CancellationToken.None);
         log.Clear();
 
@@ -253,8 +203,8 @@ public sealed class RuntimePluginLifecycleTests
         var exception = await act.Should().ThrowAsync<RuntimePluginRegistrationException>();
         exception.Which.Diagnostics.Should().Contain(
             diagnostic => diagnostic.Code == PluginDiagnosticCodes.RuntimeShutdownFailed);
-        log.Should().Contain("stop:com.example.bbb.cap");
-        log.Should().Contain("stop:com.example.aaa.cap");
+        log.Should().Contain("stop:com.example.bbb");
+        log.Should().Contain("stop:com.example.aaa");
 
         var stopAgain = async () => await lifecycle.StopAsync(CancellationToken.None);
         await stopAgain.Should().NotThrowAsync();
@@ -264,8 +214,7 @@ public sealed class RuntimePluginLifecycleTests
     public async Task Configure_Cancellation_IsObserved_AndTerminal()
     {
         var log = new List<string>();
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.single", [CreateCapability("com.example.single.cap", log)])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.single", log)]);
 
         var act = async () => await lifecycle.ConfigureAsync(
             new CancellationToken(canceled: true));
@@ -280,8 +229,7 @@ public sealed class RuntimePluginLifecycleTests
     public async Task Stop_Cancellation_StopsFurtherAttempts_WithoutThrowing()
     {
         var log = new List<string>();
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.single", [CreateCapability("com.example.single.cap", log)])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.single", log)]);
         await lifecycle.StartAsync(CancellationToken.None);
         log.Clear();
 
@@ -293,15 +241,14 @@ public sealed class RuntimePluginLifecycleTests
     }
 
     [Fact]
-    public async Task Configure_RejectsDuplicateServiceAcrossCapabilities()
+    public async Task Configure_RejectsDuplicateServiceAcrossPlugins()
     {
         var log = new List<string>();
-        var first = CreateCapability("com.example.aaa.cap", log);
-        var second = CreateCapability("com.example.bbb.cap", log);
+        var first = CreatePlugin("com.example.aaa", log);
+        var second = CreatePlugin("com.example.bbb", log);
         first.OnConfigure = context => context.Services.AddSingleton<SharedState>();
         second.OnConfigure = context => context.Services.AddSingleton<SharedState>();
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.plugin", [first, second])]);
+        var lifecycle = CreateLifecycle([first, second]);
 
         var act = async () => await lifecycle.ConfigureAsync(CancellationToken.None);
 
@@ -310,9 +257,7 @@ public sealed class RuntimePluginLifecycleTests
             diagnostic =>
                 diagnostic.Code == PluginDiagnosticCodes.DuplicateRuntimeService &&
                 diagnostic.PluginId != null &&
-                diagnostic.PluginId.Value == "com.example.plugin" &&
-                diagnostic.CapabilityId != null &&
-                diagnostic.CapabilityId.Value == "com.example.bbb.cap");
+                diagnostic.PluginId.Value == "com.example.bbb");
     }
 
     [Fact]
@@ -321,12 +266,11 @@ public sealed class RuntimePluginLifecycleTests
         var log = new List<string>();
         var services = new RuntimeServiceRegistry();
         var extensions = new RuntimeExtensionRegistry();
-        var capability = CreateCapability("com.example.single.cap", log);
+        var plugin = CreatePlugin("com.example.single", log);
         var lifecycle = new RuntimePluginLifecycle(
             TestData.Gateway,
             RuntimeConfiguration.Empty,
-            RuntimePluginCatalog.Create(
-                [CreatePlugin("com.example.single", [capability])]),
+            RuntimePluginCatalog.Create([plugin]),
             new RuntimeDiagnostics(),
             services,
             extensions,
@@ -334,11 +278,11 @@ public sealed class RuntimePluginLifecycleTests
 
         await lifecycle.ConfigureAsync(CancellationToken.None);
 
-        capability.LastContext.Should().NotBeNull();
-        capability.LastContext!.Services.Should().BeSameAs(services);
-        capability.LastContext.Extensions.Should().BeSameAs(extensions);
-        capability.LastContext.Catalog.Should().NotBeNull();
-        capability.LastContext.Gateway.Should().Be(TestData.Gateway);
+        plugin.LastContext.Should().NotBeNull();
+        plugin.LastContext!.Services.Should().BeSameAs(services);
+        plugin.LastContext.Extensions.Should().BeSameAs(extensions);
+        plugin.LastContext.Catalog.Should().NotBeNull();
+        plugin.LastContext.Gateway.Should().Be(TestData.Gateway);
     }
 
     [Fact]
@@ -352,32 +296,49 @@ public sealed class RuntimePluginLifecycleTests
     }
 
     [Fact]
-    public async Task OrderingCycle_IsRejected()
+    public void DependencyCycle_IsRejected()
     {
-        // Cycle should be detected at Catalog creation time via CapabilityDependencyValidator
-        var first = CreateCapability("com.example.cycle-one.cap", new List<string>());
-        var second = CreateCapability("com.example.cycle-two.cap", new List<string>());
+        var log = new List<string>();
+        var first = CreatePlugin(
+            "com.example.cycle-one",
+            log,
+            dependencies: [new PluginDependency { PluginId = "com.example.cycle-two" }]);
+        var second = CreatePlugin(
+            "com.example.cycle-two",
+            log,
+            dependencies: [new PluginDependency { PluginId = "com.example.cycle-one" }]);
 
-        var plugin = CreatePlugin(
-            "com.example.plugin",
-            [first, second],
-            descriptors:
-            [
-                CreateDescriptor(
-                    "com.example.cycle-one.cap",
-                    afterPluginId: "com.example.plugin",
-                    afterCapabilityId: "com.example.cycle-two.cap"),
-                CreateDescriptor(
-                    "com.example.cycle-two.cap",
-                    afterPluginId: "com.example.plugin",
-                    afterCapabilityId: "com.example.cycle-one.cap"),
-            ]);
-
-        var act = () => RuntimePluginCatalog.Create([plugin]);
+        var act = () => RuntimePluginCatalog.Create([first, second]);
 
         var exception = act.Should().Throw<RuntimePluginRegistrationException>().Which;
         exception.Diagnostics.Should().Contain(
-            diagnostic => diagnostic.Code == PluginDiagnosticCodes.CapabilityCompositionCycle);
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.PluginCompositionCycle);
+    }
+
+    [Fact]
+    public async Task Tracking_IsIndependentAcrossPlugins()
+    {
+        var log = new List<string>();
+        var pluginA = CreatePlugin("com.example.plugin-a", log);
+        var pluginB = CreatePlugin("com.example.plugin-b", log);
+
+        var lifecycle = CreateLifecycle([pluginA, pluginB]);
+
+        await lifecycle.ConfigureAsync(CancellationToken.None);
+        await lifecycle.StartAsync(CancellationToken.None);
+
+        var snapshot = lifecycle.GetLifecycleSnapshot();
+        snapshot.Should().HaveCount(2);
+
+        var a = snapshot.Single(s => s.PluginId.Value == "com.example.plugin-a");
+        var b = snapshot.Single(s => s.PluginId.Value == "com.example.plugin-b");
+
+        a.Configure.Should().Be(RuntimeConfigurePhase.Succeeded);
+        b.Configure.Should().Be(RuntimeConfigurePhase.Succeeded);
+        a.Start.Should().Be(RuntimeStartPhase.Started);
+        b.Start.Should().Be(RuntimeStartPhase.Started);
+        a.Diagnostics.Should().BeEmpty();
+        b.Diagnostics.Should().BeEmpty();
     }
 
     private static RuntimePluginLifecycle CreateLifecycle(
@@ -392,93 +353,17 @@ public sealed class RuntimePluginLifecycleTests
             new RuntimeExtensionRegistry(),
             new FakeServiceProvider());
 
-    private static RecordingCapability CreateCapability(string capabilityId, List<string> log) =>
-        new(capabilityId, log);
-
-    private static TestPlugin CreatePlugin(
+    private static RecordingPlugin CreatePlugin(
         string pluginId,
-        IReadOnlyList<IRuntimeCapability> capabilities,
-        IReadOnlyList<PluginDependency>? dependencies = null,
-        IReadOnlyList<PluginCapabilityDescriptor>? descriptors = null) =>
-        new()
+        List<string> log,
+        IReadOnlyList<PluginDependency>? dependencies = null) =>
+        new(pluginId, log)
         {
-            Manifest = CreateManifest(
-                pluginId,
-                descriptors ?? capabilities
-                    .Select(capability => CreateDescriptor(capability.Id.Value))
-                    .ToList(),
-                dependencies),
-            RuntimeCapabilities = capabilities,
+            Manifest = CreateManifest(pluginId, dependencies),
         };
-
-    private static PluginCapabilityDescriptor CreateDescriptor(
-        string capabilityId,
-        string? afterPluginId = null,
-        string? afterCapabilityId = null,
-        string? beforePluginId = null,
-        string? beforeCapabilityId = null,
-        string? dependsOnPluginId = null,
-        string? dependsOnCapabilityId = null)
-    {
-        var ordering = afterCapabilityId is null && beforeCapabilityId is null
-            ? null
-            : new CapabilityOrdering
-            {
-                After = afterCapabilityId is null
-                    ? null
-                    :
-                    [
-                        new CapabilityReference
-                        {
-                            PluginId = afterPluginId,
-                            CapabilityId = afterCapabilityId,
-                        },
-                    ],
-                Before = beforeCapabilityId is null
-                    ? null
-                    :
-                    [
-                        new CapabilityReference
-                        {
-                            PluginId = beforePluginId,
-                            CapabilityId = beforeCapabilityId,
-                        },
-                    ],
-            };
-
-        var dependencies = dependsOnPluginId is null || dependsOnCapabilityId is null
-            ? null
-            : new List<CapabilityDependency>
-            {
-                new()
-                {
-                    Capability = new CapabilityReference
-                    {
-                        PluginId = dependsOnPluginId,
-                        CapabilityId = dependsOnCapabilityId,
-                    },
-                    MinimumContractVersion = "1.0.0",
-                    IsOptional = false,
-                },
-            };
-
-        return new PluginCapabilityDescriptor
-        {
-            Id = capabilityId,
-            Name = capabilityId,
-            Type = CapabilityType.HostedService,
-            Host = PluginHost.GatewayRuntime,
-            ContractVersion = "1.0.0",
-            ConfigurationRequirement = ConfigurationRequirement.None,
-            ExecutionScope = ExecutionScope.Background,
-            Ordering = ordering,
-            Dependencies = dependencies,
-        };
-    }
 
     private static PluginManifest CreateManifest(
         string pluginId,
-        IReadOnlyList<PluginCapabilityDescriptor> descriptors,
         IReadOnlyList<PluginDependency>? dependencies = null) =>
         new()
         {
@@ -487,6 +372,7 @@ public sealed class RuntimePluginLifecycleTests
             Name = pluginId,
             Version = "1.0.0",
             Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
             Dependencies = dependencies,
             Compatibility = new PluginCompatibility
             {
@@ -494,31 +380,23 @@ public sealed class RuntimePluginLifecycleTests
                 SupportedTargetFrameworks = ["net10.0"],
                 SupportedOcelotVersions = ["20.0.0"],
             },
-            Capabilities = descriptors.ToList(),
         };
-
-    private sealed class TestPlugin : IRuntimePlugin
-    {
-        public PluginManifest Manifest { get; init; } = new();
-
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; init; } = [];
-    }
 
     private sealed class SharedState
     {
     }
 
-    private sealed class RecordingCapability : IRuntimeCapability, IRuntimeLifecycle
+    private sealed class RecordingPlugin : IRuntimePlugin, IRuntimeLifecycle
     {
         private readonly List<string> _log;
 
-        public RecordingCapability(string capabilityId, List<string> log)
+        public RecordingPlugin(string pluginId, List<string> log)
         {
-            Id = CapabilityId.Create(capabilityId);
+            Manifest = new PluginManifest { Id = pluginId };
             _log = log;
         }
 
-        public CapabilityId Id { get; }
+        public PluginManifest Manifest { get; set; }
 
         public RuntimeOperationResult? ConfigureResult { get; set; }
 
@@ -526,19 +404,19 @@ public sealed class RuntimePluginLifecycleTests
 
         public RuntimeOperationResult? StopResult { get; set; }
 
-        public Action<RuntimeCapabilityRegistrationContext>? OnConfigure { get; set; }
+        public Action<RuntimePluginRegistrationContext>? OnConfigure { get; set; }
 
         public Action? OnStart { get; set; }
 
         public Action? OnStop { get; set; }
 
-        public RuntimeCapabilityRegistrationContext? LastContext { get; private set; }
+        public RuntimePluginRegistrationContext? LastContext { get; private set; }
 
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken)
         {
-            _log.Add($"configure:{Id.Value}");
+            _log.Add($"configure:{Manifest.Id}");
             LastContext = context;
             OnConfigure?.Invoke(context);
             return ValueTask.FromResult(ConfigureResult ?? RuntimeOperationResult.NoOp);
@@ -548,7 +426,7 @@ public sealed class RuntimePluginLifecycleTests
             RuntimeLifecycleContext context,
             CancellationToken cancellationToken)
         {
-            _log.Add($"start:{Id.Value}");
+            _log.Add($"start:{Manifest.Id}");
             OnStart?.Invoke();
             return ValueTask.FromResult(StartResult ?? RuntimeOperationResult.NoOp);
         }
@@ -557,47 +435,9 @@ public sealed class RuntimePluginLifecycleTests
             RuntimeLifecycleContext context,
             CancellationToken cancellationToken)
         {
-            _log.Add($"stop:{Id.Value}");
+            _log.Add($"stop:{Manifest.Id}");
             OnStop?.Invoke();
             return ValueTask.FromResult(StopResult ?? RuntimeOperationResult.NoOp);
         }
-    }
-
-    [Fact]
-    public async Task CompositeIdentity_TrackingIsIndependentAcrossPlugins()
-    {
-        var log = new List<string>();
-        var sharedCapabilityId = "com.example.shared.cap";
-
-        var pluginA = CreatePlugin(
-            "com.example.plugin-a",
-            [new RecordingCapability(sharedCapabilityId, log)]);
-        var pluginB = CreatePlugin(
-            "com.example.plugin-b",
-            [new RecordingCapability(sharedCapabilityId, log)]);
-
-        var lifecycle = CreateLifecycle([pluginA, pluginB]);
-
-        await lifecycle.ConfigureAsync(CancellationToken.None);
-        await lifecycle.StartAsync(CancellationToken.None);
-
-        log.Should().Contain("configure:com.example.shared.cap");
-        log.Should().Contain("start:com.example.shared.cap");
-
-        var snapshot = lifecycle.GetLifecycleSnapshot();
-        snapshot.Should().HaveCount(2);
-
-        var pluginACap = snapshot.Single(s => s.PluginId.Value == "com.example.plugin-a");
-        var pluginBCap = snapshot.Single(s => s.PluginId.Value == "com.example.plugin-b");
-
-        pluginACap.CapabilityId.Value.Should().Be(sharedCapabilityId);
-        pluginBCap.CapabilityId.Value.Should().Be(sharedCapabilityId);
-        pluginACap.Configure.Should().Be(RuntimeConfigurePhase.Succeeded);
-        pluginBCap.Configure.Should().Be(RuntimeConfigurePhase.Succeeded);
-        pluginACap.Start.Should().Be(RuntimeStartPhase.Started);
-        pluginBCap.Start.Should().Be(RuntimeStartPhase.Started);
-
-        pluginACap.Diagnostics.Should().BeEmpty();
-        pluginBCap.Diagnostics.Should().BeEmpty();
     }
 }

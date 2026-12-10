@@ -8,7 +8,5 @@ public interface IOcelotCapabilityResolver
 {
     bool IsCapabilitySupported(string capabilityKey, OcelotVersion ocelotVersion);
     IReadOnlyList<CapabilityKey> GetSupportedCapabilities(OcelotVersion ocelotVersion);
-    IReadOnlyList<CapabilityKey> ResolveEffectiveCapabilities(
-        OcelotVersion ocelotVersion,
-        IReadOnlyList<string> enabledPluginCapabilities);
+    IReadOnlyList<CapabilityKey> ResolveEffectiveCapabilities(OcelotVersion ocelotVersion);
 }

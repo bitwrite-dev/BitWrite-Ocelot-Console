@@ -16,7 +16,7 @@ namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
 /// <summary>
 /// Proves the real Runtime Plugin lifecycle path: a Plugin registered through
 /// <see cref="RuntimePluginServiceCollectionExtensions.AddBitWritePlugin{TPlugin}"/>
-/// contributes Middleware from its Capability's <c>ConfigureAsync</c>, and the
+/// contributes Middleware from its own <c>ConfigureAsync</c>, and the
 /// first Gateway pipeline executes it. The registry is never populated
 /// manually.
 /// </summary>
@@ -77,38 +77,17 @@ public sealed class RuntimePluginLifecycleIntegrationTests
             Name = "Middleware Runtime Plugin",
             Version = "1.0.0",
             Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
             Compatibility = new PluginCompatibility
             {
                 MinimumBitWriteVersion = "1.0.0",
                 SupportedTargetFrameworks = ["net10.0"],
                 SupportedOcelotVersions = ["20.0.0"],
             },
-            Capabilities =
-            [
-                new PluginCapabilityDescriptor
-                {
-                    Id = "com.example.middleware-plugin.cap",
-                    Name = "Plugin middleware",
-                    Type = CapabilityType.Middleware,
-                    Host = PluginHost.GatewayRuntime,
-                    ContractVersion = "1.0.0",
-                    ConfigurationRequirement = ConfigurationRequirement.None,
-                    ExecutionScope = ExecutionScope.Request,
-                },
-            ],
         };
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-            [new MiddlewareCapability()];
-    }
-
-    private sealed class MiddlewareCapability : IRuntimeCapability
-    {
-        public CapabilityId Id { get; } =
-            CapabilityId.Create("com.example.middleware-plugin.cap");
-
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken)
         {
             context.Extensions.AddMiddleware(new RuntimeMiddlewareRegistration(

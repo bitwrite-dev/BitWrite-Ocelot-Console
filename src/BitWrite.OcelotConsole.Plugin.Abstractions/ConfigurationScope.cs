@@ -1,12 +1,13 @@
 namespace BitWrite.OcelotConsole.Plugin.Abstractions;
 
 /// <summary>
-/// Identifies where a Capability's configuration can be attached.
+/// Identifies where a Plugin's configuration can be attached.
 /// </summary>
 /// <remarks>
-/// Configuration scope is independent of <see cref="PluginHost"/> and
-/// <see cref="ExecutionScope"/>. The host validates that a requested scope is
-/// actually supported for the Capability and the selected Ocelot version.
+/// Configuration scope is independent of the Plugin group. The host validates
+/// that a requested scope is actually supported for the Plugin and the selected
+/// Ocelot version. <c>GlobalConfiguration</c> is an Ocelot contribution target,
+/// not an activation scope.
 /// </remarks>
 public enum ConfigurationScope
 {

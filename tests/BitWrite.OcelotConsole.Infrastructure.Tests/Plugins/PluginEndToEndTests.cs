@@ -155,22 +155,10 @@ public class PluginEndToEndTests
         ConfigurationPluginCatalog catalog,
         string? configuration)
     {
-        var implementation = catalog.Find(PluginIdValue);
-        var capabilities = implementation?.Manifest.Capabilities?
-            .Where(capability => capability.Id is not null)
-            .Select(capability => new BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginCapability
-            {
-                Key = capability.Id!,
-                Name = capability.Name ?? capability.Id!,
-                Description = capability.Description
-            })
-            .ToList();
-
         return PluginAggregate.Install(
             PluginIdValue,
             "Rate Limiting",
             "1.0.0",
-            capabilities: capabilities,
             configuration: configuration);
     }
 
@@ -193,9 +181,9 @@ public class PluginEndToEndTests
             {
                 DownstreamTarget.Create("http", "localhost", 5001)
             },
-            CapabilityBindings = new List<CapabilityBinding>
+            PluginBindings = new List<PluginBinding>
             {
-                new(CapabilityId.From(PluginIdValue), true, routeOverride)
+                new(PluginId.From(PluginIdValue), true, routeOverride)
             }
         };
 

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace BitWrite.OcelotConsole.Plugin.Configuration;
 
 /// <summary>
-/// One logical contribution produced by a Configuration Capability.
+/// One logical contribution produced by a Configuration Plugin.
 /// </summary>
 /// <param name="Key">The stable logical contribution key.</param>
 /// <param name="Value">The contribution payload.</param>

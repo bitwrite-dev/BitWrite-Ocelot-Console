@@ -7,15 +7,14 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions.Tests;
 public sealed class RuntimeLifecycleSnapshotTests
 {
     [Fact]
-    public void Snapshot_BeforeConfiguration_ReportsNotRunForEveryCapability()
+    public void Snapshot_BeforeConfiguration_ReportsNotRunForEveryPlugin()
     {
-        var capability = new SnapshotCapability("com.example.cap");
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [capability])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin")]);
 
         var snapshot = lifecycle.GetLifecycleSnapshot();
 
         snapshot.Should().ContainSingle()
-            .Which.Should().Match<RuntimeCapabilityLifecycleState>(state =>
+            .Which.Should().Match<RuntimePluginLifecycleState>(state =>
                 state.Configure == RuntimeConfigurePhase.NotRun &&
                 state.Start == RuntimeStartPhase.NotRun &&
                 state.Diagnostics.Count == 0);
@@ -24,8 +23,7 @@ public sealed class RuntimeLifecycleSnapshotTests
     [Fact]
     public async Task Snapshot_AfterSuccessfulConfigureAndStart_ReportsActualPhases()
     {
-        var capability = new SnapshotCapability("com.example.cap");
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [capability])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin")]);
 
         await lifecycle.ConfigureAsync(CancellationToken.None);
         var configured = lifecycle.GetLifecycleSnapshot().Single();
@@ -41,16 +39,15 @@ public sealed class RuntimeLifecycleSnapshotTests
     [Fact]
     public async Task Snapshot_AfterConfigureFailure_ReportsFailedAndCorrelatedDiagnostic()
     {
-        var capability = new SnapshotCapability("com.example.cap")
-        {
-            ConfigureResult = RuntimeOperationResult.Failure(
+        var plugin = CreatePlugin(
+            "com.example.plugin",
+            configureResult: RuntimeOperationResult.Failure(
                 new PluginDiagnostic(
                     PluginDiagnosticCodes.RuntimeConfigureFailed,
                     DiagnosticSeverity.Error,
                     DiagnosticStage.Registration,
-                    "configure rejected")),
-        };
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [capability])]);
+                    "configure rejected")));
+        var lifecycle = CreateLifecycle([plugin]);
 
         var act = async () => await lifecycle.ConfigureAsync(CancellationToken.None);
         await act.Should().ThrowAsync<RuntimePluginRegistrationException>();
@@ -63,26 +60,24 @@ public sealed class RuntimeLifecycleSnapshotTests
     }
 
     [Fact]
-    public async Task Snapshot_AfterStartFailure_ReportsFailedAndRollsBackStartedCapabilities()
+    public async Task Snapshot_AfterStartFailure_ReportsFailedAndRollsBackStartedPlugins()
     {
-        var first = new SnapshotCapability("com.example.first");
-        var second = new SnapshotCapability("com.example.second")
-        {
-            StartResult = RuntimeOperationResult.Failure(
+        var first = CreatePlugin("com.example.first");
+        var second = CreatePlugin(
+            "com.example.second",
+            startResult: RuntimeOperationResult.Failure(
                 new PluginDiagnostic(
                     PluginDiagnosticCodes.RuntimeStartupFailed,
                     DiagnosticSeverity.Error,
                     DiagnosticStage.Activation,
-                    "start rejected")),
-        };
-        var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.plugin", [first, second])]);
+                    "start rejected")));
+        var lifecycle = CreateLifecycle([first, second]);
 
         var act = async () => await lifecycle.StartAsync(CancellationToken.None);
         await act.Should().ThrowAsync<RuntimePluginRegistrationException>();
 
         var states = lifecycle.GetLifecycleSnapshot()
-            .ToDictionary(state => state.CapabilityId.Value);
+            .ToDictionary(state => state.PluginId.Value);
         states["com.example.first"].Start.Should().Be(RuntimeStartPhase.RolledBack);
         states["com.example.second"].Start.Should().Be(RuntimeStartPhase.Failed);
         states["com.example.second"].Diagnostics.Should().Contain(diagnostic =>
@@ -90,10 +85,9 @@ public sealed class RuntimeLifecycleSnapshotTests
     }
 
     [Fact]
-    public async Task Snapshot_CapabilityWithoutRuntimeLifecycle_IsNotApplicableForStart()
+    public async Task Snapshot_PluginWithoutRuntimeLifecycle_IsNotApplicableForStart()
     {
-        var capability = new ConfigurationOnlyCapability("com.example.configure-only");
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [capability])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.configure-only", implementsLifecycle: false)]);
 
         await lifecycle.StartAsync(CancellationToken.None);
 
@@ -103,12 +97,10 @@ public sealed class RuntimeLifecycleSnapshotTests
     }
 
     [Fact]
-    public async Task Snapshot_MultipleCapabilitiesUnderOnePlugin_AreTrackedIndependently()
+    public async Task Snapshot_MultiplePlugins_AreTrackedIndependently()
     {
-        var first = new SnapshotCapability("com.example.first");
-        var second = new SnapshotCapability("com.example.second");
         var lifecycle = CreateLifecycle(
-            [CreatePlugin("com.example.plugin", [first, second])]);
+            [CreatePlugin("com.example.first"), CreatePlugin("com.example.second")]);
 
         await lifecycle.ConfigureAsync(CancellationToken.None);
         await lifecycle.StartAsync(CancellationToken.None);
@@ -118,14 +110,12 @@ public sealed class RuntimeLifecycleSnapshotTests
         states.Should().OnlyContain(state =>
             state.Configure == RuntimeConfigurePhase.Succeeded &&
             state.Start == RuntimeStartPhase.Started);
-        states.Should().OnlyContain(state => state.PluginId.Value == "com.example.plugin");
     }
 
     [Fact]
     public async Task Snapshot_IsImmutableAcrossLaterLifecycleTransitions()
     {
-        var capability = new SnapshotCapability("com.example.cap");
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [capability])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin")]);
 
         var before = lifecycle.GetLifecycleSnapshot().Single();
         await lifecycle.StartAsync(CancellationToken.None);
@@ -139,8 +129,7 @@ public sealed class RuntimeLifecycleSnapshotTests
     [Fact]
     public void Snapshot_DiagnosticsCollectionCannotMutateObservation()
     {
-        var capability = new SnapshotCapability("com.example.cap");
-        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin", [capability])]);
+        var lifecycle = CreateLifecycle([CreatePlugin("com.example.plugin")]);
 
         var diagnostics = lifecycle.GetLifecycleSnapshot().Single().Diagnostics;
         var mutable = diagnostics as IList<PluginDiagnostic>;
@@ -156,32 +145,13 @@ public sealed class RuntimeLifecycleSnapshotTests
     public void PackageMetadata_IsExposedThroughCatalogInterface()
     {
         IRuntimePluginCatalog catalog = RuntimePluginCatalog.Create(
-            [CreatePlugin("com.example.plugin", [new SnapshotCapability("com.example.cap")])]);
+            [CreatePlugin("com.example.plugin")]);
 
         catalog.Packages.Should().ContainSingle();
         catalog.TryGetPackage(
             PluginId.Create("com.example.plugin"),
             out var package).Should().BeTrue();
         package!.Version.Should().Be(SemanticVersion.Parse("1.0.0"));
-    }
-
-    [Fact]
-    public void InventoryContract_DefaultsToIndependentUnknownStates()
-    {
-        var capability = new RuntimeCapabilityInventoryEntry(
-            CapabilityId.Create("com.example.cap"),
-            CapabilityType.HostedService,
-            "1.0.0",
-            RuntimeInitializationState.NotStarted,
-            RuntimeHealthStatus.Unknown,
-            RuntimeCompatibilityState.NotEvaluated,
-            null,
-            null);
-
-        capability.Initialization.Should().Be(RuntimeInitializationState.NotStarted);
-        capability.Health.Should().Be(RuntimeHealthStatus.Unknown);
-        capability.Compatibility.Should().Be(RuntimeCompatibilityState.NotEvaluated);
-        capability.Diagnostics.Should().BeEmpty();
     }
 
     [Fact]
@@ -197,7 +167,8 @@ public sealed class RuntimeLifecycleSnapshotTests
             RuntimeInstallationEvidence.Unknown,
             RuntimeRegistrationState.Registered,
             RuntimeCompatibilityState.NotEvaluated,
-            [],
+            RuntimeInitializationState.NotStarted,
+            RuntimeHealthStatus.Unknown,
             null);
 
         plugin.Installation.Should().Be(RuntimeInstallationEvidence.Unknown);
@@ -233,58 +204,63 @@ public sealed class RuntimeLifecycleSnapshotTests
             new RuntimeExtensionRegistry(),
             new FakeServiceProvider());
 
-    private static TestPlugin CreatePlugin(
+    private static IRuntimePlugin CreatePlugin(
         string pluginId,
-        IReadOnlyList<IRuntimeCapability> capabilities) =>
+        bool implementsLifecycle = true,
+        RuntimeOperationResult? configureResult = null,
+        RuntimeOperationResult? startResult = null) =>
+        implementsLifecycle
+            ? new LifecycleTestPlugin
+            {
+                Manifest = Manifest(pluginId),
+                ConfigureResult = configureResult,
+                StartResult = startResult,
+            }
+            : new TestPlugin
+            {
+                Manifest = Manifest(pluginId),
+                ConfigureResult = configureResult,
+            };
+
+    private static PluginManifest Manifest(string pluginId) =>
         new()
         {
-            Manifest = new PluginManifest
+            ManifestVersion = "1.0",
+            Id = pluginId,
+            Name = pluginId,
+            Version = "1.0.0",
+            Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
+            Compatibility = new PluginCompatibility
             {
-                ManifestVersion = "1.0",
-                Id = pluginId,
-                Name = pluginId,
-                Version = "1.0.0",
-                Publisher = "BitWrite Tests",
-                Compatibility = new PluginCompatibility
-                {
-                    MinimumBitWriteVersion = "1.0.0",
-                    SupportedTargetFrameworks = ["net10.0"],
-                    SupportedOcelotVersions = ["20.0.0"],
-                },
-                Capabilities = capabilities
-                    .Select(capability => new PluginCapabilityDescriptor
-                    {
-                        Id = capability.Id.Value,
-                        Name = capability.Id.Value,
-                        Type = CapabilityType.HostedService,
-                        Host = PluginHost.GatewayRuntime,
-                        ContractVersion = "1.0.0",
-                        ConfigurationRequirement = ConfigurationRequirement.None,
-                        ExecutionScope = ExecutionScope.Background,
-                    })
-                    .ToList(),
+                MinimumBitWriteVersion = "1.0.0",
+                SupportedTargetFrameworks = ["net10.0"],
+                SupportedOcelotVersions = ["20.0.0"],
             },
-            RuntimeCapabilities = capabilities,
         };
 
     private sealed class TestPlugin : IRuntimePlugin
     {
         public PluginManifest Manifest { get; init; } = new();
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; init; } = [];
+        public RuntimeOperationResult? ConfigureResult { get; init; }
+
+        public ValueTask<RuntimeOperationResult> ConfigureAsync(
+            RuntimePluginRegistrationContext context,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult(ConfigureResult ?? RuntimeOperationResult.NoOp);
     }
 
-    private sealed class SnapshotCapability(string capabilityId)
-        : IRuntimeCapability, IRuntimeLifecycle
+    private sealed class LifecycleTestPlugin : IRuntimePlugin, IRuntimeLifecycle
     {
-        public CapabilityId Id { get; } = CapabilityId.Create(capabilityId);
+        public PluginManifest Manifest { get; init; } = new();
 
         public RuntimeOperationResult? ConfigureResult { get; init; }
 
         public RuntimeOperationResult? StartResult { get; init; }
 
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken) =>
             ValueTask.FromResult(ConfigureResult ?? RuntimeOperationResult.NoOp);
 
@@ -295,16 +271,6 @@ public sealed class RuntimeLifecycleSnapshotTests
 
         public ValueTask<RuntimeOperationResult> StopAsync(
             RuntimeLifecycleContext context,
-            CancellationToken cancellationToken) =>
-            ValueTask.FromResult(RuntimeOperationResult.NoOp);
-    }
-
-    private sealed class ConfigurationOnlyCapability(string capabilityId) : IRuntimeCapability
-    {
-        public CapabilityId Id { get; } = CapabilityId.Create(capabilityId);
-
-        public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
             CancellationToken cancellationToken) =>
             ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }

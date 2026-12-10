@@ -3,7 +3,7 @@ using BitWrite.OcelotConsole.Plugin.Abstractions;
 namespace BitWrite.OcelotConsole.Plugin.Configuration;
 
 /// <summary>
-/// Identifies the Control Plane resource a Configuration Capability contributes to.
+/// Identifies the Control Plane resource a Configuration Plugin contributes to.
 /// </summary>
 /// <remarks>
 /// The target is independent of <see cref="ConfigurationScope"/> validation rules

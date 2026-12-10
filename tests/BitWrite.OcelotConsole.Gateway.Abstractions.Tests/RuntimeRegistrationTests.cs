@@ -20,7 +20,7 @@ public sealed class RuntimeRegistrationTests
     [InlineData((GatewayPipelineStage)999)]
     public void Middleware_RejectsUnsupportedStage(GatewayPipelineStage stage)
     {
-        Action act = () => new RuntimeMiddlewareRegistration(stage, typeof(SampleMiddleware));
+        Action act = () => new RuntimeMiddlewareRegistration(stage, typeof(IRuntimePlugin));
 
         act.Should().Throw<ArgumentException>();
     }
@@ -40,7 +40,7 @@ public sealed class RuntimeRegistrationTests
     {
         Action act = () => new RuntimeMiddlewareRegistration(
             GatewayPipelineStage.PreAuthentication,
-            typeof(IRuntimeCapability));
+            typeof(IRuntimePlugin));
 
         act.Should().Throw<ArgumentException>();
     }
@@ -74,7 +74,7 @@ public sealed class RuntimeRegistrationTests
     [Fact]
     public void DelegatingHandler_RejectsNonHandlerType()
     {
-        Action act = () => RuntimeDelegatingHandlerRegistration.ForGlobal(typeof(SampleMiddleware));
+        Action act = () => RuntimeDelegatingHandlerRegistration.ForGlobal(typeof(IRuntimePlugin));
 
         act.Should().Throw<ArgumentException>();
     }
@@ -151,11 +151,11 @@ public sealed class RuntimeRegistrationTests
     {
         Action handler = () => new RuntimeAuthenticationSchemeRegistration(
             "sample",
-            typeof(IRuntimeCapability));
+            typeof(IRuntimePlugin));
         Action options = () => new RuntimeAuthenticationSchemeRegistration(
             "sample",
             typeof(SampleAuthenticationHandler),
-            typeof(IRuntimeCapability));
+            typeof(IRuntimePlugin));
 
         handler.Should().Throw<ArgumentException>();
         options.Should().Throw<ArgumentException>();

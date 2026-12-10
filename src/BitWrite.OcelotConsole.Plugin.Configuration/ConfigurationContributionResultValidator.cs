@@ -5,7 +5,7 @@ using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
 namespace BitWrite.OcelotConsole.Plugin.Configuration;
 
 /// <summary>
-/// Validates a Configuration Capability contribution result before it is applied.
+/// Validates a Configuration Plugin contribution result before it is applied.
 /// </summary>
 /// <remarks>
 /// The validator checks result consistency, contribution keys, contribution
@@ -26,7 +26,6 @@ public static class ConfigurationContributionResultValidator
     {
         var diagnostics = new List<PluginDiagnostic>();
         var pluginId = context?.PluginId;
-        var capabilityId = context?.CapabilityId;
 
         if (result is null)
         {
@@ -35,7 +34,7 @@ public static class ConfigurationContributionResultValidator
                 PluginDiagnosticCodes.MissingConfigurationContributionResult,
                 "A contribution result is required.",
                 pluginId,
-                capabilityId,
+                
                 "contribution");
 
             return new ConfigurationValidationResult(diagnostics);
@@ -53,7 +52,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.MissingContributionFailureDiagnostic,
                     "A failed contribution result must include at least one error diagnostic.",
                     pluginId,
-                    capabilityId,
+                    
                     "contribution.diagnostics");
             }
 
@@ -64,7 +63,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.ContributionFailureWithContributions,
                     "A failed contribution result must not include contributions.",
                     pluginId,
-                    capabilityId,
+                    
                     "contribution.contributions");
             }
         }
@@ -75,7 +74,7 @@ public static class ConfigurationContributionResultValidator
                 PluginDiagnosticCodes.ContributionSuccessWithErrors,
                 "A successful contribution result must not include error diagnostics.",
                 pluginId,
-                capabilityId,
+                
                 "contribution.diagnostics");
         }
 
@@ -93,7 +92,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.MissingConfigurationContribution,
                     "A contribution entry is required.",
                     pluginId,
-                    capabilityId,
+                    
                     basePath);
 
                 continue;
@@ -106,7 +105,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.InvalidConfigurationContributionKey,
                     "A valid contribution key is required.",
                     pluginId,
-                    capabilityId,
+                    
                     $"{basePath}.key");
             }
             else if (!seenKeys.Add(contribution.Key.Value))
@@ -116,7 +115,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.DuplicateConfigurationContribution,
                     $"Contribution key '{contribution.Key}' is declared more than once.",
                     pluginId,
-                    capabilityId,
+                    
                     $"{basePath}.key");
             }
 
@@ -127,7 +126,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.InvalidConfigurationContributionValue,
                     "A contribution value is required.",
                     pluginId,
-                    capabilityId,
+                    
                     $"{basePath}.value");
             }
 
@@ -138,7 +137,7 @@ public static class ConfigurationContributionResultValidator
                     PluginDiagnosticCodes.InvalidConfigurationMergeBehavior,
                     "A supported contribution merge behavior is required.",
                     pluginId,
-                    capabilityId,
+                    
                     $"{basePath}.mergeBehavior");
             }
         }
@@ -151,7 +150,6 @@ public static class ConfigurationContributionResultValidator
         string code,
         string message,
         PluginId? pluginId,
-        CapabilityId? capabilityId,
         string path)
     {
         diagnostics.Add(new PluginDiagnostic(
@@ -160,7 +158,6 @@ public static class ConfigurationContributionResultValidator
             DiagnosticStage.ConfigurationValidation,
             message,
             pluginId,
-            capabilityId,
             path));
     }
 }

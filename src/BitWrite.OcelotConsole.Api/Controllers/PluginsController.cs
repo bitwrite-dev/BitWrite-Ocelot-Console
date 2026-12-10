@@ -85,7 +85,6 @@ public class PluginsController : BaseApiController
                     plugin.Version,
                     plugin.Description,
                     plugin.Scope.Value,
-                    plugin.Capabilities,
                     plugin.ConfigurationSchemaJson,
                     plugin.DefaultConfiguration)).ToList());
 
@@ -111,7 +110,6 @@ public class PluginsController : BaseApiController
                 request.Version,
                 request.Description,
                 scope,
-                request.CapabilityKeys,
                 request.Configuration,
                 User.Identity?.Name ?? "system"
             );
@@ -265,7 +263,6 @@ public class PluginsController : BaseApiController
             plugin.LastUpdated,
             plugin.LastEnabled,
             plugin.LastDisabled,
-            plugin.Capabilities,
             plugin.Configuration);
     }
 }

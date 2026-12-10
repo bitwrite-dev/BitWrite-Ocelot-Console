@@ -217,43 +217,6 @@ public record PluginId : ValueObject
     public override string ToString() => Value;
 }
 
-public record CapabilityId : ValueObject
-{
-    public const int MaxLength = 128;
-
-    public string Value { get; init; }
-
-    private static readonly Regex ValidCapabilityIdPattern = new(
-        @"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$",
-        RegexOptions.Compiled);
-
-    private CapabilityId(string value)
-    {
-        Value = value;
-    }
-
-    public static CapabilityId From(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            throw new DomainException("CapabilityId cannot be empty", "INVALID_CAPABILITY_ID");
-
-        var normalized = value.Trim();
-        if (normalized.Length > MaxLength || !ValidCapabilityIdPattern.IsMatch(normalized))
-            throw new DomainException(
-                $"Invalid CapabilityId format: {value}. Must be 1-{MaxLength} ASCII characters, start and end with a letter or digit, and contain only letters, digits, dots, hyphens, or underscores",
-                "INVALID_CAPABILITY_ID_FORMAT");
-
-        return new CapabilityId(normalized);
-    }
-
-    protected override IEnumerable<object> GetEqualityComponents()
-    {
-        yield return Value;
-    }
-
-    public override string ToString() => Value;
-}
-
 public record LicenseId : ValueObject
 {
     public Guid Value { get; init; }

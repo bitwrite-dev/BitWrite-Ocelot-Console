@@ -3,7 +3,7 @@ using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
 namespace BitWrite.OcelotConsole.Plugin.Configuration;
 
 /// <summary>
-/// The explicit result of a Configuration Capability contribution.
+/// The explicit result of a Configuration Plugin contribution.
 /// </summary>
 /// <remarks>
 /// A result is valid when a successful result has no error diagnostics and a

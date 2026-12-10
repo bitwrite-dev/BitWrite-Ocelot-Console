@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// A controlled service-registration surface for Runtime Capabilities.
+/// A controlled service-registration surface for Runtime Plugins.
 /// </summary>
 /// <remarks>
 /// The Gateway host owns the underlying service container. Implementations must

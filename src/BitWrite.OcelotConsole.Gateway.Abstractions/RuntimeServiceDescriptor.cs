@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// Describes one service registration requested by a Runtime Capability.
+/// Describes one service registration requested by a Runtime Plugin.
 /// </summary>
 /// <remarks>
 /// Exactly one of <see cref="ImplementationType"/>, <see cref="Instance"/>, or

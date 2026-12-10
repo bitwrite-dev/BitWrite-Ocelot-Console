@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// A Runtime Capability health report.
+/// A Runtime Plugin health report.
 /// </summary>
 /// <remarks>
 /// Reports must not contain secrets or raw configuration values. Use

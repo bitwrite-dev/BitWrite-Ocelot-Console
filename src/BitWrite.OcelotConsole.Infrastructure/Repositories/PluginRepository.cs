@@ -33,11 +33,6 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
 
         var isEnabled = bool.TryParse(GetEntry(entries, "IsEnabled"), out var enabled) && enabled;
         var configuration = GetEntry(entries, "Configuration");
-        var capabilitiesJson = GetEntry(entries, "Capabilities");
-        var capabilities = string.IsNullOrWhiteSpace(capabilitiesJson)
-            ? Array.Empty<PluginCapability>()
-            : DeserializeCapabilities(capabilitiesJson).ToArray();
-
         return DomainPlugin.Reconstitute(
             id,
             GetEntry(entries, "Name"),
@@ -49,46 +44,8 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             ParseNullableTimestamp(GetEntry(entries, "LastUpdated")),
             ParseNullableTimestamp(GetEntry(entries, "LastEnabled")),
             ParseNullableTimestamp(GetEntry(entries, "LastDisabled")),
-            configuration,
-            capabilities);
+            configuration);
     }
-
-    private static List<PluginCapability> DeserializeCapabilities(string json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return new List<PluginCapability>();
-
-        try
-        {
-            var records = RedisSerializer.Deserialize<List<CapabilityRecord>>(json) ?? new List<CapabilityRecord>();
-            var capabilities = new List<PluginCapability>();
-            foreach (var record in records)
-            {
-                if (string.IsNullOrWhiteSpace(record.Key)) continue;
-                try
-                {
-                    capabilities.Add(new PluginCapability
-                    {
-                        Key = record.Key.Trim(),
-                        Name = record.Name?.Trim() ?? record.Key,
-                        Description = record.Description?.Trim(),
-                        Scope = CapabilityScope.Route
-                    });
-                }
-                catch
-                {
-                    // Skip a capability the domain no longer accepts so the
-                    // plugin stays readable instead of failing the whole list.
-                }
-            }
-            return capabilities;
-        }
-        catch
-        {
-            return new List<PluginCapability>();
-        }
-    }
-
-    private sealed record CapabilityRecord(string? Key, string? Name, string? Description);
 
     private static double ToUnixTimestamp(DateTimeOffset dateTime)
     {
@@ -134,8 +91,6 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             new("Version", plugin.Version),
             new("Description", plugin.Description ?? ""),
             new("Configuration", plugin.Configuration ?? ""),
-            new("Capabilities", RedisSerializer.Serialize(plugin.Capabilities
-                .Select(c => new CapabilityRecord(c.Key, c.Name, c.Description)).ToList())),
             new("Scope", plugin.Scope.ToString()),
             new("IsEnabled", plugin.IsEnabled.ToString()),
             new("InstalledAt", plugin.InstalledAt.ToString("O")),

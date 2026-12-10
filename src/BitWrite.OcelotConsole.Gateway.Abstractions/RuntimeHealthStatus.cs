@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// The health state reported by a Runtime Capability.
+/// The health state reported by a Runtime Plugin.
 /// </summary>
 public enum RuntimeHealthStatus
 {
@@ -11,17 +11,17 @@ public enum RuntimeHealthStatus
     Unknown = 0,
 
     /// <summary>
-    /// The Capability is healthy.
+    /// The Plugin is healthy.
     /// </summary>
     Healthy = 1,
 
     /// <summary>
-    /// The Capability is operational but degraded.
+    /// The Plugin is operational but degraded.
     /// </summary>
     Degraded = 2,
 
     /// <summary>
-    /// The Capability is unhealthy and requires attention.
+    /// The Plugin is unhealthy and requires attention.
     /// </summary>
     Unhealthy = 3,
 }

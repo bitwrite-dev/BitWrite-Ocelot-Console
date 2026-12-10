@@ -121,38 +121,17 @@ public sealed class UnsupportedDelegatingHandlerContributionTests
             Name = "Legacy handler plugin",
             Version = "1.0.0",
             Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
             Compatibility = new PluginCompatibility
             {
                 MinimumBitWriteVersion = "1.0.0",
                 SupportedTargetFrameworks = ["net10.0"],
                 SupportedOcelotVersions = ["20.0.0"],
             },
-            Capabilities =
-            [
-                new PluginCapabilityDescriptor
-                {
-                    Id = "com.example.legacy-handler-plugin.cap",
-                    Name = "Legacy handler capability",
-                    Type = CapabilityType.DelegatingHandler,
-                    Host = PluginHost.GatewayRuntime,
-                    ContractVersion = "1.0.0",
-                    ConfigurationRequirement = ConfigurationRequirement.None,
-                    ExecutionScope = ExecutionScope.Request,
-                },
-            ],
         };
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-            [new LegacyHandlerCapability()];
-    }
-
-    private sealed class LegacyHandlerCapability : IRuntimeCapability
-    {
-        public CapabilityId Id { get; } =
-            CapabilityId.Create("com.example.legacy-handler-plugin.cap");
-
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken)
         {
             context.Extensions.AddDelegatingHandler(

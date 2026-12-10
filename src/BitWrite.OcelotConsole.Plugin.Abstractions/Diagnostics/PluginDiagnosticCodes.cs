@@ -16,9 +16,19 @@ public static class PluginDiagnosticCodes
     public const string InvalidPluginId = "plugin.id.invalid";
 
     /// <summary>
-    /// A Capability ID is missing, malformed, or outside the supported length.
+    /// The Plugin group is missing or not one of the supported groups.
     /// </summary>
-    public const string InvalidCapabilityId = "plugin.capability.id.invalid";
+    public const string InvalidPluginGroup = "plugin.manifest.group.invalid";
+
+    /// <summary>
+    /// A Manifest runtime declaration (Provides/Requires) is empty.
+    /// </summary>
+    public const string InvalidRuntimeDeclaration = "plugin.manifest.runtimeDeclaration.invalid";
+
+    /// <summary>
+    /// A Manifest runtime declaration (Provides/Requires) is listed more than once.
+    /// </summary>
+    public const string DuplicateRuntimeDeclaration = "plugin.manifest.runtimeDeclaration.duplicate";
 
     /// <summary>
     /// A version value is not a valid Semantic Versioning 2.0.0 value.
@@ -121,87 +131,7 @@ public static class PluginDiagnosticCodes
     public const string InvalidOcelotVersion = "plugin.manifest.compatibility.ocelot.invalid";
 
     /// <summary>
-    /// No Capabilities are declared.
-    /// </summary>
-    public const string MissingCapabilities = "plugin.manifest.capabilities.missing";
-
-    /// <summary>
-    /// A Capability ID is declared more than once in the Manifest.
-    /// </summary>
-    public const string DuplicateCapabilityId = "plugin.manifest.capability.duplicate";
-
-    /// <summary>
-    /// A Capability name is missing.
-    /// </summary>
-    public const string MissingCapabilityName = "plugin.capability.name.missing";
-
-    /// <summary>
-    /// A Capability type is missing or not supported.
-    /// </summary>
-    public const string InvalidCapabilityType = "plugin.capability.type.invalid";
-
-    /// <summary>
-    /// A Capability host is missing or contains unsupported host flags.
-    /// </summary>
-    public const string InvalidCapabilityHost = "plugin.capability.host.invalid";
-
-    /// <summary>
-    /// A Capability type is not supported by its declared host.
-    /// </summary>
-    public const string UnsupportedCapabilityHost = "plugin.capability.host.unsupported";
-
-    /// <summary>
-    /// A Capability contract version is missing.
-    /// </summary>
-    public const string MissingCapabilityContractVersion = "plugin.capability.contractVersion.missing";
-
-    /// <summary>
-    /// A Capability contract version is not a valid Semantic Versioning 2.0.0 value.
-    /// </summary>
-    public const string InvalidCapabilityContractVersion = "plugin.capability.contractVersion.invalid";
-
-    /// <summary>
-    /// A Capability configuration requirement is missing or not supported.
-    /// </summary>
-    public const string InvalidConfigurationRequirement = "plugin.capability.configuration.requirement.invalid";
-
-    /// <summary>
-    /// A Capability that accepts configuration does not declare a supported scope.
-    /// </summary>
-    public const string MissingConfigurationScopes = "plugin.capability.configuration.scopes.missing";
-
-    /// <summary>
-    /// A Capability that does not accept configuration declares supported scopes.
-    /// </summary>
-    public const string UnexpectedConfigurationScopes = "plugin.capability.configuration.scopes.unexpected";
-
-    /// <summary>
-    /// A Capability configuration scope is missing or not supported.
-    /// </summary>
-    public const string InvalidConfigurationScope = "plugin.capability.configuration.scope.invalid";
-
-    /// <summary>
-    /// A Capability configuration scope is declared more than once.
-    /// </summary>
-    public const string DuplicateConfigurationScope = "plugin.capability.configuration.scope.duplicate";
-
-    /// <summary>
-    /// A Capability configuration scope is not supported by its declared host.
-    /// </summary>
-    public const string UnsupportedConfigurationScope = "plugin.capability.configuration.scope.unsupported";
-
-    /// <summary>
-    /// A Capability execution scope is missing or not supported.
-    /// </summary>
-    public const string InvalidExecutionScope = "plugin.capability.executionScope.invalid";
-
-    /// <summary>
-    /// A Capability execution scope is not supported by its type.
-    /// </summary>
-    public const string UnsupportedExecutionScope = "plugin.capability.executionScope.unsupported";
-
-    /// <summary>
-    /// A Configuration Plugin Capability does not declare a configuration schema.
+    /// A Configuration Plugin does not declare a configuration schema.
     /// </summary>
     public const string MissingConfigurationSchema = "plugin.configuration.schema.missing";
 
@@ -286,6 +216,53 @@ public static class PluginDiagnosticCodes
     public const string ConfigurationContributionConflict = "plugin.configuration.contribution.conflict";
 
     /// <summary>
+    /// A Runtime Plugin registered the same service type more than once.
+    /// </summary>
+    public const string DuplicateRuntimeService = "plugin.runtime.service.duplicate";
+
+    /// <summary>
+    /// A Runtime Plugin failed during the configuration phase.
+    /// </summary>
+    public const string RuntimeConfigureFailed = "plugin.lifecycle.configure.failed";
+
+    /// <summary>
+    /// A Runtime Plugin failed during the startup phase.
+    /// </summary>
+    public const string RuntimeStartupFailed = "plugin.lifecycle.start.failed";
+
+    /// <summary>
+    /// A Runtime Plugin failed during the shutdown phase.
+    /// </summary>
+    public const string RuntimeShutdownFailed = "plugin.lifecycle.stop.failed";
+
+    /// <summary>
+    /// A Runtime Plugin reported an unhealthy state.
+    /// </summary>
+    public const string RuntimeHealthUnhealthy = "plugin.runtime.health.unhealthy";
+
+    /// <summary>
+    /// On-demand Runtime Plugin health evaluation threw or produced no usable
+    /// result. The Plugin health is reported as Unknown.
+    /// </summary>
+    public const string RuntimeHealthEvaluationFailed = "plugin.runtime.health.evaluation.failed";
+
+    /// <summary>
+    /// On-demand Runtime Plugin health evaluation exceeded its bounded timeout.
+    /// The Plugin health is reported as Unknown.
+    /// </summary>
+    public const string RuntimeHealthEvaluationTimedOut = "plugin.runtime.health.evaluation.timedout";
+
+    /// <summary>
+    /// A Runtime Plugin registration failed.
+    /// </summary>
+    public const string RuntimePluginRegistrationFailed = "plugin.runtime.registration.failed";
+
+    /// <summary>
+    /// A Manifest declares a Runtime Plugin that has no implementation in the catalog.
+    /// </summary>
+    public const string MissingRuntimePluginImplementation = "plugin.runtime.implementation.missing";
+
+    /// <summary>
     /// A Runtime operation returned no result.
     /// </summary>
     public const string MissingRuntimeOperationResult = "plugin.runtime.operation.result.missing";
@@ -299,38 +276,6 @@ public static class PluginDiagnosticCodes
     /// A successful Runtime operation contains an error diagnostic.
     /// </summary>
     public const string RuntimeOperationSuccessWithErrors = "plugin.runtime.operation.success.error";
-
-    /// <summary>
-    /// Runtime Capability registration failed.
-    /// </summary>
-    public const string RuntimeCapabilityRegistrationFailed = "plugin.runtime.capability.registration.failed";
-
-    /// <summary>
-    /// Runtime Capability startup failed.
-    /// </summary>
-    public const string RuntimeLifecycleStartFailed = "plugin.runtime.lifecycle.start.failed";
-
-    /// <summary>
-    /// Runtime Capability shutdown failed.
-    /// </summary>
-    public const string RuntimeLifecycleStopFailed = "plugin.runtime.lifecycle.stop.failed";
-
-    /// <summary>
-    /// A Runtime Capability reported an unhealthy state.
-    /// </summary>
-    public const string RuntimeHealthUnhealthy = "plugin.runtime.health.unhealthy";
-
-    /// <summary>
-    /// On-demand Runtime Capability health evaluation threw or produced no
-    /// usable result. The Capability health is reported as Unknown.
-    /// </summary>
-    public const string RuntimeHealthEvaluationFailed = "plugin.runtime.health.evaluation.failed";
-
-    /// <summary>
-    /// On-demand Runtime Capability health evaluation exceeded its bounded
-    /// timeout. The Capability health is reported as Unknown.
-    /// </summary>
-    public const string RuntimeHealthEvaluationTimedOut = "plugin.runtime.health.evaluation.timedout";
 
     /// <summary>
     /// Gateway inventory collection failed as a whole. No Plugin entries were
@@ -359,74 +304,9 @@ public static class PluginDiagnosticCodes
     public const string InvalidDependencyVersion = "plugin.manifest.dependency.version.invalid";
 
     /// <summary>
-    /// A Capability dependency reference is missing or malformed.
+    /// Plugin dependencies form a cycle.
     /// </summary>
-    public const string InvalidCapabilityDependencyReference = "plugin.capability.dependency.reference.invalid";
-
-    /// <summary>
-    /// A Capability dependency references the same provider more than once.
-    /// </summary>
-    public const string DuplicateCapabilityDependency = "plugin.capability.dependency.duplicate";
-
-    /// <summary>
-    /// A Capability declares a dependency on itself.
-    /// </summary>
-    public const string SelfCapabilityDependency = "plugin.capability.dependency.self";
-
-    /// <summary>
-    /// A Capability dependency minimum contract version is invalid.
-    /// </summary>
-    public const string InvalidCapabilityDependencyVersion = "plugin.capability.dependency.version.invalid";
-
-    /// <summary>
-    /// A required Capability dependency provider is unavailable.
-    /// </summary>
-    public const string MissingCapabilityDependency = "plugin.capability.dependency.missing";
-
-    /// <summary>
-    /// An optional Capability dependency provider is unavailable.
-    /// </summary>
-    public const string OptionalCapabilityDependencyMissing = "plugin.capability.dependency.optional.missing";
-
-    /// <summary>
-    /// A Capability dependency provider does not satisfy the minimum contract version.
-    /// </summary>
-    public const string CapabilityDependencyVersionMismatch = "plugin.capability.dependency.version.mismatch";
-
-    /// <summary>
-    /// More than one Plugin declares the same Capability identity.
-    /// </summary>
-    public const string DuplicateCapabilityProvider = "plugin.capability.provider.duplicate";
-
-    /// <summary>
-    /// A Capability ordering reference is missing or malformed.
-    /// </summary>
-    public const string InvalidCapabilityOrderingReference = "plugin.capability.ordering.reference.invalid";
-
-    /// <summary>
-    /// A Capability ordering reference is declared more than once.
-    /// </summary>
-    public const string DuplicateCapabilityOrdering = "plugin.capability.ordering.duplicate";
-
-    /// <summary>
-    /// A Capability declares an ordering constraint against itself.
-    /// </summary>
-    public const string SelfCapabilityOrdering = "plugin.capability.ordering.self";
-
-    /// <summary>
-    /// A Capability declares contradictory before and after ordering constraints.
-    /// </summary>
-    public const string ConflictingCapabilityOrdering = "plugin.capability.ordering.conflict";
-
-    /// <summary>
-    /// A Capability ordering target is unavailable.
-    /// </summary>
-    public const string MissingCapabilityOrderingTarget = "plugin.capability.ordering.target.missing";
-
-    /// <summary>
-    /// Capability dependencies and ordering constraints form a cycle.
-    /// </summary>
-    public const string CapabilityCompositionCycle = "plugin.capability.composition.cycle";
+    public const string PluginCompositionCycle = "plugin.composition.cycle";
 
     /// <summary>
     /// A deprecated Plugin does not declare a deprecation reason.
@@ -464,41 +344,9 @@ public static class PluginDiagnosticCodes
     public const string PluginDependencyVersionMismatch = "plugin.manifest.dependency.version.mismatch";
 
     /// <summary>
-    /// A Runtime Capability implementation is not declared in the Manifest as a
-    /// Gateway Runtime Capability.
-    /// </summary>
-    public const string UndeclaredRuntimeCapability = "plugin.runtime.capability.undeclared";
-
-    /// <summary>
-    /// A Manifest declares a Gateway Runtime Capability that has no Runtime
-    /// Capability implementation.
-    /// </summary>
-    public const string MissingRuntimeCapabilityImplementation = "plugin.runtime.capability.implementation.missing";
-
-    /// <summary>
-    /// A Runtime Capability registered the same service type more than once.
-    /// </summary>
-    public const string DuplicateRuntimeService = "plugin.runtime.service.duplicate";
-
-    /// <summary>
     /// A Runtime service registration is unsupported or malformed.
     /// </summary>
     public const string InvalidRuntimeService = "plugin.runtime.service.invalid";
-
-    /// <summary>
-    /// A Runtime Capability failed during the configuration phase.
-    /// </summary>
-    public const string RuntimeConfigureFailed = "plugin.lifecycle.configure.failed";
-
-    /// <summary>
-    /// A Runtime Capability failed during the startup phase.
-    /// </summary>
-    public const string RuntimeStartupFailed = "plugin.lifecycle.start.failed";
-
-    /// <summary>
-    /// A Runtime Capability failed during the shutdown phase.
-    /// </summary>
-    public const string RuntimeShutdownFailed = "plugin.lifecycle.stop.failed";
 
     /// <summary>
     /// A middleware registration targets a pipeline stage the Gateway host

@@ -2,11 +2,11 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
 /// A thread-safe buffer of extension registrations collected from Runtime
-/// Capabilities.
+/// Plugins.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The registry stores exactly what Capabilities declare during the
+/// The registry stores exactly what Plugins declare during the
 /// configuration phase. Duplicate detection, ordering, Route selection, and
 /// Ocelot-version validation belong to the consuming composition phase and are
 /// performed by the Gateway host before activation, as required by

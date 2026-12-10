@@ -5,8 +5,8 @@ namespace BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
 /// </summary>
 /// <remarks>
 /// Stable stage values let operators group diagnostics without parsing free-form
-/// messages. A diagnostic also carries a stable code, the Plugin and Capability
-/// identities when known, and an optional configuration path.
+/// messages. A diagnostic also carries a stable code, the Plugin identity
+/// when known, and an optional configuration path.
 /// </remarks>
 public enum DiagnosticStage
 {
@@ -26,22 +26,17 @@ public enum DiagnosticStage
     ManifestValidation = 2,
 
     /// <summary>
-    /// Capability descriptors, hosts, scopes, or dependencies are being validated.
-    /// </summary>
-    CapabilityValidation = 3,
-
-    /// <summary>
     /// Plugin configuration is being validated against its schema.
     /// </summary>
     ConfigurationValidation = 4,
 
     /// <summary>
-    /// The Plugin or Capability is being registered with a host.
+    /// The Plugin is being registered with a host.
     /// </summary>
     Registration = 5,
 
     /// <summary>
-    /// The Plugin or Capability is being activated.
+    /// The Plugin is being activated.
     /// </summary>
     Activation = 6,
 

@@ -14,7 +14,6 @@ public record PluginResponse(
     DateTimeOffset? LastUpdated,
     DateTimeOffset? LastEnabled,
     DateTimeOffset? LastDisabled,
-    IReadOnlyList<string> Capabilities,
     string? Configuration
 );
 
@@ -34,7 +33,6 @@ public record AvailablePluginResponse(
     string Version,
     string? Description,
     PluginScope Scope,
-    IReadOnlyList<string> Capabilities,
     string? ConfigurationSchemaJson,
     string? DefaultConfiguration
 );

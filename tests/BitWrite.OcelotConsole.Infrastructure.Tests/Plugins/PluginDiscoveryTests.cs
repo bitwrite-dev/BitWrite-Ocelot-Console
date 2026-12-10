@@ -84,23 +84,6 @@ public class PluginDiscoveryTests
     }
 
     [Fact]
-    public void Catalog_RejectsDuplicateCapabilityIdAcrossPlugins()
-    {
-        var catalog = new ConfigurationPluginCatalog(new IConfigurationPlugin[]
-        {
-            new TestPlugin(TestPluginManifest.Create("plugin-capability-a", "capability-shared")),
-            new TestPlugin(TestPluginManifest.Create("plugin-capability-b", "capability-shared"))
-        });
-
-        catalog.Manifests.Should().ContainSingle();
-        var rejected = catalog.Discovery.Rejected.Should().ContainSingle().Subject;
-        rejected.PluginId.Should().Be("plugin-capability-b");
-        rejected.Diagnostics.Should().Contain(diagnostic =>
-            diagnostic.Code == PluginDiscoveryDiagnosticCodes.DuplicateCapabilityId &&
-            diagnostic.CapabilityId == CapabilityId.Create("capability-shared"));
-    }
-
-    [Fact]
     public void Catalog_RejectsPluginWithMissingRequiredDependency()
     {
         var manifest = TestPluginManifest.Create(

@@ -79,9 +79,32 @@ public sealed record PluginManifest
     public PluginCompatibility? Compatibility { get; set; }
 
     /// <summary>
-    /// Gets or sets the Capabilities declared by the Plugin.
+    /// Gets or sets the Plugin group that determines where the Plugin is configured.
     /// </summary>
-    public IReadOnlyList<PluginCapabilityDescriptor>? Capabilities { get; set; }
+    /// <remarks>
+    /// Every Plugin belongs to exactly one group: <see cref="PluginGroup.Gateway"/> for
+    /// Gateway-wide settings, or <see cref="PluginGroup.ServiceRoute"/> for Service or
+    /// Route settings.
+    /// </remarks>
+    public PluginGroup Group { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional runtime facts, contexts, or conditions this Plugin makes available.
+    /// </summary>
+    /// <remarks>
+    /// These are descriptive Manifest metadata only. They do not identify a provider
+    /// Plugin and do not create independently managed entities or a dependency graph.
+    /// </remarks>
+    public IReadOnlyList<string>? Provides { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional runtime facts, contexts, or conditions this Plugin requires.
+    /// </summary>
+    /// <remarks>
+    /// These are descriptive Manifest metadata only. They do not identify a provider
+    /// Plugin and do not create independently managed entities or a dependency graph.
+    /// </remarks>
+    public IReadOnlyList<string>? Requires { get; set; }
 
     /// <summary>
     /// Gets or sets the optional Plugin dependencies.

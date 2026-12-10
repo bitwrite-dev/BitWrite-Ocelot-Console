@@ -10,13 +10,22 @@ namespace BitWrite.OcelotConsole.Plugin.Abstractions;
 /// <remarks>
 /// <para>
 /// The Manifest schema version is independent of the Plugin package version and
-/// the Capability contract version. It identifies the shape and validation rules
+/// the Plugin contract version. It identifies the shape and validation rules
 /// of the Manifest document itself.
 /// </para>
 /// <para>
 /// The current schema is <c>1.0</c>. A host accepts only the current major and
 /// minor versions it knows about; unknown major or newer minor versions are
 /// rejected so that a host never silently ignores metadata it cannot interpret.
+/// </para>
+/// <para>
+/// The Plugin-first Manifest shape (Plugin group and optional <c>Provides</c> /
+/// <c>Requires</c> instead of Capability descriptors) is retained at <c>1.0</c>
+/// deliberately. The authoring packages are preview releases versioned in
+/// lock-step, and the direct-replacement policy explicitly drops compatibility
+/// with the unreleased legacy Manifest, so no mixed host/Plugin version
+/// combination can exist. The version is bumped when the first stable Manifest
+/// schema is published, not for preview-only shape changes.
 /// </para>
 /// </remarks>
 public sealed record PluginManifestSchemaVersion

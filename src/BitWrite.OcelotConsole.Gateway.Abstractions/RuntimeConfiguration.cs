@@ -4,10 +4,10 @@ using System.Text.Json;
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// The effective JSON configuration supplied to a Runtime Capability.
+/// The effective JSON configuration supplied to a Runtime Plugin.
 /// </summary>
 /// <remarks>
-/// The host validates the JSON before invoking a Capability. Use
+/// The host validates the JSON before invoking a Plugin. Use
 /// <see cref="TryFromJson"/> when the source may be untrusted, or
 /// <see cref="FromJson"/> when invalid JSON should fail immediately.
 /// </remarks>

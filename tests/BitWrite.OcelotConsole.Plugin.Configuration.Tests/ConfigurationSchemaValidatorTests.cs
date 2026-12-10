@@ -11,8 +11,7 @@ public sealed class ConfigurationSchemaValidatorTests
         var result = ConfigurationSchemaValidator.Validate(
             TestData.CreateSchema(),
             ConfigurationScope.Route,
-            TestData.PluginId,
-            TestData.CapabilityId);
+            TestData.PluginId);
 
         result.IsValid.Should().BeTrue();
         result.Diagnostics.Should().BeEmpty();
@@ -139,19 +138,17 @@ public sealed class ConfigurationSchemaValidatorTests
     }
 
     [Fact]
-    public void Validate_AttachesPluginCapabilityAndStageToDiagnostics()
+    public void Validate_AttachesPluginAndStageToDiagnostics()
     {
         var schema = TestData.CreateSchema() with { SchemaVersion = null };
 
         var result = ConfigurationSchemaValidator.Validate(
             schema,
-            pluginId: TestData.PluginId,
-            capabilityId: TestData.CapabilityId);
+            pluginId: TestData.PluginId);
 
         result.Diagnostics.Should().ContainSingle();
         var diagnostic = result.Diagnostics[0];
         diagnostic.PluginId.Should().Be(TestData.PluginId);
-        diagnostic.CapabilityId.Should().Be(TestData.CapabilityId);
         diagnostic.Stage.Should().Be(DiagnosticStage.ConfigurationValidation);
         diagnostic.Severity.Should().Be(DiagnosticSeverity.Error);
     }

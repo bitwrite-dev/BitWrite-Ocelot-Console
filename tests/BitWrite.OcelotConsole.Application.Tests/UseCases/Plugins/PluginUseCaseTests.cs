@@ -11,7 +11,6 @@ using Moq;
 using Xunit;
 using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
-using PublicCapabilityId = BitWrite.OcelotConsole.Plugin.Abstractions.CapabilityId;
 
 namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Plugins;
 
@@ -82,7 +81,6 @@ public class InstallPluginCommandHandlerTests
         result.Name.Should().Be(plugin.Manifest.Name);
         result.Version.Should().Be(plugin.Manifest.Version);
         result.Scope.Should().Be(PluginScope.Route);
-        result.Capabilities.Should().Contain("plugin-rate-limiting");
         result.Configuration.Should().Be("""{"limit":100,"period":"Minute"}""");
     }
 
@@ -117,35 +115,14 @@ internal sealed class FakePlugin : IConfigurationPlugin
         Version = "1.0.0",
         Description = "Enforces a rate limit.",
         Publisher = "BitWrite",
+        Group = PluginGroup.ServiceRoute,
         Compatibility = new PluginCompatibility
         {
             MinimumBitWriteVersion = "1.0.0",
             SupportedTargetFrameworks = new[] { "net10.0" },
-            SupportedOcelotVersions = new[] { "18.0.0" }
-        },
-        Capabilities = new[]
-        {
-            new PluginCapabilityDescriptor
-            {
-                Id = "plugin-rate-limiting",
-                Name = "Rate Limiting",
-                Type = CapabilityType.ConfigurationContribution,
-                Host = PluginHost.ControlPlane,
-                ContractVersion = "1.0.0",
-                ConfigurationRequirement = ConfigurationRequirement.Optional,
-                SupportedConfigurationScopes = new[] { ConfigurationScope.Route },
-                ExecutionScope = ExecutionScope.Unspecified
-            }
+            SupportedOcelotVersions = new[] { "20.0.0" }
         }
     };
-
-    public IReadOnlyList<IConfigurationCapability> ConfigurationCapabilities { get; } =
-        new IConfigurationCapability[] { new FakeCapability() };
-}
-
-internal sealed class FakeCapability : IConfigurationCapability
-{
-    public PublicCapabilityId Id { get; } = PublicCapabilityId.Create("plugin-rate-limiting");
 
     public ConfigurationSchema? GetSchema(ConfigurationScope scope) =>
         scope == ConfigurationScope.Route

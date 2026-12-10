@@ -9,7 +9,6 @@ public record InstallPluginCommand(
     string Version,
     string? Description = null,
     string Scope = "Global",
-    IReadOnlyList<string>? CapabilityKeys = null,
     string? Configuration = null,
     string InitiatedBy = "",
     string CorrelationId = ""

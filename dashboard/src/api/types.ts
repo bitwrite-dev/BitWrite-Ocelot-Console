@@ -160,7 +160,6 @@ export interface PluginResponse {
   lastUpdated: string | null
   lastEnabled: string | null
   lastDisabled: string | null
-  capabilities: string[]
   configuration: string | null
 }
 
@@ -174,7 +173,6 @@ export interface AvailablePluginResponse {
   version: string
   description: string | null
   scope: string
-  capabilities: string[]
   configurationSchemaJson: string | null
   defaultConfiguration: string | null
 }
@@ -513,12 +511,12 @@ export interface RouteResponse {
    * snapshot — and is told when there is nothing.
    */
   isDraft: boolean
-  /** Capabilities bound to this route, including whether each is required. */
-  capabilityBindings: CapabilityBindingResponse[]
+  /** Plugins bound to this route, including whether each is required. */
+  pluginBindings: PluginBindingResponse[]
 }
 
-export interface CapabilityBindingResponse {
-  capabilityId: string
+export interface PluginBindingResponse {
+  pluginId: string
   required: boolean
   configuration: string | null
 }

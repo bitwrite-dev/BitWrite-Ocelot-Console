@@ -33,7 +33,7 @@ public class InstallPluginCommandHandler
     {
         // The plugin must be deployed on this host. The manifest is the source of
         // truth for its metadata, so a client cannot install an arbitrary id or
-        // claim a version/capabilities the assembly does not declare.
+        // claim a version the assembly does not declare.
         var implementation = _catalog.Find(command.Id);
         var definition = implementation?.Manifest;
         if (definition is null)
@@ -51,19 +51,6 @@ public class InstallPluginCommandHandler
             throw new InvalidOperationException($"Plugin with ID {definition.Id} already exists");
         }
 
-        // Capability keys come from the manifest; the domain builds a
-        // PluginCapability for each (e.g. plugin-rate-limiting).
-        IReadOnlyList<PluginCapability> capabilities = definition.Capabilities?
-            .Where(capability => capability.Id is not null)
-            .Select(capability => new PluginCapability
-            {
-                Key = capability.Id!,
-                Name = capability.Name ?? capability.Id!,
-                Description = capability.Description,
-                Scope = CapabilityScope.Route
-            })
-            .ToList() ?? new List<PluginCapability>();
-
         // A plugin installed without an explicit configuration starts from the
         // defaults its manifest declares.
         var configuration = string.IsNullOrWhiteSpace(command.Configuration)
@@ -77,7 +64,6 @@ public class InstallPluginCommandHandler
             definition.Version!,
             definition.Description,
             ResolveScope(definition),
-            capabilities,
             configuration);
 
         // Persist
@@ -105,25 +91,15 @@ public class InstallPluginCommandHandler
 
     private static string? ResolveDefaultConfiguration(IConfigurationPlugin? plugin)
     {
-        return plugin?.ConfigurationCapabilities
-            .Select(capability =>
-                capability.GetSchema(ConfigurationScope.Global) ??
-                capability.GetSchema(ConfigurationScope.Route))
-            .FirstOrDefault(schema => schema?.DefaultConfiguration is not null)
+        return (plugin?.GetSchema(ConfigurationScope.Global) ??
+                plugin?.GetSchema(ConfigurationScope.Route))
             ?.DefaultConfiguration;
     }
 
-    private static PluginScope ResolveScope(PluginManifest manifest)
-    {
-        var scopes = manifest.Capabilities?
-            .SelectMany(capability =>
-                capability.SupportedConfigurationScopes ?? Array.Empty<ConfigurationScope>())
-            .ToArray() ?? Array.Empty<ConfigurationScope>();
-
-        return scopes.Contains(ConfigurationScope.Global)
+    private static PluginScope ResolveScope(PluginManifest manifest) =>
+        manifest.Group == PluginGroup.Gateway
             ? PluginScope.Global
             : PluginScope.Route;
-    }
 
     private static PluginResponse MapToResponse(DomainPlugin plugin)
     {
@@ -138,7 +114,6 @@ public class InstallPluginCommandHandler
             plugin.LastUpdated,
             plugin.LastEnabled,
             plugin.LastDisabled,
-            plugin.GetCapabilityKeys(),
             plugin.Configuration);
     }
 }

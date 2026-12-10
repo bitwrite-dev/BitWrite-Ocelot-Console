@@ -44,12 +44,11 @@ public sealed class RuntimePluginServiceCollectionExtensionsTests
         var catalog = provider.GetRequiredService<IRuntimePluginCatalog>();
         catalog.Manifests.Should().ContainSingle()
             .Which.Id.Should().Be("com.example.test-plugin");
-        catalog.TryGetCapability(
+        catalog.TryGetPlugin(
                 PluginId.Create("com.example.test-plugin"),
-                CapabilityId.Create("com.example.test-plugin.cap"),
-                out var capability)
+                out var plugin)
             .Should().BeTrue();
-        capability.Should().NotBeNull();
+        plugin.Should().NotBeNull();
     }
 
     [Fact]
@@ -215,60 +214,41 @@ public sealed class RuntimePluginServiceCollectionExtensionsTests
         Name = pluginId,
         Version = "1.0.0",
         Publisher = "BitWrite Tests",
+        Group = PluginGroup.ServiceRoute,
         Compatibility = new PluginCompatibility
         {
             MinimumBitWriteVersion = "1.0.0",
             SupportedTargetFrameworks = ["net10.0"],
             SupportedOcelotVersions = ["20.0.0"],
         },
-        Capabilities =
-        [
-            new PluginCapabilityDescriptor
-            {
-                Id = $"{pluginId}.cap",
-                Name = $"{pluginId}.cap",
-                Type = CapabilityType.DelegatingHandler,
-                Host = PluginHost.GatewayRuntime,
-                ContractVersion = "1.0.0",
-                ConfigurationRequirement = ConfigurationRequirement.None,
-                ExecutionScope = ExecutionScope.Request,
-            },
-        ],
     };
-
-    private static IReadOnlyList<IRuntimeCapability> CreateCapabilities(string pluginId) =>
-        [new TestRuntimeCapability($"{pluginId}.cap")];
 
     private sealed class TestRuntimePlugin : IRuntimePlugin
     {
         public PluginManifest Manifest { get; } = CreateManifest("com.example.test-plugin");
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-            CreateCapabilities("com.example.test-plugin");
+        public ValueTask<RuntimeOperationResult> ConfigureAsync(
+            RuntimePluginRegistrationContext context,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }
 
     private sealed class AlphaRuntimePlugin : IRuntimePlugin
     {
         public PluginManifest Manifest { get; } = CreateManifest("com.example.alpha-plugin");
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-            CreateCapabilities("com.example.alpha-plugin");
+        public ValueTask<RuntimeOperationResult> ConfigureAsync(
+            RuntimePluginRegistrationContext context,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }
 
     private sealed class ZuluRuntimePlugin : IRuntimePlugin
     {
         public PluginManifest Manifest { get; } = CreateManifest("com.example.zulu-plugin");
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-            CreateCapabilities("com.example.zulu-plugin");
-    }
-
-    private sealed class TestRuntimeCapability(string capabilityId) : IRuntimeCapability
-    {
-        public CapabilityId Id { get; } = CapabilityId.Create(capabilityId);
-
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken) =>
             ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }

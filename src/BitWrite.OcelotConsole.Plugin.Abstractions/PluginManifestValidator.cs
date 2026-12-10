@@ -68,7 +68,9 @@ public static class PluginManifestValidator
             "packageDigest",
             diagnostics);
         ValidateCompatibility(manifest.Compatibility, pluginId, diagnostics);
-        ValidateCapabilities(manifest.Capabilities, pluginId, diagnostics);
+        ValidateGroup(manifest.Group, pluginId, diagnostics);
+        ValidateProvidesRequires(manifest.Provides, "provides", pluginId, diagnostics);
+        ValidateProvidesRequires(manifest.Requires, "requires", pluginId, diagnostics);
         ValidateDependencies(manifest.Dependencies, pluginId, diagnostics);
         ValidateDeprecation(manifest.Deprecation, pluginId, diagnostics);
 
@@ -166,12 +168,11 @@ public static class PluginManifestValidator
         string message,
         PluginId? pluginId,
         string path,
-        List<PluginDiagnostic> diagnostics,
-        CapabilityId? capabilityId = null)
+        List<PluginDiagnostic> diagnostics)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            Add(diagnostics, code, message, pluginId, path, capabilityId);
+            Add(diagnostics, code, message, pluginId, path);
         }
     }
 
@@ -181,12 +182,11 @@ public static class PluginManifestValidator
         string message,
         PluginId? pluginId,
         string path,
-        List<PluginDiagnostic> diagnostics,
-        CapabilityId? capabilityId = null)
+        List<PluginDiagnostic> diagnostics)
     {
         if (value is not null && string.IsNullOrWhiteSpace(value))
         {
-            Add(diagnostics, code, message, pluginId, path, capabilityId);
+            Add(diagnostics, code, message, pluginId, path);
         }
     }
 
@@ -346,631 +346,58 @@ public static class PluginManifestValidator
         }
     }
 
-    private static void ValidateCapabilities(
-        IReadOnlyList<PluginCapabilityDescriptor>? capabilities,
+    private static void ValidateGroup(
+        PluginGroup group,
         PluginId? pluginId,
         List<PluginDiagnostic> diagnostics)
     {
-        if (capabilities is null || capabilities.Count == 0)
+        if (group is not (PluginGroup.Gateway or PluginGroup.ServiceRoute))
         {
             Add(
                 diagnostics,
-                PluginDiagnosticCodes.MissingCapabilities,
-                "At least one Capability is required.",
+                PluginDiagnosticCodes.InvalidPluginGroup,
+                "The Plugin group must be either 'Gateway' or 'ServiceRoute'.",
                 pluginId,
-                "capabilities");
-
-            return;
-        }
-
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        for (var index = 0; index < capabilities.Count; index++)
-        {
-            var capability = capabilities[index];
-            var basePath = $"capabilities[{index}]";
-            var capabilityId = ValidateCapabilityId(capability, basePath, pluginId, diagnostics);
-
-            if (capabilityId is not null && !seen.Add(capabilityId.Value))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.DuplicateCapabilityId,
-                    $"Capability ID '{capabilityId}' is declared more than once.",
-                    pluginId,
-                    $"{basePath}.id",
-                    capabilityId);
-            }
-
-            if (capability is not null)
-            {
-                ValidateCapabilityDescriptor(capability, capabilityId, basePath, pluginId, diagnostics);
-            }
+                "group");
         }
     }
 
-    private static CapabilityId? ValidateCapabilityId(
-        PluginCapabilityDescriptor? capability,
-        string basePath,
+    private static void ValidateProvidesRequires(
+        IReadOnlyList<string>? values,
+        string path,
         PluginId? pluginId,
         List<PluginDiagnostic> diagnostics)
     {
-        if (capability is null || !CapabilityId.TryCreate(capability.Id, out var capabilityId))
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.InvalidCapabilityId,
-                "A valid Capability ID is required.",
-                pluginId,
-                $"{basePath}.id");
-
-            return null;
-        }
-
-        return capabilityId;
-    }
-
-    private static void ValidateCapabilityDescriptor(
-        PluginCapabilityDescriptor capability,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        ValidateRequiredText(
-            capability.Name,
-            PluginDiagnosticCodes.MissingCapabilityName,
-            "A Capability name is required.",
-            pluginId,
-            $"{basePath}.name",
-            diagnostics,
-            capabilityId);
-
-        ValidateCapabilityType(capability.Type, capabilityId, basePath, pluginId, diagnostics);
-        var host = ValidateCapabilityHost(capability.Host, capabilityId, basePath, pluginId, diagnostics);
-        ValidateCapabilityContractVersion(capability.ContractVersion, capabilityId, basePath, pluginId, diagnostics);
-        ValidateConfigurationRequirement(
-            capability.ConfigurationRequirement,
-            capability.SupportedConfigurationScopes,
-            capabilityId,
-            basePath,
-            pluginId,
-            diagnostics);
-        ValidateConfigurationScopes(
-            capability.SupportedConfigurationScopes,
-            host,
-            capabilityId,
-            basePath,
-            pluginId,
-            diagnostics);
-        ValidateExecutionScope(capability, capabilityId, basePath, pluginId, diagnostics);
-        ValidateHostTypeCombination(capability.Type, host, capabilityId, basePath, pluginId, diagnostics);
-        ValidateCapabilityDependencies(
-            capability.Dependencies,
-            capabilityId,
-            basePath,
-            pluginId,
-            diagnostics);
-        ValidateCapabilityOrdering(
-            capability.Ordering,
-            capabilityId,
-            basePath,
-            pluginId,
-            diagnostics);
-    }
-
-    private static void ValidateCapabilityDependencies(
-        IReadOnlyList<CapabilityDependency>? dependencies,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        if (dependencies is null)
+        if (values is null)
         {
             return;
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        for (var index = 0; index < dependencies.Count; index++)
+        for (var index = 0; index < values.Count; index++)
         {
-            var dependency = dependencies[index];
-            var path = $"{basePath}.dependencies[{index}]";
+            var value = values[index];
 
-            if (dependency is null ||
-                !TryCreateCapabilityReferenceKey(
-                    dependency.Capability,
-                    out var providerPluginId,
-                    out var providerCapabilityId,
-                    out var key))
+            if (string.IsNullOrWhiteSpace(value))
             {
                 Add(
                     diagnostics,
-                    PluginDiagnosticCodes.InvalidCapabilityDependencyReference,
-                    "A valid provider Plugin ID and Capability ID are required.",
+                    PluginDiagnosticCodes.InvalidRuntimeDeclaration,
+                    $"A '{path}' declaration must not be empty.",
                     pluginId,
-                    $"{path}.capability",
-                    capabilityId);
-
-                continue;
+                    $"{path}[{index}]");
             }
-
-            var reference = $"{providerPluginId}/{providerCapabilityId}";
-
-            if (!seen.Add(key))
+            else if (!seen.Add(value))
             {
                 Add(
                     diagnostics,
-                    PluginDiagnosticCodes.DuplicateCapabilityDependency,
-                    $"Capability dependency '{reference}' is declared more than once.",
+                    PluginDiagnosticCodes.DuplicateRuntimeDeclaration,
+                    $"The '{path}' declaration '{value}' is listed more than once.",
                     pluginId,
-                    $"{path}.capability",
-                    capabilityId);
-            }
-
-            if (pluginId is not null &&
-                capabilityId is not null &&
-                string.Equals(providerPluginId.Value, pluginId.Value, StringComparison.Ordinal) &&
-                string.Equals(providerCapabilityId.Value, capabilityId.Value, StringComparison.Ordinal))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.SelfCapabilityDependency,
-                    "A Capability must not declare a dependency on itself.",
-                    pluginId,
-                    $"{path}.capability",
-                    capabilityId);
-            }
-
-            if (!string.IsNullOrWhiteSpace(dependency.MinimumContractVersion) &&
-                !SemanticVersion.TryParse(dependency.MinimumContractVersion, out _))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.InvalidCapabilityDependencyVersion,
-                    "A Capability dependency minimum contract version must be a valid " +
-                    "Semantic Versioning 2.0.0 value.",
-                    pluginId,
-                    $"{path}.minimumContractVersion",
-                    capabilityId);
+                    $"{path}[{index}]");
             }
         }
-    }
-
-    private static void ValidateCapabilityOrdering(
-        CapabilityOrdering? ordering,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        if (ordering is null)
-        {
-            return;
-        }
-
-        var before = new HashSet<string>(StringComparer.Ordinal);
-        var after = new HashSet<string>(StringComparer.Ordinal);
-
-        ValidateCapabilityOrderingReferences(
-            ordering.Before,
-            "before",
-            before,
-            after,
-            capabilityId,
-            basePath,
-            pluginId,
-            diagnostics);
-        ValidateCapabilityOrderingReferences(
-            ordering.After,
-            "after",
-            after,
-            before,
-            capabilityId,
-            basePath,
-            pluginId,
-            diagnostics);
-    }
-
-    private static void ValidateCapabilityOrderingReferences(
-        IReadOnlyList<CapabilityReference>? references,
-        string listName,
-        HashSet<string> current,
-        HashSet<string> opposite,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        if (references is null)
-        {
-            return;
-        }
-
-        for (var index = 0; index < references.Count; index++)
-        {
-            var path = $"{basePath}.ordering.{listName}[{index}]";
-
-            if (references[index] is null ||
-                !TryCreateCapabilityReferenceKey(
-                    references[index],
-                    out var targetPluginId,
-                    out var targetCapabilityId,
-                    out var key))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.InvalidCapabilityOrderingReference,
-                    "A valid target Plugin ID and Capability ID are required.",
-                    pluginId,
-                    path,
-                    capabilityId);
-
-                continue;
-            }
-
-            var reference = $"{targetPluginId}/{targetCapabilityId}";
-
-            if (!current.Add(key))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.DuplicateCapabilityOrdering,
-                    $"Capability ordering reference '{reference}' is declared more than once.",
-                    pluginId,
-                    path,
-                    capabilityId);
-            }
-
-            if (pluginId is not null &&
-                capabilityId is not null &&
-                string.Equals(targetPluginId.Value, pluginId.Value, StringComparison.Ordinal) &&
-                string.Equals(targetCapabilityId.Value, capabilityId.Value, StringComparison.Ordinal))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.SelfCapabilityOrdering,
-                    "A Capability must not declare an ordering constraint against itself.",
-                    pluginId,
-                    path,
-                    capabilityId);
-            }
-
-            if (opposite.Contains(key))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.ConflictingCapabilityOrdering,
-                    $"Capability ordering references '{reference}' in both before and after constraints.",
-                    pluginId,
-                    path,
-                    capabilityId);
-            }
-        }
-    }
-
-    private static bool TryCreateCapabilityReferenceKey(
-        CapabilityReference? reference,
-        out PluginId providerPluginId,
-        out CapabilityId providerCapabilityId,
-        out string key)
-    {
-        providerPluginId = null!;
-        providerCapabilityId = null!;
-        key = string.Empty;
-
-        if (reference is null ||
-            !PluginId.TryCreate(reference.PluginId, out var pluginId) ||
-            !CapabilityId.TryCreate(reference.CapabilityId, out var capabilityId))
-        {
-            return false;
-        }
-
-        providerPluginId = pluginId;
-        providerCapabilityId = capabilityId;
-        key = CreateCapabilityKey(pluginId, capabilityId);
-        return true;
-    }
-
-    private static string CreateCapabilityKey(PluginId pluginId, CapabilityId capabilityId) =>
-        string.Concat(pluginId.Value, "\u001f", capabilityId.Value);
-
-    private static void ValidateCapabilityType(
-        CapabilityType type,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        if (type == CapabilityType.Unknown || !Enum.IsDefined(typeof(CapabilityType), type))
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.InvalidCapabilityType,
-                "A supported Capability type is required.",
-                pluginId,
-                $"{basePath}.type",
-                capabilityId);
-        }
-    }
-
-    private static PluginHost? ValidateCapabilityHost(
-        PluginHost host,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        var invalidHostBits = (int)host & ~(int)PluginHost.All;
-
-        if (host == PluginHost.None || invalidHostBits != 0)
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.InvalidCapabilityHost,
-                "A Capability must target ControlPlane, GatewayRuntime, or both.",
-                pluginId,
-                $"{basePath}.host",
-                capabilityId);
-
-            return null;
-        }
-
-        return host;
-    }
-
-    private static void ValidateCapabilityContractVersion(
-        string? value,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.MissingCapabilityContractVersion,
-                "A Capability contract version is required.",
-                pluginId,
-                $"{basePath}.contractVersion",
-                capabilityId);
-
-            return;
-        }
-
-        if (!SemanticVersion.TryParse(value, out _))
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.InvalidCapabilityContractVersion,
-                "The Capability contract version must be a valid Semantic Versioning 2.0.0 value.",
-                pluginId,
-                $"{basePath}.contractVersion",
-                capabilityId);
-        }
-    }
-
-    private static void ValidateConfigurationRequirement(
-        ConfigurationRequirement requirement,
-        IReadOnlyList<ConfigurationScope>? scopes,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        if (requirement == ConfigurationRequirement.Unspecified ||
-            !Enum.IsDefined(typeof(ConfigurationRequirement), requirement))
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.InvalidConfigurationRequirement,
-                "A Capability must declare whether configuration is none, optional, or required.",
-                pluginId,
-                $"{basePath}.configurationRequirement",
-                capabilityId);
-
-            return;
-        }
-
-        if (requirement == ConfigurationRequirement.None)
-        {
-            if (scopes is { Count: > 0 })
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.UnexpectedConfigurationScopes,
-                    "A Capability that does not accept configuration must not declare supported scopes.",
-                    pluginId,
-                    $"{basePath}.supportedConfigurationScopes",
-                    capabilityId);
-            }
-
-            return;
-        }
-
-        if (scopes is null || scopes.Count == 0)
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.MissingConfigurationScopes,
-                "A Capability that accepts configuration must declare at least one supported scope.",
-                pluginId,
-                $"{basePath}.supportedConfigurationScopes",
-                capabilityId);
-        }
-    }
-
-    private static void ValidateConfigurationScopes(
-        IReadOnlyList<ConfigurationScope>? scopes,
-        PluginHost? host,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        if (scopes is null)
-        {
-            return;
-        }
-
-        var seen = new HashSet<ConfigurationScope>();
-
-        for (var index = 0; index < scopes.Count; index++)
-        {
-            var scope = scopes[index];
-            var path = $"{basePath}.supportedConfigurationScopes[{index}]";
-
-            if (scope == ConfigurationScope.Unspecified ||
-                !Enum.IsDefined(typeof(ConfigurationScope), scope))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.InvalidConfigurationScope,
-                    "A supported configuration scope is required.",
-                    pluginId,
-                    path,
-                    capabilityId);
-
-                continue;
-            }
-
-            if (!seen.Add(scope))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.DuplicateConfigurationScope,
-                    $"Configuration scope '{scope}' is declared more than once.",
-                    pluginId,
-                    path,
-                    capabilityId);
-            }
-
-            if (host is not null && !IsConfigurationScopeSupported(scope, host.Value))
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.UnsupportedConfigurationScope,
-                    $"Configuration scope '{scope}' is not supported by host '{host}'.",
-                    pluginId,
-                    path,
-                    capabilityId);
-            }
-        }
-    }
-
-    private static void ValidateExecutionScope(
-        PluginCapabilityDescriptor capability,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        var executionScope = capability.ExecutionScope;
-
-        if (!Enum.IsDefined(typeof(ExecutionScope), executionScope))
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.InvalidExecutionScope,
-                "A supported Capability execution scope is required.",
-                pluginId,
-                $"{basePath}.executionScope",
-                capabilityId);
-
-            return;
-        }
-
-        if (capability.Type == CapabilityType.ConfigurationContribution)
-        {
-            if (executionScope != ExecutionScope.Unspecified)
-            {
-                Add(
-                    diagnostics,
-                    PluginDiagnosticCodes.UnsupportedExecutionScope,
-                    "A ConfigurationContribution Capability must not declare a runtime execution scope.",
-                    pluginId,
-                    $"{basePath}.executionScope",
-                    capabilityId);
-            }
-
-            return;
-        }
-
-        if (executionScope == ExecutionScope.Unspecified)
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.InvalidExecutionScope,
-                "A runtime Capability must declare an execution scope.",
-                pluginId,
-                $"{basePath}.executionScope",
-                capabilityId);
-
-            return;
-        }
-
-        if (capability.Type == CapabilityType.HostedService &&
-            executionScope != ExecutionScope.Background)
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.UnsupportedExecutionScope,
-                "A HostedService Capability must use the Background execution scope.",
-                pluginId,
-                $"{basePath}.executionScope",
-                capabilityId);
-        }
-    }
-
-    private static void ValidateHostTypeCombination(
-        CapabilityType type,
-        PluginHost? host,
-        CapabilityId? capabilityId,
-        string basePath,
-        PluginId? pluginId,
-        List<PluginDiagnostic> diagnostics)
-    {
-        if (host is null ||
-            type == CapabilityType.Unknown ||
-            !Enum.IsDefined(typeof(CapabilityType), type))
-        {
-            return;
-        }
-
-        if (!IsHostSupportedForType(type, host.Value))
-        {
-            Add(
-                diagnostics,
-                PluginDiagnosticCodes.UnsupportedCapabilityHost,
-                $"Capability type '{type}' is not supported by host '{host}'.",
-                pluginId,
-                $"{basePath}.host",
-                capabilityId);
-        }
-    }
-
-    private static bool IsHostSupportedForType(CapabilityType type, PluginHost host) => type switch
-    {
-        CapabilityType.ConfigurationContribution => host == PluginHost.ControlPlane,
-        CapabilityType.Middleware => host == PluginHost.GatewayRuntime,
-        CapabilityType.Authentication => host == PluginHost.GatewayRuntime,
-        CapabilityType.Authorization => host == PluginHost.GatewayRuntime,
-        CapabilityType.DelegatingHandler => host == PluginHost.GatewayRuntime,
-        CapabilityType.HostedService => host == PluginHost.GatewayRuntime,
-        CapabilityType.Diagnostics => host is PluginHost.ControlPlane or PluginHost.GatewayRuntime or PluginHost.All,
-        _ => false,
-    };
-
-    private static bool IsConfigurationScopeSupported(ConfigurationScope scope, PluginHost host)
-    {
-        if (scope == ConfigurationScope.Global)
-        {
-            return host == PluginHost.ControlPlane;
-        }
-
-        return scope is ConfigurationScope.Gateway or ConfigurationScope.Service or ConfigurationScope.Route;
     }
 
     private static void ValidateDependencies(
@@ -1103,8 +530,7 @@ public static class PluginManifestValidator
         string code,
         string message,
         PluginId? pluginId = null,
-        string? path = null,
-        CapabilityId? capabilityId = null)
+        string? path = null)
     {
         diagnostics.Add(new PluginDiagnostic(
             code,
@@ -1112,7 +538,6 @@ public static class PluginManifestValidator
             DiagnosticStage.ManifestValidation,
             message,
             pluginId,
-            capabilityId,
             path));
     }
 }

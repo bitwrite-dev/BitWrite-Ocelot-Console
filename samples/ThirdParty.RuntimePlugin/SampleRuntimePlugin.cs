@@ -4,8 +4,13 @@ using BitWrite.OcelotConsole.Plugin.Abstractions;
 
 namespace ThirdParty.RuntimePlugin;
 
-public sealed class SampleRuntimePlugin : IRuntimePlugin
+public sealed class SampleRuntimePlugin :
+    IRuntimePlugin,
+    IRuntimeLifecycle,
+    IRuntimeHealthContributor
 {
+    private bool _started;
+
     public PluginManifest Manifest { get; } = new()
     {
         ManifestVersion = "1.0",
@@ -13,48 +18,18 @@ public sealed class SampleRuntimePlugin : IRuntimePlugin
         Name = "Example Runtime Plugin",
         Version = "1.0.0",
         Publisher = "Example",
+        Group = PluginGroup.ServiceRoute,
         Compatibility = new PluginCompatibility
         {
             MinimumBitWriteVersion = "1.0.0",
             SupportedTargetFrameworks = ["net10.0"],
-            SupportedOcelotVersions = ["18.0.0"],
+            SupportedOcelotVersions = ["20.0.0"],
         },
-        Capabilities =
-        [
-            new PluginCapabilityDescriptor
-            {
-                Id = "com.example.runtime-plugin.handler",
-                Name = "Example downstream handler",
-                Type = CapabilityType.DelegatingHandler,
-                Host = PluginHost.GatewayRuntime,
-                ContractVersion = "1.0.0",
-                ConfigurationRequirement = ConfigurationRequirement.Optional,
-                ExecutionScope = ExecutionScope.Request,
-            },
-            new PluginCapabilityDescriptor
-            {
-                Id = "com.example.runtime-plugin.lifecycle",
-                Name = "Example lifecycle and health",
-                Type = CapabilityType.HostedService,
-                Host = PluginHost.GatewayRuntime,
-                ContractVersion = "1.0.0",
-                ConfigurationRequirement = ConfigurationRequirement.None,
-                ExecutionScope = ExecutionScope.Background,
-            },
-        ],
+        Provides = ["example.runtime.state"],
     };
 
-    public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-        [new ExampleHandlerCapability(), new ExampleLifecycleCapability()];
-}
-
-internal sealed class ExampleHandlerCapability : IRuntimeCapability
-{
-    public CapabilityId Id { get; } =
-        CapabilityId.Create("com.example.runtime-plugin.handler");
-
     public ValueTask<RuntimeOperationResult> ConfigureAsync(
-        RuntimeCapabilityRegistrationContext context,
+        RuntimePluginRegistrationContext context,
         CancellationToken cancellationToken)
     {
         context.Services.AddSingleton<RuntimeState>();
@@ -63,22 +38,6 @@ internal sealed class ExampleHandlerCapability : IRuntimeCapability
 
         return ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }
-}
-
-internal sealed class ExampleLifecycleCapability :
-    IRuntimeCapability,
-    IRuntimeLifecycle,
-    IRuntimeHealthContributor
-{
-    private bool _started;
-
-    public CapabilityId Id { get; } =
-        CapabilityId.Create("com.example.runtime-plugin.lifecycle");
-
-    public ValueTask<RuntimeOperationResult> ConfigureAsync(
-        RuntimeCapabilityRegistrationContext context,
-        CancellationToken cancellationToken) =>
-        ValueTask.FromResult(RuntimeOperationResult.NoOp);
 
     public ValueTask<RuntimeOperationResult> StartAsync(
         RuntimeLifecycleContext context,
@@ -103,7 +62,7 @@ internal sealed class ExampleLifecycleCapability :
             ? RuntimeHealthReport.Healthy
             : new RuntimeHealthReport(
                 RuntimeHealthStatus.Degraded,
-                "The lifecycle capability has not started."));
+                "The runtime plugin has not started."));
 }
 
 internal sealed class RuntimeState

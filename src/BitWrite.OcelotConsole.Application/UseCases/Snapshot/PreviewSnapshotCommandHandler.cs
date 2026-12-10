@@ -126,7 +126,7 @@ public class PreviewSnapshotCommandHandler
         {
             results.AddRange(ValidateRouteConflicts(routes));
             results.AddRange(ValidateReferences(routes, services));
-            results.AddRange(ValidateCapabilities(routes, ocelotVersion!));
+            results.AddRange(ValidateOcelotFeatures(routes, ocelotVersion!));
         }
 
         results.Add(ValidateNotEmpty(routes));
@@ -212,7 +212,7 @@ public class PreviewSnapshotCommandHandler
         ];
     }
 
-    private IEnumerable<ValidationResult> ValidateCapabilities(
+    private IEnumerable<ValidationResult> ValidateOcelotFeatures(
         IReadOnlyList<DomainRoute> routes,
         OcelotVersion ocelotVersion)
     {

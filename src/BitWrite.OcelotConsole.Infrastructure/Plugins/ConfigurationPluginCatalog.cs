@@ -42,7 +42,6 @@ public sealed class ConfigurationPluginCatalog : IConfigurationPluginCatalog
         var entries = new List<PluginDiscoveryEntry>();
         var accepted = new List<AcceptedPlugin>();
         var pluginIds = new Dictionary<string, string>(StringComparer.Ordinal);
-        var capabilityIds = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var candidate in discovered
             .OrderBy(plugin => plugin.AssemblyPath ?? string.Empty, StringComparer.Ordinal)
@@ -91,25 +90,7 @@ public sealed class ConfigurationPluginCatalog : IConfigurationPluginCatalog
                 continue;
             }
 
-            var duplicateCapability = FindDuplicateCapability(manifest, capabilityIds);
-            if (duplicateCapability is not null)
-            {
-                entries.Add(new PluginDiscoveryEntry(
-                    manifest,
-                    candidate.AssemblyPath,
-                    PluginDiscoveryState.Rejected,
-                    new[] { duplicateCapability }));
-                continue;
-            }
-
             pluginIds[pluginId] = candidate.AssemblyPath ?? string.Empty;
-            foreach (var capability in manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
-            {
-                if (capability.Id is not null)
-                {
-                    capabilityIds[capability.Id] = pluginId;
-                }
-            }
 
             accepted.Add(new AcceptedPlugin(
                 candidate.Plugin,
@@ -271,30 +252,6 @@ public sealed class ConfigurationPluginCatalog : IConfigurationPluginCatalog
         return diagnostics;
     }
 
-    private static PluginDiagnostic? FindDuplicateCapability(
-        PluginManifest manifest,
-        IReadOnlyDictionary<string, string> capabilityIds)
-    {
-        foreach (var capability in manifest.Capabilities ?? Array.Empty<PluginCapabilityDescriptor>())
-        {
-            if (capability.Id is null ||
-                !capabilityIds.TryGetValue(capability.Id, out var existingPluginId))
-            {
-                continue;
-            }
-
-            return new PluginDiagnostic(
-                PluginDiscoveryDiagnosticCodes.DuplicateCapabilityId,
-                DiagnosticSeverity.Error,
-                DiagnosticStage.Discovery,
-                $"Capability ID '{capability.Id}' is already declared by Plugin '{existingPluginId}'.",
-                PluginId.Create(manifest.Id!),
-                CapabilityId.Create(capability.Id),
-                "capabilities");
-        }
-
-        return null;
-    }
 
     private void LogDiscovery(ILogger<ConfigurationPluginCatalog>? logger)
     {

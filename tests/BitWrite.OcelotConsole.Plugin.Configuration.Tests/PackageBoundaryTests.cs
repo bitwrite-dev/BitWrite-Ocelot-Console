@@ -27,7 +27,7 @@ public sealed class PackageBoundaryTests
     public void PublicTypes_UseStableNamespace()
     {
         typeof(IConfigurationPlugin).Namespace.Should().Be("BitWrite.OcelotConsole.Plugin.Configuration");
-        typeof(IConfigurationCapability).Namespace.Should().Be("BitWrite.OcelotConsole.Plugin.Configuration");
+        typeof(IConfigurationPlugin).Namespace.Should().Be("BitWrite.OcelotConsole.Plugin.Configuration");
         typeof(ConfigurationTarget).Namespace.Should().Be("BitWrite.OcelotConsole.Plugin.Configuration");
         typeof(ConfigurationDocument).Namespace.Should().Be("BitWrite.OcelotConsole.Plugin.Configuration");
         typeof(ConfigurationValidationResult).Namespace.Should().Be("BitWrite.OcelotConsole.Plugin.Configuration");

@@ -3,7 +3,7 @@ using BitWrite.OcelotConsole.Plugin.Abstractions;
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// The controlled context used during Runtime Capability startup and shutdown.
+/// The controlled context used during Runtime Plugin startup and shutdown.
 /// </summary>
 /// <remarks>
 /// The context is valid only for the duration of the lifecycle call. The
@@ -17,7 +17,6 @@ public sealed record RuntimeLifecycleContext
     /// </summary>
     /// <param name="gateway">The Gateway identity.</param>
     /// <param name="pluginId">The Plugin identity.</param>
-    /// <param name="capabilityId">The Capability identity.</param>
     /// <param name="configuration">The effective Runtime configuration.</param>
     /// <param name="catalog">The active Runtime Plugin catalog.</param>
     /// <param name="diagnostics">The Runtime diagnostics sink.</param>
@@ -26,7 +25,6 @@ public sealed record RuntimeLifecycleContext
     public RuntimeLifecycleContext(
         GatewayIdentity gateway,
         PluginId pluginId,
-        CapabilityId capabilityId,
         RuntimeConfiguration configuration,
         IRuntimePluginCatalog catalog,
         IRuntimeDiagnostics diagnostics,
@@ -34,7 +32,6 @@ public sealed record RuntimeLifecycleContext
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(pluginId);
-        ArgumentNullException.ThrowIfNull(capabilityId);
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(diagnostics);
@@ -42,7 +39,6 @@ public sealed record RuntimeLifecycleContext
 
         Gateway = gateway;
         PluginId = pluginId;
-        CapabilityId = capabilityId;
         Configuration = configuration;
         Catalog = catalog;
         Diagnostics = diagnostics;
@@ -58,11 +54,6 @@ public sealed record RuntimeLifecycleContext
     /// The Plugin identity.
     /// </summary>
     public PluginId PluginId { get; }
-
-    /// <summary>
-    /// The Capability identity.
-    /// </summary>
-    public CapabilityId CapabilityId { get; }
 
     /// <summary>
     /// The effective Runtime configuration.

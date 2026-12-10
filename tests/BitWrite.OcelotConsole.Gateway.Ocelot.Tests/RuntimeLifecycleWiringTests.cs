@@ -57,7 +57,7 @@ public sealed class RuntimeLifecycleWiringTests
         var configuration = new ConfigurationBuilder().Build();
         services.AddBitWriteGateway(configuration);
         services.AddBitWritePlugin<LifecycleRuntimePlugin>();
-        LifecycleRuntimePlugin.Capability.Log.Clear();
+        LifecycleRuntimePlugin.Log.Clear();
 
         using var provider = services.BuildServiceProvider();
         var host = provider.GetServices<IHostedService>()
@@ -67,19 +67,19 @@ public sealed class RuntimeLifecycleWiringTests
         await host.StartAsync(CancellationToken.None);
         try
         {
-            LifecycleRuntimePlugin.Capability.Log.Should().Equal(
-                "configure:com.example.lifecycle-plugin.cap",
-                "start:com.example.lifecycle-plugin.cap");
+            LifecycleRuntimePlugin.Log.Should().Equal(
+                "configure:com.example.lifecycle-plugin",
+                "start:com.example.lifecycle-plugin");
         }
         finally
         {
             await host.StopAsync(CancellationToken.None);
         }
 
-        LifecycleRuntimePlugin.Capability.Log.Should().Equal(
-            "configure:com.example.lifecycle-plugin.cap",
-            "start:com.example.lifecycle-plugin.cap",
-            "stop:com.example.lifecycle-plugin.cap");
+        LifecycleRuntimePlugin.Log.Should().Equal(
+            "configure:com.example.lifecycle-plugin",
+            "start:com.example.lifecycle-plugin",
+            "stop:com.example.lifecycle-plugin");
     }
 
     [Fact]
@@ -122,9 +122,9 @@ public sealed class RuntimeLifecycleWiringTests
         identity.Environment.Should().NotBeNullOrWhiteSpace();
     }
 
-    private sealed class LifecycleRuntimePlugin : IRuntimePlugin
+    private sealed class LifecycleRuntimePlugin : IRuntimePlugin, IRuntimeLifecycle
     {
-        public static LifecycleCapability Capability { get; } = new();
+        public static List<string> Log { get; } = [];
 
         public PluginManifest Manifest { get; } = new()
         {
@@ -133,41 +133,20 @@ public sealed class RuntimeLifecycleWiringTests
             Name = "com.example.lifecycle-plugin",
             Version = "1.0.0",
             Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
             Compatibility = new PluginCompatibility
             {
                 MinimumBitWriteVersion = "1.0.0",
                 SupportedTargetFrameworks = ["net10.0"],
                 SupportedOcelotVersions = ["20.0.0"],
             },
-            Capabilities =
-            [
-                new PluginCapabilityDescriptor
-                {
-                    Id = "com.example.lifecycle-plugin.cap",
-                    Name = "com.example.lifecycle-plugin.cap",
-                    Type = CapabilityType.HostedService,
-                    Host = PluginHost.GatewayRuntime,
-                    ContractVersion = "1.0.0",
-                    ConfigurationRequirement = ConfigurationRequirement.None,
-                    ExecutionScope = ExecutionScope.Background,
-                },
-            ],
         };
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } = [Capability];
-    }
-
-    private sealed class LifecycleCapability : IRuntimeCapability, IRuntimeLifecycle
-    {
-        public List<string> Log { get; } = [];
-
-        public CapabilityId Id { get; } = CapabilityId.Create("com.example.lifecycle-plugin.cap");
-
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken)
         {
-            Log.Add("configure:com.example.lifecycle-plugin.cap");
+            Log.Add("configure:com.example.lifecycle-plugin");
             return ValueTask.FromResult(RuntimeOperationResult.NoOp);
         }
 
@@ -175,7 +154,7 @@ public sealed class RuntimeLifecycleWiringTests
             RuntimeLifecycleContext context,
             CancellationToken cancellationToken)
         {
-            Log.Add("start:com.example.lifecycle-plugin.cap");
+            Log.Add("start:com.example.lifecycle-plugin");
             return ValueTask.FromResult(RuntimeOperationResult.NoOp);
         }
 
@@ -183,12 +162,12 @@ public sealed class RuntimeLifecycleWiringTests
             RuntimeLifecycleContext context,
             CancellationToken cancellationToken)
         {
-            Log.Add("stop:com.example.lifecycle-plugin.cap");
+            Log.Add("stop:com.example.lifecycle-plugin");
             return ValueTask.FromResult(RuntimeOperationResult.NoOp);
         }
     }
 
-    private sealed class FailingLifecyclePlugin : IRuntimePlugin
+    private sealed class FailingLifecyclePlugin : IRuntimePlugin, IRuntimeLifecycle
     {
         public PluginManifest Manifest { get; } = new()
         {
@@ -197,44 +176,24 @@ public sealed class RuntimeLifecycleWiringTests
             Name = "com.example.failing-plugin",
             Version = "1.0.0",
             Publisher = "BitWrite Tests",
+            Group = PluginGroup.ServiceRoute,
             Compatibility = new PluginCompatibility
             {
                 MinimumBitWriteVersion = "1.0.0",
                 SupportedTargetFrameworks = ["net10.0"],
                 SupportedOcelotVersions = ["20.0.0"],
             },
-            Capabilities =
-            [
-                new PluginCapabilityDescriptor
-                {
-                    Id = "com.example.failing-plugin.cap",
-                    Name = "com.example.failing-plugin.cap",
-                    Type = CapabilityType.HostedService,
-                    Host = PluginHost.GatewayRuntime,
-                    ContractVersion = "1.0.0",
-                    ConfigurationRequirement = ConfigurationRequirement.None,
-                    ExecutionScope = ExecutionScope.Background,
-                },
-            ],
         };
 
-        public IReadOnlyList<IRuntimeCapability> RuntimeCapabilities { get; } =
-            [new FailingCapability()];
-    }
-
-    private sealed class FailingCapability : IRuntimeCapability, IRuntimeLifecycle
-    {
-        public CapabilityId Id { get; } = CapabilityId.Create("com.example.failing-plugin.cap");
-
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
-            RuntimeCapabilityRegistrationContext context,
+            RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken) =>
             ValueTask.FromResult(RuntimeOperationResult.NoOp);
 
         public ValueTask<RuntimeOperationResult> StartAsync(
             RuntimeLifecycleContext context,
             CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("the capability refuses to start");
+            throw new InvalidOperationException("the plugin refuses to start");
 
         public ValueTask<RuntimeOperationResult> StopAsync(
             RuntimeLifecycleContext context,

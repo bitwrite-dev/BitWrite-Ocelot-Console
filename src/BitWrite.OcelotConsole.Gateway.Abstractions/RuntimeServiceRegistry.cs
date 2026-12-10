@@ -4,7 +4,7 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
 /// A thread-safe buffer of service registrations requested by Runtime
-/// Capabilities.
+/// Plugins.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -64,7 +64,7 @@ public sealed class RuntimeServiceRegistry : IRuntimeServiceRegistry
                         PluginDiagnosticCodes.DuplicateRuntimeService,
                         DiagnosticSeverity.Error,
                         DiagnosticStage.Registration,
-                        $"Service type '{descriptor.ServiceType.FullName}' is already registered by a Runtime Capability. Service types must be unique across registered Capabilities."),
+                        $"Service type '{descriptor.ServiceType.FullName}' is already registered by a Runtime Plugin. Service types must be unique across registered Plugins."),
                 ]);
             }
 

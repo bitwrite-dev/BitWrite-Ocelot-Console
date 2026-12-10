@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// Optional health reporting for a Runtime Capability.
+/// Optional health reporting for a Runtime Plugin.
 /// </summary>
 /// <remarks>
 /// The host may call this concurrently with request processing. Implementations
@@ -11,7 +11,7 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 public interface IRuntimeHealthContributor
 {
     /// <summary>
-    /// Gets the current Capability health.
+    /// Gets the current Plugin health.
     /// </summary>
     /// <param name="context">The controlled health context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

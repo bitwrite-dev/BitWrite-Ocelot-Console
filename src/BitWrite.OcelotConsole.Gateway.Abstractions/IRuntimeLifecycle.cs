@@ -1,7 +1,7 @@
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
-/// Optional startup and shutdown behavior for a Runtime Capability.
+/// Optional startup and shutdown behavior for a Runtime Plugin.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,7 +18,7 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 public interface IRuntimeLifecycle
 {
     /// <summary>
-    /// Starts the Capability.
+    /// Starts the Plugin.
     /// </summary>
     /// <param name="context">The controlled lifecycle context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -28,7 +28,7 @@ public interface IRuntimeLifecycle
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Stops the Capability.
+    /// Stops the Plugin.
     /// </summary>
     /// <param name="context">The controlled lifecycle context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

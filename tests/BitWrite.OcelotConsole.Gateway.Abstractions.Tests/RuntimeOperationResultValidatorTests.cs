@@ -87,13 +87,11 @@ public sealed class RuntimeOperationResultValidatorTests
         var result = RuntimeOperationResultValidator.Validate(
             operation,
             TestData.PluginId,
-            TestData.CapabilityId,
             DiagnosticStage.Activation);
 
         result.Diagnostics.Should().ContainSingle();
         var diagnostic = result.Diagnostics[0];
         diagnostic.PluginId.Should().Be(TestData.PluginId);
-        diagnostic.CapabilityId.Should().Be(TestData.CapabilityId);
         diagnostic.Stage.Should().Be(DiagnosticStage.Activation);
         diagnostic.Severity.Should().Be(DiagnosticSeverity.Error);
     }

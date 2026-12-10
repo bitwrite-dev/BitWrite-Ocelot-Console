@@ -8,7 +8,7 @@ namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 /// <remarks>
 /// The exception carries every error diagnostic discovered during registration
 /// validation so an operator can fix all problems in one pass. Messages are
-/// secret-free and identify the Plugin and Capability identities involved.
+/// secret-free and identify the Plugin identities involved.
 /// </remarks>
 public sealed class RuntimePluginRegistrationException : Exception
 {
