@@ -17,6 +17,20 @@ public static class RedisKeyHelper
     /// </summary>
     public static string PluginActivationProfile(EnvironmentName environment) =>
         $"ocelot:plugin-activation:{environment.Value}";
+
+    /// <summary>
+    /// The committed revision of all Snapshot-affecting configuration, shared
+    /// per environment. Written atomically with every configuration mutation.
+    /// </summary>
+    public static string ConfigurationRevision(EnvironmentName environment) =>
+        $"ocelot:config-revision:{environment.Value}";
+
+    /// <summary>
+    /// The revision the last successful Snapshot captured. Pending changes are
+    /// exactly the revisions after this one.
+    /// </summary>
+    public static string LastCapturedRevision(EnvironmentName environment) =>
+        $"ocelot:config-revision:captured:{environment.Value}";
     public static string RuntimeCurrent(EnvironmentName environment) => $"ocelot:runtime:current:{environment.Value.ToLowerInvariant()}";
     /// <summary>
     /// One entry per configuration a gateway tried to apply, appended by the runtime.

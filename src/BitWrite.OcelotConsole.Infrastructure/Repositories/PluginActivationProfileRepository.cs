@@ -50,11 +50,34 @@ public class RedisPluginActivationProfileRepository :
             DateTimeOffset.Parse(document.UpdatedAt));
     }
 
+    public async Task MarkCapturedAsync(CancellationToken cancellationToken = default)
+    {
+        var profile = await GetAsync(cancellationToken);
+        if (!profile.IsDraft)
+        {
+            return;
+        }
+
+        profile.MarkAsCaptured();
+
+        // Capture acknowledgement does not bump the revision.
+        await StringSetAsync(
+            RedisKeyHelper.PluginActivationProfile(Environment),
+            RedisSerializer.Serialize(ToDocument(profile)));
+    }
+
     public async Task UpdateAsync(
         PluginActivationProfile profile,
         CancellationToken cancellationToken = default)
     {
-        var document = new ActivationProfileDocument(
+        await StringSetAndBumpRevisionAsync(
+            RedisKeyHelper.PluginActivationProfile(Environment),
+            RedisSerializer.Serialize(ToDocument(profile)));
+    }
+
+    private static ActivationProfileDocument ToDocument(PluginActivationProfile profile)
+    {
+        return new ActivationProfileDocument(
             profile.GlobalBindings
                 .Select(binding => new ActivationBindingDocument(binding.PluginId.Value, binding.Activation.ToString()))
                 .ToList(),
@@ -66,10 +89,6 @@ public class RedisPluginActivationProfileRepository :
             profile.IsDraft,
             profile.CreatedAt.ToString("O"),
             profile.UpdatedAt.ToString("O"));
-
-        await StringSetAsync(
-            RedisKeyHelper.PluginActivationProfile(Environment),
-            RedisSerializer.Serialize(document));
     }
 
     private static IEnumerable<PluginActivationBinding> ToBindings(

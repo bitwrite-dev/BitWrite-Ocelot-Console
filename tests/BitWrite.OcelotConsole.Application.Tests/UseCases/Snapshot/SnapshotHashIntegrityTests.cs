@@ -140,7 +140,9 @@ public class SnapshotHashIntegrityTests
             capabilities.Object, canonicalizer.Object, systemSettings.Object,
             integrityVerifier.Object, allocator.Object,
             dispatcher.Object,
-            pluginRepository.Object);
+            pluginRepository.Object,
+            Mock.Of<IPluginActivationProfileRepository>(),
+            PendingRevisionStore());
     }
 
     private static SnapshotAggregate PersistedSnapshot(Mock<ISnapshotRepository> snapshots) =>
@@ -210,5 +212,18 @@ public class SnapshotHashIntegrityTests
         var expected = canonicalizer.CanonicalizeJson(SampleConfiguration());
 
         persisted.Content.Should().Be(expected);
+    }
+
+    private static IConfigurationRevisionStore PendingRevisionStore()
+    {
+        var store = new Mock<IConfigurationRevisionStore>();
+        store.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(1));
+        store.Setup(r => r.GetLastCapturedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.Initial);
+        store.Setup(r => r.AcknowledgeAsync(
+                It.IsAny<ConfigurationRevision>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return store.Object;
     }
 }

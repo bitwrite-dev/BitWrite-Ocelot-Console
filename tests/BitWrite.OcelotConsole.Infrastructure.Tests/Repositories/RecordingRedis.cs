@@ -29,6 +29,8 @@ internal sealed class RecordingRedis
     {
         Database = new Mock<IDatabase>(MockBehavior.Loose);
 
+        RevisionScriptEmulator.Setup(Database, _hashes, _strings);
+
         Database.Setup(d => d.HashSetAsync(It.IsAny<RedisKey>(), It.IsAny<HashEntry[]>(), It.IsAny<CommandFlags>()))
             .Returns<RedisKey, HashEntry[], CommandFlags>((key, entries, _) =>
             {

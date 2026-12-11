@@ -190,7 +190,7 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
             new("UpdatedAt", route.UpdatedAt.ToString("O"))
         };
 
-        await SetHashAsync(key, entries);
+        await SetHashAndBumpRevisionAsync(key, entries);
         await SetAddAsync(RedisKeyHelper.IndexRoutes(Environment), route.Id.Value.ToString());
 
         // Update service-route index
@@ -199,6 +199,14 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         // Update route signature index
         var signature = route.RouteKey.ToSignature();
         await StringSetAsync(RedisKeyHelper.IndexRouteSignature(signature, Environment), route.Id.Value.ToString());
+    }
+
+    public async Task MarkCapturedAsync(RouteId id, CancellationToken cancellationToken = default)
+    {
+        // Only the pending flag changes; the revision is deliberately not bumped.
+        await SetHashAsync(
+            RedisKeyHelper.Route(id, Environment),
+            [new("IsDraft", "False")]);
     }
 
     public async Task UpdateAsync(Route route, CancellationToken cancellationToken = default)
@@ -240,7 +248,7 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         if (route != null)
         {
             var key = RedisKeyHelper.Route(id, Environment);
-            await DeleteAsync(key);
+            await DeleteAndBumpRevisionAsync(key);
             await SetRemoveAsync(RedisKeyHelper.IndexRoutes(Environment), id.Value.ToString());
             await SetRemoveAsync(RedisKeyHelper.IndexServiceRoutes(route.ServiceId, Environment), id.Value.ToString());
             var signature = route.RouteKey.ToSignature();

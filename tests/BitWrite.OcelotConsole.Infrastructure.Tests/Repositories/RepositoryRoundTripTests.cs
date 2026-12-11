@@ -72,6 +72,8 @@ public class RepositoryRoundTripTests
         _db.Setup(d => d.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
             .Returns<RedisKey, CommandFlags>((key, _) =>
                 Task.FromResult(_strings.Remove(key.ToString()!)));
+
+        RevisionScriptEmulator.Setup(_db, _store, _strings);
     }
 
 
@@ -208,9 +210,13 @@ public class RepositoryRoundTripTests
         route.UpdateKey("new-key");
 
         // Fail only the hash write for this route.
-        _db.Setup(d => d.HashSetAsync(
-                It.Is<RedisKey>(key => key.ToString()!.EndsWith(route.Id.Value.ToString(), StringComparison.Ordinal)),
-                It.IsAny<HashEntry[]>(),
+        // Persistence now runs through the revision-tracked Lua script. Fail only
+        // this route's record write, so the later claim assertions still run.
+        _db.Setup(d => d.ScriptEvaluateAsync(
+                It.IsAny<string>(),
+                It.Is<RedisKey[]>(keys => keys[0].ToString()!.EndsWith(
+                    route.Id.Value.ToString(), StringComparison.Ordinal)),
+                It.IsAny<RedisValue[]>(),
                 It.IsAny<CommandFlags>()))
             .ThrowsAsync(new InvalidOperationException("storage unavailable"));
 

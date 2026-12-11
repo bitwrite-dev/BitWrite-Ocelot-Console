@@ -33,6 +33,8 @@ public class CreateSnapshotCommandHandler
     private readonly ISnapshotVersionAllocator _versionAllocator;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly IPluginRepository _pluginRepository;
+    private readonly IPluginActivationProfileRepository _activationProfileRepository;
+    private readonly IConfigurationRevisionStore _revisionStore;
 
     public CreateSnapshotCommandHandler(
         IGlobalConfigurationRepository globalConfigRepository,
@@ -48,7 +50,9 @@ public class CreateSnapshotCommandHandler
         ISnapshotIntegrityVerifier integrityVerifier,
         ISnapshotVersionAllocator versionAllocator,
         IDomainEventDispatcher eventDispatcher,
-        IPluginRepository pluginRepository)
+        IPluginRepository pluginRepository,
+        IPluginActivationProfileRepository activationProfileRepository,
+        IConfigurationRevisionStore revisionStore)
     {
         _globalConfigRepository = globalConfigRepository;
         _routeRepository = routeRepository;
@@ -64,6 +68,8 @@ public class CreateSnapshotCommandHandler
         _versionAllocator = versionAllocator;
         _eventDispatcher = eventDispatcher;
         _pluginRepository = pluginRepository;
+        _activationProfileRepository = activationProfileRepository;
+        _revisionStore = revisionStore;
     }
 
     public async Task<SnapshotVersion> HandleAsync(CreateSnapshotCommand command, CancellationToken cancellationToken = default)
@@ -74,20 +80,35 @@ public class CreateSnapshotCommandHandler
         var services = await _serviceRepository.GetAllAsync(cancellationToken);
         var plugins = await _pluginRepository.GetAllAsync(cancellationToken);
 
-        // 1.5. Guard: refuse to create a snapshot when nothing is a draft.
-        // A snapshot is meant to seal *pending* management state. If every route,
-        // service and the global configuration are already captured, there is
-        // nothing new to seal and creating a snapshot would just produce a
-        // duplicate of the last one.
-        var hasAnyDraft =
-            routes.Any(r => r.IsDraft) ||
-            services.Any(s => s.IsDraft) ||
-            globalConfig.IsDraft;
+        // 1.5. Guard: refuse to create a snapshot when nothing is pending.
+        //
+        // The committed configuration revision is the authority: every
+        // Snapshot-affecting mutation (Route, Service, GlobalConfiguration,
+        // Plugin registration/enablement/configuration, bindings, activation,
+        // ordering) bumps it, so Plugin-only changes are eligible even when the
+        // Ocelot document would be unchanged.
+        var capturedRevision = await _revisionStore.GetCurrentAsync(cancellationToken);
+        var lastCapturedRevision = await _revisionStore.GetLastCapturedAsync(cancellationToken);
 
-        if (!hasAnyDraft)
+        // Migration only: data written before revision tracking has no revision,
+        // so its IsDraft flags are the only pending signal.
+        var legacyPending = false;
+        if (capturedRevision.Value == 0)
+        {
+            var activationProfile =
+                await _activationProfileRepository.GetAsync(cancellationToken);
+
+            legacyPending =
+                routes.Any(r => r.IsDraft) ||
+                services.Any(s => s.IsDraft) ||
+                globalConfig.IsDraft ||
+                activationProfile?.IsDraft == true;
+        }
+
+        if (capturedRevision.Value <= lastCapturedRevision.Value && !legacyPending)
         {
             throw new InvalidOperationException(
-                "No draft changes to capture. Create a snapshot only after creating or editing at least one route, service, or the global configuration.");
+                "No pending changes to capture. Create a snapshot only after a change to a route, service, global configuration, or Plugin state.");
         }
 
         // Convert to RouteConfiguration for ConfigurationBuilder
@@ -222,29 +243,32 @@ public class CreateSnapshotCommandHandler
 
         // 7.5 Clear the pending-capture flag on everything the snapshot sealed.
         //
-        // A snapshot is built from the whole management state, so one seal
-        // captures every route, service and the settings: "not draft" afterwards
-        // is a fact about the content, not a rating of it. An edit re-flags
-        // exactly the entity that moved, which is what lets the create page say
-        // what is still pending rather than offering a silent re-seal.
+        // 7.5. Acknowledge the captured revision.
         //
-        // Cleared only after the snapshot itself is stored, so a failed seal
-        // leaves the state flagged as pending instead of claiming a capture that
-        // does not exist.
-        foreach (var route in routes)
-        {
-            route.MarkAsCaptured();
-            await _routeRepository.UpdateAsync(route, cancellationToken);
-        }
+        // The acknowledgement is a compare-and-set: it applies only when the
+        // committed revision is still the one this snapshot started from. A
+        // concurrent edit advances the revision, so a stale snapshot cannot
+        // clear it and that newer change stays pending for the next snapshot.
+        // The pending flags are display state and are cleared only when the
+        // acknowledgement applied; the acknowledgement writes do not bump the
+        // revision themselves.
+        var acknowledged = await _revisionStore.AcknowledgeAsync(capturedRevision, cancellationToken);
 
-        foreach (var service in services)
+        if (acknowledged)
         {
-            service.MarkAsCaptured();
-            await _serviceRepository.UpdateAsync(service, cancellationToken);
-        }
+            foreach (var route in routes)
+            {
+                await _routeRepository.MarkCapturedAsync(route.Id, cancellationToken);
+            }
 
-        globalConfig.MarkAsCaptured();
-        await _globalConfigRepository.UpdateAsync(globalConfig, cancellationToken);
+            foreach (var service in services)
+            {
+                await _serviceRepository.MarkCapturedAsync(service.Id, cancellationToken);
+            }
+
+            await _globalConfigRepository.MarkCapturedAsync(cancellationToken);
+            await _activationProfileRepository.MarkCapturedAsync(cancellationToken);
+        }
 
         // 8. Raise domain event
         var createdEvent = new SnapshotCreated(version, hash, command.InitiatedBy);

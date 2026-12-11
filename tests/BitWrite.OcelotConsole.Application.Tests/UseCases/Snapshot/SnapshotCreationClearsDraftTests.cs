@@ -53,12 +53,9 @@ public class SnapshotCreationClearsDraftTests
 
         // The aggregates are mutated in place, so what the repositories were
         // handed afterwards is what the next read will return.
-        routes.Verify(r => r.UpdateAsync(
-            It.Is<RouteAggregate>(x => !x.IsDraft), It.IsAny<CancellationToken>()), Times.Once);
-        services.Verify(r => r.UpdateAsync(
-            It.Is<ServiceAggregate>(x => !x.IsDraft), It.IsAny<CancellationToken>()), Times.Once);
-        globalConfigs.Verify(r => r.UpdateAsync(
-            It.Is<GlobalConfigAggregate>(x => !x.IsDraft), It.IsAny<CancellationToken>()), Times.Once);
+        routes.Verify(r => r.MarkCapturedAsync(route.Id, It.IsAny<CancellationToken>()), Times.Once);
+        services.Verify(r => r.MarkCapturedAsync(service.Id, It.IsAny<CancellationToken>()), Times.Once);
+        globalConfigs.Verify(r => r.MarkCapturedAsync(It.IsAny<CancellationToken>()), Times.Once);
 
         // And the snapshot itself was stored, so the clearing is a consequence of
         // a real capture rather than of reaching the handler.
@@ -97,13 +94,240 @@ public class SnapshotCreationClearsDraftTests
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => handler.HandleAsync(new CreateSnapshotCommand("admin")));
 
-        routes.Verify(r => r.UpdateAsync(It.IsAny<RouteAggregate>(), It.IsAny<CancellationToken>()), Times.Never);
-        services.Verify(r => r.UpdateAsync(It.IsAny<ServiceAggregate>(), It.IsAny<CancellationToken>()), Times.Never);
+        routes.Verify(r => r.MarkCapturedAsync(It.IsAny<RouteIdValue>(), It.IsAny<CancellationToken>()), Times.Never);
+        services.Verify(r => r.MarkCapturedAsync(It.IsAny<ServiceIdValue>(), It.IsAny<CancellationToken>()), Times.Never);
         globalConfigs.Verify(
-            r => r.UpdateAsync(It.IsAny<GlobalConfigAggregate>(), It.IsAny<CancellationToken>()), Times.Never);
+            r => r.MarkCapturedAsync(It.IsAny<CancellationToken>()), Times.Never);
 
         // Still flagged, because nothing captured it.
         route.IsDraft.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AChangeAfterTheCapture_LeavesTheStatePending()
+    {
+        // The acknowledgement is a compare-and-set: a concurrent edit advanced
+        // the revision, so the stale capture must not clear anything.
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+
+        var revision = new Mock<IConfigurationRevisionStore>();
+        revision.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(2));
+        revision.Setup(r => r.GetLastCapturedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(1));
+        revision.Setup(r => r.AcknowledgeAsync(It.IsAny<ConfigurationRevision>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var (handler, routes, services, globalConfigs, _) = BuildHandler(
+            route,
+            ServiceAggregate.Create("orders"),
+            GlobalConfigAggregate.Create(),
+            revision: revision.Object);
+
+        await handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        routes.Verify(r => r.MarkCapturedAsync(It.IsAny<RouteIdValue>(), It.IsAny<CancellationToken>()), Times.Never);
+        services.Verify(r => r.MarkCapturedAsync(It.IsAny<ServiceIdValue>(), It.IsAny<CancellationToken>()), Times.Never);
+        globalConfigs.Verify(r => r.MarkCapturedAsync(It.IsAny<CancellationToken>()), Times.Never);
+        // The snapshot itself is still produced.
+        route.IsDraft.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task APluginOnlyChange_MakesTheSnapshotEligible()
+    {
+        // Nothing is draft: the pending signal is the revision alone, which is
+        // what a Plugin-only change produces even when ocelot.json is unchanged.
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+        route.MarkAsCaptured();
+        var service = ServiceAggregate.Create("orders");
+        service.MarkAsCaptured();
+        var globalConfig = GlobalConfigAggregate.Create();
+        globalConfig.MarkAsCaptured();
+
+        var revision = new Mock<IConfigurationRevisionStore>();
+        revision.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(2));
+        revision.Setup(r => r.GetLastCapturedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(1));
+        revision.Setup(r => r.AcknowledgeAsync(It.IsAny<ConfigurationRevision>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var (handler, _, _, _, snapshots) = BuildHandler(
+            route, service, globalConfig, revision: revision.Object);
+
+        await handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        snapshots.Invocations.Should().Contain(invocation =>
+            invocation.Method.Name == nameof(ISnapshotRepository.AddAsync));
+    }
+
+    [Fact]
+    public async Task WhenTheRevisionIsAlreadyCaptured_NothingIsEligible()
+    {
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+        route.MarkAsCaptured();
+        var service = ServiceAggregate.Create("orders");
+        service.MarkAsCaptured();
+        var globalConfig = GlobalConfigAggregate.Create();
+        globalConfig.MarkAsCaptured();
+
+        var revision = new Mock<IConfigurationRevisionStore>();
+        revision.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(1));
+        revision.Setup(r => r.GetLastCapturedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(1));
+
+        var (handler, _, _, _, _) = BuildHandler(
+            route, service, globalConfig, revision: revision.Object);
+
+        var act = () => handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*pending*");
+    }
+
+    [Fact]
+    public async Task LegacyDrafts_WithZeroRevision_RemainEligible()
+    {
+        // Data written before revision tracking: revision 0 and IsDraft is the
+        // only pending signal.
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+
+        var (handler, _, _, _, snapshots) = BuildHandler(
+            route,
+            ServiceAggregate.Create("orders"),
+            GlobalConfigAggregate.Create(),
+            revision: RevisionStore(current: 0, captured: 0).Object);
+
+        await handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        snapshots.Invocations.Should().Contain(invocation =>
+            invocation.Method.Name == nameof(ISnapshotRepository.AddAsync));
+    }
+
+    [Fact]
+    public async Task LegacyCapturedState_WithZeroRevision_IsNotEligible()
+    {
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+        route.MarkAsCaptured();
+        var service = ServiceAggregate.Create("orders");
+        service.MarkAsCaptured();
+        var globalConfig = GlobalConfigAggregate.Create();
+        globalConfig.MarkAsCaptured();
+
+        var (handler, _, _, _, _) = BuildHandler(
+            route, service, globalConfig, revision: RevisionStore(current: 0, captured: 0).Object);
+
+        var act = () => handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*pending*");
+    }
+
+    [Fact]
+    public async Task TheFirstMutationAfterMigration_MakesTheSnapshotEligible()
+    {
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+        route.MarkAsCaptured();
+        var service = ServiceAggregate.Create("orders");
+        service.MarkAsCaptured();
+        var globalConfig = GlobalConfigAggregate.Create();
+        globalConfig.MarkAsCaptured();
+
+        // A mutation after the revision started: 1 > 0 even with no draft flags.
+        var (handler, _, _, _, snapshots) = BuildHandler(
+            route, service, globalConfig, revision: RevisionStore(current: 1, captured: 0).Object);
+
+        await handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        snapshots.Invocations.Should().Contain(invocation =>
+            invocation.Method.Name == nameof(ISnapshotRepository.AddAsync));
+    }
+
+    [Fact]
+    public async Task TheFirstSuccessfulSnapshotAfterMigration_AcknowledgesTheZeroRevision()
+    {
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+        var revision = RevisionStore(current: 0, captured: 0);
+
+        var (handler, _, _, _, _) = BuildHandler(
+            route,
+            ServiceAggregate.Create("orders"),
+            GlobalConfigAggregate.Create(),
+            revision: revision.Object);
+
+        await handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        revision.Verify(
+            r => r.AcknowledgeAsync(
+                It.Is<ConfigurationRevision>(value => value.Value == 0),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task AFailedSnapshotDuringMigration_LeavesPendingChanges()
+    {
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+
+        var (handler, routes, _, _, _) = BuildHandler(
+            route,
+            ServiceAggregate.Create("orders"),
+            GlobalConfigAggregate.Create(),
+            snapshotsFail: true,
+            revision: RevisionStore(current: 0, captured: 0).Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => handler.HandleAsync(new CreateSnapshotCommand("admin")));
+
+        routes.Verify(
+            r => r.MarkCapturedAsync(It.IsAny<RouteIdValue>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        route.IsDraft.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AFailureClearingTheFlag_AfterAcknowledge_DoesNotCaptureANewerRevision()
+    {
+        var route = ARoute(ServiceIdValue.New(), "/api/orders");
+        var revision = RevisionStore(current: 2, captured: 1);
+
+        var (handler, routes, _, _, _) = BuildHandler(
+            route,
+            ServiceAggregate.Create("orders"),
+            GlobalConfigAggregate.Create(),
+            revision: revision.Object);
+        routes.Setup(r => r.MarkCapturedAsync(It.IsAny<RouteIdValue>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("storage unavailable"));
+
+        var act = () => handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+
+        // The acknowledgement happened for the captured revision only; the later
+        // revision is not marked captured.
+        revision.Verify(
+            r => r.AcknowledgeAsync(
+                It.Is<ConfigurationRevision>(value => value.Value == 2),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        revision.Verify(
+            r => r.AcknowledgeAsync(
+                It.Is<ConfigurationRevision>(value => value.Value > 2),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    private static Mock<IConfigurationRevisionStore> RevisionStore(long current, long captured)
+    {
+        var revision = new Mock<IConfigurationRevisionStore>();
+        revision.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(current));
+        revision.Setup(r => r.GetLastCapturedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(captured));
+        revision.Setup(r => r.AcknowledgeAsync(It.IsAny<ConfigurationRevision>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return revision;
     }
 
     /// <summary>
@@ -123,7 +347,8 @@ public class SnapshotCreationClearsDraftTests
             RouteAggregate route,
             ServiceAggregate service,
             GlobalConfigAggregate globalConfig,
-            bool snapshotsFail = false)
+            bool snapshotsFail = false,
+            IConfigurationRevisionStore? revision = null)
     {
         var snapshots = new Mock<ISnapshotRepository>();
         if (snapshotsFail)
@@ -232,7 +457,9 @@ public class SnapshotCreationClearsDraftTests
             integrityVerifier.Object,
             allocator.Object,
             new Mock<IDomainEventDispatcher>().Object,
-            pluginRepository.Object);
+            pluginRepository.Object,
+            Mock.Of<IPluginActivationProfileRepository>(),
+            revision ?? PendingRevisionStore());
 
         return (handler, routes, services, globalConfigs, snapshots);
     }
@@ -241,4 +468,17 @@ public class SnapshotCreationClearsDraftTests
         (SnapshotAggregate)snapshots.Invocations
             .Single(i => i.Method.Name == nameof(ISnapshotRepository.AddAsync))
             .Arguments[0]!;
+
+    private static IConfigurationRevisionStore PendingRevisionStore()
+    {
+        var store = new Mock<IConfigurationRevisionStore>();
+        store.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(1));
+        store.Setup(r => r.GetLastCapturedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.Initial);
+        store.Setup(r => r.AcknowledgeAsync(
+                It.IsAny<ConfigurationRevision>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return store.Object;
+    }
 }
