@@ -118,7 +118,8 @@ public class RouteAggregateTests
             HttpMethod.Get,
             UpstreamPath.From("/api/users"),
             serviceId,
-            targets);
+            targets,
+            key: $"route-{Guid.NewGuid():N}");
 
         route.Id.Should().NotBeNull();
         route.Method.Should().Be(HttpMethod.Get);
@@ -134,7 +135,8 @@ public class RouteAggregateTests
             HttpMethod.Get,
             UpstreamPath.From("/api/users"),
             ServiceId.New(),
-            new List<DownstreamTarget>());
+            new List<DownstreamTarget>(),
+            key: $"route-{Guid.NewGuid():N}");
 
         act.Should().Throw<DomainException>();
     }
@@ -146,7 +148,8 @@ public class RouteAggregateTests
             HttpMethod.Get,
             UpstreamPath.From("/api/users"),
             ServiceId.New(),
-            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) });
+            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) },
+            key: $"route-{Guid.NewGuid():N}");
 
         route.DomainEvents.Should().HaveCount(1);
         route.DomainEvents[0].Should().BeOfType<RouteCreated>();
@@ -244,7 +247,8 @@ public class RouteAggregateTests
             HttpMethod.Get,
             UpstreamPath.From("/api/users"),
             ServiceId.New(),
-            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) });
+            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) },
+            key: $"route-{Guid.NewGuid():N}");
     }
 }
 

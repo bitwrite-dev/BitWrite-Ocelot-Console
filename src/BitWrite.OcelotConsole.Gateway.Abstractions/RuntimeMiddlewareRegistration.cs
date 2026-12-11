@@ -1,3 +1,5 @@
+using BitWrite.OcelotConsole.Plugin.Abstractions;
+
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
@@ -25,6 +27,15 @@ public sealed record RuntimeMiddlewareRegistration
         GatewayPipelineStage stage,
         Type middlewareType,
         int order = 0)
+        : this(stage, middlewareType, order, null)
+    {
+    }
+
+    private RuntimeMiddlewareRegistration(
+        GatewayPipelineStage stage,
+        Type middlewareType,
+        int order,
+        PluginId? ownerPluginId)
     {
         ArgumentNullException.ThrowIfNull(middlewareType);
 
@@ -42,6 +53,7 @@ public sealed record RuntimeMiddlewareRegistration
         Stage = stage;
         MiddlewareType = middlewareType;
         Order = order;
+        OwnerPluginId = ownerPluginId;
     }
 
     /// <summary>
@@ -55,7 +67,19 @@ public sealed record RuntimeMiddlewareRegistration
     public Type MiddlewareType { get; }
 
     /// <summary>
-    /// The relative order within the stage.
+    /// The relative order within the stage, interpreted by the host as the
+    /// intra-Plugin order of this owning Plugin's components.
     /// </summary>
     public int Order { get; }
+
+    /// <summary>
+    /// The Plugin that registered this middleware, or null for host-owned entries.
+    /// </summary>
+    internal PluginId? OwnerPluginId { get; }
+
+    internal RuntimeMiddlewareRegistration WithOwner(PluginId ownerPluginId)
+    {
+        ArgumentNullException.ThrowIfNull(ownerPluginId);
+        return new RuntimeMiddlewareRegistration(Stage, MiddlewareType, Order, ownerPluginId);
+    }
 }

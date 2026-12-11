@@ -23,6 +23,7 @@ public class RouteFeaturePersistenceTests
 {
     private readonly Mock<IDatabase> _db = new();
     private readonly Dictionary<string, HashEntry[]> _store = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _strings = new(StringComparer.Ordinal);
 
     public RouteFeaturePersistenceTests()
     {
@@ -39,7 +40,34 @@ public class RouteFeaturePersistenceTests
                 Task.FromResult(_store.TryGetValue(key.ToString()!, out var entries)
                     ? entries
                     : Array.Empty<HashEntry>()));
+
+        // The Route.Key uniqueness claim is a string key written with SET NX.
+        _db.Setup(d => d.StringSetAsync(
+                It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan?>(),
+                It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
+            .Returns<RedisKey, RedisValue, Nullable<TimeSpan>, bool, When, CommandFlags>((key, value, _, _, when, _) =>
+            {
+                var name = key.ToString()!;
+                if (when == When.NotExists && _strings.ContainsKey(name))
+                {
+                    return Task.FromResult(false);
+                }
+
+                _strings[name] = value.ToString()!;
+                return Task.FromResult(true);
+            });
+
+        _db.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+            .Returns<RedisKey, CommandFlags>((key, _) =>
+                Task.FromResult(_strings.TryGetValue(key.ToString()!, out var value)
+                    ? (RedisValue)value
+                    : RedisValue.Null));
+
+        _db.Setup(d => d.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+            .Returns<RedisKey, CommandFlags>((key, _) =>
+                Task.FromResult(_strings.Remove(key.ToString()!)));
     }
+
 
     private RedisRouteRepository NewRoutes()
     {
@@ -403,7 +431,7 @@ public class RouteFeaturePersistenceTests
             UpstreamPath.From("/api/orders/{orderId}"),
             route.ServiceId,
             new List<DownstreamTarget> { DownstreamTarget.Create("https", "orders.internal.example.com", 443) },
-            key: null,
+            key: route.Key,
             host: null,
             authenticationOptions: null,
             rateLimitOptions: null,

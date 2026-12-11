@@ -98,7 +98,8 @@ public class CreateSnapshotCommandHandler
             routeConfigs,
             MapToGlobalConfiguration(globalConfig),
             (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion!,
-            plugins);
+            plugins,
+            services);
 
         // 3. 5 Validation Layers
         // 3.1 Domain Validation - each aggregate validates itself

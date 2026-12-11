@@ -15,7 +15,8 @@ public interface IConfigurationBuilder
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfig globalConfig,
         OcelotVersion ocelotVersion,
-        IReadOnlyList<DomainPlugin>? plugins = null);
+        IReadOnlyList<DomainPlugin>? plugins = null,
+        IReadOnlyList<Service>? services = null);
 
     ConfigurationHash CalculateConfigurationHash(OcelotConfiguration configuration);
 }

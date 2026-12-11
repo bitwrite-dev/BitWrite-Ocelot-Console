@@ -2,6 +2,7 @@ using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.FeatureConfig;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using HttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 
@@ -17,7 +18,7 @@ public class Route
     private readonly List<DownstreamTarget> _downstreamTargets = new();
 
     public RouteId Id { get; private set; } = null!;
-    public string? Key { get; private set; }
+    public string Key { get; private set; } = string.Empty;
     public string? Host { get; private set; }
     public HttpMethod Method { get; private set; } = default!;
     public UpstreamPath UpstreamPath { get; private set; } = default!;
@@ -164,7 +165,7 @@ public class Route
         UpstreamPath upstreamPath,
         ServiceId serviceId,
         IReadOnlyList<DownstreamTarget> downstreamTargets,
-        string? key = null,
+        string key,
         string? host = null,
         string correlationId = "",
         DownstreamPathTemplate? downstreamTemplate = null,
@@ -189,7 +190,7 @@ public class Route
             Method = method,
             UpstreamPath = upstreamPath,
             ServiceId = serviceId,
-            Key = key?.Trim(),
+            Key = NormalizeKey(key),
             Host = host?.ToLowerInvariant().Trim(),
             IsEnabled = true,
             IsDraft = true,
@@ -263,7 +264,7 @@ public class Route
             Method = method,
             UpstreamPath = upstreamPath,
             ServiceId = serviceId,
-            Key = key?.Trim(),
+            Key = NormalizeKey(key),
             Host = host?.ToLowerInvariant().Trim(),
             IsEnabled = isEnabled,
             IsDraft = isDraft,
@@ -492,9 +493,9 @@ public class Route
     /// <summary>
     /// Updates the route key.
     /// </summary>
-    public void UpdateKey(string? key)
+    public void UpdateKey(string key)
     {
-        Key = key?.Trim();
+        Key = NormalizeKey(key);
         MarkDirty();
     }
 
@@ -563,7 +564,7 @@ public class Route
         _downstreamTargets.Clear();
         _downstreamTargets.AddRange(downstreamTargets);
 
-        Key = key?.Trim();
+        Key = NormalizeKey(key);
         Host = host?.ToLowerInvariant().Trim();
 
         AuthenticationOptions = authenticationOptions;
@@ -758,6 +759,14 @@ public class Route
         _domainEvents.Clear();
     }
 
+    private static string NormalizeKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            throw new DomainException("Route key is required", "INVALID_ROUTE_KEY");
+
+        return key.Trim();
+    }
+
     /// <summary>
     /// Replaces the Plugins bound to this route.
     /// </summary>
@@ -772,6 +781,8 @@ public class Route
                     throw new DomainException("A plugin binding must name a plugin", "INVALID_PLUGIN_BINDING");
                 if (_pluginBindings.Any(b => b.PluginId.Value == binding.PluginId.Value))
                     throw new DomainException($"Plugin '{binding.PluginId.Value}' is already bound to this route", "DUPLICATE_PLUGIN_BINDING");
+                if (!Enum.IsDefined(binding.Activation))
+                    throw new DomainException($"Activation state '{binding.Activation}' is not supported", "INVALID_ACTIVATION_STATE");
                 _pluginBindings.Add(binding);
             }
         }
@@ -784,13 +795,25 @@ public class Route
 /// A Plugin bound to a route.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <see cref="Required"/> is reference-availability semantics only: whether a
+/// missing or disabled target is an error or a warning. It is not activation
+/// and not a configuration requirement.
+/// </para>
+/// <para>
+/// <see cref="Activation"/> is the Route-scope activation decision
+/// (<c>Inherit</c>, <c>Enabled</c>, <c>Disabled</c>), independent of both
+/// <see cref="Required"/> and <see cref="Configuration"/>.
+/// </para>
+/// <para>
 /// <see cref="Configuration"/> is an optional per-route override. When it is
-/// present it takes precedence over the Plugin's own configuration, so two
-/// routes can bind the same Plugin with different values (for example a
-/// different rate limit). When it is absent the Plugin's own configuration is
-/// used.
+/// present it takes precedence over the Service-level and Plugin-wide
+/// configuration, so two routes can bind the same Plugin with different values
+/// (for example a different rate limit).
+/// </para>
 /// </remarks>
 public sealed record PluginBinding(
     PluginId PluginId,
     bool Required = true,
-    string? Configuration = null);
+    string? Configuration = null,
+    PluginActivation Activation = PluginActivation.Inherit);

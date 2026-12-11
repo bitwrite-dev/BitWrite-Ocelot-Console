@@ -69,7 +69,7 @@ public sealed class UnsupportedDelegatingHandlerContributionTests
     {
         var configuration = new ConfigurationBuilder().Build();
 
-        return Host.CreateDefaultBuilder()
+        return Host.CreateDefaultBuilder().UseEnvironment("Development")
             .ConfigureWebHostDefaults(web =>
             {
                 web.UseTestServer();

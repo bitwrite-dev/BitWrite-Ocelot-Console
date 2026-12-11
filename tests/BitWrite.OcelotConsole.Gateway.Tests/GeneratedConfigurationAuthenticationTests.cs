@@ -196,7 +196,7 @@ public sealed class GeneratedConfigurationAuthenticationTests
 
     private static async Task<IHost> StartGatewayAsync(int port, IConfiguration configuration)
     {
-        var gateway = Host.CreateDefaultBuilder()
+        var gateway = Host.CreateDefaultBuilder().UseEnvironment("Development")
             .ConfigureWebHostDefaults(web =>
             {
                 web.UseUrls($"http://127.0.0.1:{port}");
@@ -223,7 +223,7 @@ public sealed class GeneratedConfigurationAuthenticationTests
 
     private static async Task<IHost> StartDownstreamAsync(int port)
     {
-        var downstream = Host.CreateDefaultBuilder()
+        var downstream = Host.CreateDefaultBuilder().UseEnvironment("Development")
             .ConfigureWebHostDefaults(web =>
             {
                 web.UseUrls($"http://127.0.0.1:{port}");

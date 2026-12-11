@@ -61,7 +61,8 @@ public class PreviewSnapshotCommandHandlerTests
         OcelotHttpMethod.Parse("GET"),
         UpstreamPath.From("/api/orders"),
         ServiceId.From(Guid.NewGuid()),
-        [DownstreamTarget.Create("http", "localhost", 5001)]);
+        [DownstreamTarget.Create("http", "localhost", 5001)],
+        key: $"route-{Guid.NewGuid():N}");
 
     private sealed class Harness
     {
@@ -103,7 +104,8 @@ public class PreviewSnapshotCommandHandlerTests
                 It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                 It.IsAny<GlobalConfigParam>(),
                 It.IsAny<OcelotVersion>(),
-                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>(),
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Service.Service>?>()))
             .Returns(configuration ?? SampleConfiguration());
 
         harness.Conflicts.Setup(d => d.DetectConflicts(
@@ -228,7 +230,8 @@ public class PreviewSnapshotCommandHandlerTests
                     It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                     It.IsAny<GlobalConfigParam>(),
                     It.IsAny<OcelotVersion>(),
-                    It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
+                    It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>(),
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Service.Service>?>()))
                 .Throws(new InvalidOperationException("a downstream target is not resolvable")));
 
         var preview = await handler.HandleAsync();

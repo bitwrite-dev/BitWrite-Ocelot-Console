@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
@@ -69,4 +70,15 @@ public sealed record RuntimeAuthenticationSchemeRegistration
     /// The relative order among authentication schemes.
     /// </summary>
     public int Order { get; }
+
+    /// <summary>
+    /// The Plugin that registered this scheme, or null for host-owned entries.
+    /// </summary>
+    internal PluginId? OwnerPluginId { get; init; }
+
+    internal RuntimeAuthenticationSchemeRegistration WithOwner(PluginId ownerPluginId)
+    {
+        ArgumentNullException.ThrowIfNull(ownerPluginId);
+        return this with { OwnerPluginId = ownerPluginId };
+    }
 }

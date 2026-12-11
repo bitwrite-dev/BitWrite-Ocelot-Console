@@ -26,7 +26,8 @@ public class DraftStateTests
             HttpMethod.Get,
             UpstreamPath.From("/api/orders"),
             ServiceId.New(),
-            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) });
+            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) },
+            key: $"route-{Guid.NewGuid():N}");
 
     [Fact]
     public void EverythingStartsUncaptured()

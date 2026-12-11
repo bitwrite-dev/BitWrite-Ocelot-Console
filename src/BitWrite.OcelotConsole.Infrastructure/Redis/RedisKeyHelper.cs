@@ -10,6 +10,13 @@ public static class RedisKeyHelper
     public const string GlobalConfig = "ocelot:global";
     /// <summary>The one system settings row, holding the Ocelot version.</summary>
     public const string SystemSettings = "ocelot:settings";
+
+    /// <summary>
+    /// The singleton Plugin activation profile (Global/Gateway activation and
+    /// the administrator order lists), scoped to the environment.
+    /// </summary>
+    public static string PluginActivationProfile(EnvironmentName environment) =>
+        $"ocelot:plugin-activation:{environment.Value}";
     public static string RuntimeCurrent(EnvironmentName environment) => $"ocelot:runtime:current:{environment.Value.ToLowerInvariant()}";
     /// <summary>
     /// One entry per configuration a gateway tried to apply, appended by the runtime.
@@ -60,6 +67,17 @@ public static class RedisKeyHelper
         $"ocelot:index:service:{environment.Value}:{serviceId.Value}:routes";
     public static string IndexRouteSignature(string signature, EnvironmentName environment) =>
         $"ocelot:index:route-signature:{environment.Value}:{signature}";
+
+    /// <summary>
+    /// The ownership claim for one Route.Key, scoped to the environment.
+    /// </summary>
+    /// <remarks>
+    /// A Route.Key must be unique across the whole Gateway deployment. The claim
+    /// is written with SET NX so two concurrent writers cannot both win; the
+    /// stored value is the owning RouteId.
+    /// </remarks>
+    public static string IndexRouteFriendlyKey(string routeKey, EnvironmentName environment) =>
+        $"ocelot:index:route-key:{environment.Value}:{routeKey}";
     public static string IndexLicenseProductCodes = "ocelot:index:license-product-codes";
 
     /// <summary>Authentication throttling keys.</summary>

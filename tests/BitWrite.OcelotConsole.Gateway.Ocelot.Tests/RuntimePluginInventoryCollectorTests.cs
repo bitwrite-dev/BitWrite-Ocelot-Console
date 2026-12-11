@@ -12,7 +12,7 @@ public sealed class RuntimePluginInventoryCollectorTests
     private static readonly TimeSpan ShortTimeout = TimeSpan.FromMilliseconds(20);
 
     private static readonly GatewayIdentity TestGateway =
-        new("test-gateway", "Production", ocelotVersion: "20.0.0");
+        new("test-gateway", "Development", ocelotVersion: "20.0.0");
 
     [Fact]
     public async Task Collect_AfterLifecycleStart_ProducesCompleteInventoryForMultiplePlugins()

@@ -106,7 +106,8 @@ public class PreviewSnapshotCommandHandler
                 routeConfigs,
                 MapToGlobalConfiguration(globalConfig),
                 version,
-                plugins);
+                plugins,
+                services);
 
             // Canonicalise once and hash the exact string that would be stored, so
             // the hash shown here is the hash the snapshot would carry. Hashing the

@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
+using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 
 namespace BitWrite.OcelotConsole.Domain.Aggregates.Service;
@@ -12,6 +13,7 @@ public class Service
 {
     private readonly List<DomainEvent> _domainEvents = new();
     private readonly List<ServiceEndpoint> _endpoints = new();
+    private readonly List<PluginBinding> _pluginBindings = new();
 
     public ServiceId Id { get; private set; } = null!;
     public string Name { get; private set; } = string.Empty;
@@ -31,6 +33,7 @@ public class Service
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public IReadOnlyList<ServiceEndpoint> Endpoints => _endpoints.AsReadOnly();
+    public IReadOnlyList<PluginBinding> PluginBindings => _pluginBindings.AsReadOnly();
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
     private Service() { }
@@ -75,7 +78,8 @@ public class Service
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
         bool isDraft = false,
-        IReadOnlyList<ServiceEndpoint>? endpoints = null)
+        IReadOnlyList<ServiceEndpoint>? endpoints = null,
+        IReadOnlyList<PluginBinding>? pluginBindings = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new DomainException("Service name cannot be empty", "INVALID_SERVICE_NAME");
@@ -98,6 +102,15 @@ public class Service
             service._endpoints.AddRange(endpoints);
         }
 
+        if (pluginBindings is not null)
+        {
+            foreach (var binding in pluginBindings)
+            {
+                ValidatePluginBinding(binding);
+                service._pluginBindings.Add(binding);
+            }
+        }
+
         return service;
     }
 
@@ -113,6 +126,50 @@ public class Service
     public void MarkAsCaptured(string correlationId = "")
     {
         IsDraft = false;
+    }
+
+    /// <summary>
+    /// Replaces the Plugins bound to this Service.
+    /// </summary>
+    /// <remarks>
+    /// Service-scope bindings apply to the Service's member Routes through the
+    /// approved activation and Configuration hierarchy. A binding names a
+    /// ServiceRoute Plugin; Gateway Plugins are rejected at this scope by the
+    /// application validator.
+    /// </remarks>
+    public void SetPluginBindings(IReadOnlyList<PluginBinding>? bindings, string correlationId = "")
+    {
+        var accepted = new List<PluginBinding>();
+
+        foreach (var binding in bindings ?? [])
+        {
+            ValidatePluginBinding(binding);
+
+            if (accepted.Any(existing =>
+                    string.Equals(existing.PluginId.Value, binding.PluginId.Value, StringComparison.Ordinal)))
+            {
+                throw new DomainException(
+                    $"Plugin '{binding.PluginId.Value}' is already bound to this service",
+                    "DUPLICATE_PLUGIN_BINDING");
+            }
+
+            accepted.Add(binding);
+        }
+
+        _pluginBindings.Clear();
+        _pluginBindings.AddRange(accepted);
+        MarkDirty();
+    }
+
+    private static void ValidatePluginBinding(PluginBinding binding)
+    {
+        if (binding is null || binding.PluginId is null)
+            throw new DomainException("A plugin binding must name a plugin", "INVALID_PLUGIN_BINDING");
+
+        if (!Enum.IsDefined(binding.Activation))
+            throw new DomainException(
+                $"Activation state '{binding.Activation}' is not supported",
+                "INVALID_ACTIVATION_STATE");
     }
 
     /// <summary>

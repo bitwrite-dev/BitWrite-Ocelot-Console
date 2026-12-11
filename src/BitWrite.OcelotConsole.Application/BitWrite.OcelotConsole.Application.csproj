@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" />
+    <ProjectReference Include="..\BitWrite.OcelotConsole.Gateway.Abstractions\BitWrite.OcelotConsole.Gateway.Abstractions.csproj" />
     <ProjectReference Include="..\BitWrite.OcelotConsole.Plugin.Abstractions\BitWrite.OcelotConsole.Plugin.Abstractions.csproj" />
     <ProjectReference Include="..\BitWrite.OcelotConsole.Plugin.Configuration\BitWrite.OcelotConsole.Plugin.Configuration.csproj" />
   </ItemGroup>

@@ -1,7 +1,9 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Application.UseCases.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
+using BitWrite.OcelotConsole.Domain.Aggregates.Service;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -34,9 +36,10 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfig globalConfig,
         OcelotVersion ocelotVersion,
-        IReadOnlyList<DomainPlugin>? plugins = null)
+        IReadOnlyList<DomainPlugin>? plugins = null,
+        IReadOnlyList<Service>? services = null)
     {
-        var routeContributions = ResolveRouteContributions(routes, plugins);
+        var routeContributions = ResolveRouteContributions(routes, plugins, services);
         var globalContributions = ResolveGlobalContributions(plugins);
 
         return _domainBuilder.BuildConfiguration(
@@ -54,7 +57,8 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
 
     private IReadOnlyDictionary<RouteId, ConfigurationContributions> ResolveRouteContributions(
         IReadOnlyList<RouteConfiguration> routes,
-        IReadOnlyList<DomainPlugin>? plugins)
+        IReadOnlyList<DomainPlugin>? plugins,
+        IReadOnlyList<Service>? services)
     {
         var result = new Dictionary<RouteId, ConfigurationContributions>();
 
@@ -63,6 +67,9 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
             var contributions = new ConfigurationContributions();
             var sources = new List<ConfigurationContributionSource>();
             var sequence = 0;
+            var serviceBindings = services?
+                .FirstOrDefault(service => service.Id.Value == route.ServiceId.Value)?
+                .PluginBindings;
             var resolution = PluginBindingResolver.Resolve(
                 route.PluginBindings,
                 plugins,
@@ -83,16 +90,22 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
             {
                 var plugin = resolved.Plugin;
                 var schema = plugin.GetSchema(ConfigurationScope.Route);
+                var effective = PluginConfigurationResolver.Resolve(
+                    plugin.Manifest.Group,
+                    resolved.Binding.PluginId,
+                    schema,
+                    serviceBindings: serviceBindings,
+                    routeBindings: route.PluginBindings);
+                ReportConfigurationDiagnostics(effective, plugin.Manifest.Id);
+
                 if (schema is null)
                 {
                     continue;
                 }
 
-                var document = ResolveEffectiveConfiguration(
-                    plugin,
-                    schema,
-                    resolved.InstalledPlugin.Configuration,
-                    resolved.Binding.Configuration);
+                EnsureValidRequirement(effective, plugin.Manifest.Id);
+
+                var document = ParseConfiguration(effective.Json, plugin.Manifest.Id!);
                 ValidateConfiguration(
                     plugin,
                     schema,
@@ -148,11 +161,15 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
             var schema = plugin.GetSchema(ConfigurationScope.Global);
             if (schema is not null)
             {
-                var document = ResolveEffectiveConfiguration(
-                    plugin,
+                var effective = PluginConfigurationResolver.Resolve(
+                    plugin.Manifest.Group,
+                    installed.Id,
                     schema,
-                    installed.Configuration,
-                    resourceOverride: null);
+                    gatewayConfiguration: installed.Configuration);
+                ReportConfigurationDiagnostics(effective, plugin.Manifest.Id);
+                EnsureValidRequirement(effective, plugin.Manifest.Id);
+
+                var document = ParseConfiguration(effective.Json, plugin.Manifest.Id!);
                 ValidateConfiguration(plugin, schema, document, ConfigurationScope.Global);
                 var contributionResult = Contribute(
                     plugin,
@@ -171,22 +188,30 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         return contributions.HasSettings ? contributions : null;
     }
 
-    private static ConfigurationDocument ResolveEffectiveConfiguration(
-        IConfigurationPlugin plugin,
-        ConfigurationSchema schema,
-        string? pluginConfiguration,
-        string? resourceOverride)
-    {
-        // Precedence: resource override, then Plugin-wide configuration, then
-        // the Plugin default. Each layer replaces the previous one rather than
-        // merging, so an explicit configuration is never silently completed.
-        var configuration = !string.IsNullOrWhiteSpace(resourceOverride)
-            ? resourceOverride
-            : !string.IsNullOrWhiteSpace(pluginConfiguration)
-                ? pluginConfiguration
-                : schema.DefaultConfiguration;
 
-        return ParseConfiguration(configuration, plugin.Manifest.Id!);
+    private void ReportConfigurationDiagnostics(
+        EffectivePluginConfiguration effective,
+        string? pluginId)
+    {
+        foreach (var diagnostic in effective.Diagnostics)
+        {
+            _logger?.LogWarning(
+                "{DiagnosticCode}: Plugin {PluginId} configuration resolution",
+                diagnostic,
+                pluginId);
+        }
+    }
+
+    private static void EnsureValidRequirement(
+        EffectivePluginConfiguration effective,
+        string? pluginId)
+    {
+        if (effective.Diagnostics.Contains(PluginConfigurationResolver.InvalidRequirement))
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{pluginId}' configuration schema must declare a configuration " +
+                "requirement of None, Optional, or Required.");
+        }
     }
 
     private static ConfigurationDocument ParseConfiguration(string? json, string pluginId)

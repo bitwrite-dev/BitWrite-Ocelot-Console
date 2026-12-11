@@ -379,6 +379,7 @@ public class RouteTransportEmissionTests
             original.IsEnabled,
             original.CreatedAt,
             original.UpdatedAt,
+            key: original.Key,
             priority: original.Priority,
             routeIsCaseSensitive: original.RouteIsCaseSensitive,
             downstreamMethod: original.DownstreamMethod,
@@ -421,7 +422,7 @@ public class RouteTransportEmissionTests
             route.UpstreamPath,
             route.ServiceId,
             route.DownstreamTargets,
-            key: null,
+            key: route.Key,
             host: null,
             authenticationOptions: null,
             rateLimitOptions: null,
@@ -460,7 +461,7 @@ public class RouteTransportEmissionTests
             route.UpstreamPath,
             route.ServiceId,
             route.DownstreamTargets,
-            key: null,
+            key: route.Key,
             host: null,
             authenticationOptions: null,
             rateLimitOptions: null,
@@ -485,7 +486,7 @@ public class RouteTransportEmissionTests
             UpstreamPath.From("/api/orders/{orderId}"),
             route.ServiceId,
             route.DownstreamTargets,
-            key: null,
+            key: route.Key,
             host: null,
             authenticationOptions: null,
             rateLimitOptions: null,
@@ -525,7 +526,7 @@ public class RouteTransportEmissionTests
             UpstreamPath.From("/api/users"),
             route.ServiceId,
             route.DownstreamTargets,
-            key: null,
+            key: route.Key,
             host: null,
             authenticationOptions: null,
             rateLimitOptions: null,
@@ -551,6 +552,7 @@ public class RouteTransportEmissionTests
             original.IsEnabled,
             original.CreatedAt,
             original.UpdatedAt,
+            key: original.Key,
             downstreamTemplate: original.DownstreamTemplate);
 
         Assert.Equal("/internal/{everything}", restored.DownstreamTemplate!.Value);
@@ -606,22 +608,11 @@ public class RouteTransportEmissionTests
     }
 
     [Fact]
-    public void NoKeyMeansNoKeyRatherThanAComputedSignature()
+    public void KeyIsEmittedFromRouteKeyRatherThanTheComputedSignature()
     {
-        // Ocelot treats an absent Key as fine, so a null is emitted as nothing.
+        // Route.Key is the stable technical identity Ocelot and Plugin dispatch
+        // use. The Method/Path/Host signature must never be emitted in its place.
         var route = NewRoute();
-        route.Replace(
-            route.Method,
-            UpstreamPath.From("/api/orders"),
-            route.ServiceId,
-            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) },
-            key: null,
-            host: null,
-            authenticationOptions: null,
-            rateLimitOptions: null,
-            qosOptions: null,
-            cacheOptions: null,
-            loadBalancerOptions: null);
 
         var emitted = _builder.BuildConfiguration(
             new List<RouteConfiguration>
@@ -640,6 +631,7 @@ public class RouteTransportEmissionTests
             new MinimalGlobalConfig { BaseUrl = "", RequestIdKey = "" },
             ConfigurationBuilder.BaselineVersion).Routes.Single();
 
-        Assert.Null(emitted.Key);
+        Assert.Equal("test-route", emitted.Key);
+        Assert.NotEqual(route.RouteKey.ToSignature(), emitted.Key);
     }
 }

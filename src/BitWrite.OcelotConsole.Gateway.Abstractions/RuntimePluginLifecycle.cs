@@ -51,6 +51,7 @@ public sealed class RuntimePluginLifecycle
     private readonly RuntimeServiceRegistry _services;
     private readonly RuntimeExtensionRegistry _extensions;
     private readonly IServiceProvider _serviceProvider;
+    private readonly IPluginExecutionPlanProvider? _planProvider;
     private readonly object _gate = new();
 
     private LifecycleState _state = LifecycleState.Created;
@@ -68,6 +69,10 @@ public sealed class RuntimePluginLifecycle
     /// <param name="services">The controlled service-registration buffer.</param>
     /// <param name="extensions">The controlled extension-registration buffer.</param>
     /// <param name="serviceProvider">The Gateway service provider exposed on lifecycle contexts.</param>
+    /// <param name="planProvider">
+    /// The applied Execution Plan, when the host has one. When present and a plan is
+    /// applied, only Plugins referenced by the plan are configured and started.
+    /// </param>
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     public RuntimePluginLifecycle(
         GatewayIdentity gateway,
@@ -76,7 +81,8 @@ public sealed class RuntimePluginLifecycle
         IRuntimeDiagnostics diagnostics,
         RuntimeServiceRegistry services,
         RuntimeExtensionRegistry extensions,
-        IServiceProvider serviceProvider)
+        IServiceProvider serviceProvider,
+        IPluginExecutionPlanProvider? planProvider = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -93,6 +99,7 @@ public sealed class RuntimePluginLifecycle
         _services = services;
         _extensions = extensions;
         _serviceProvider = serviceProvider;
+        _planProvider = planProvider;
     }
 
     /// <summary>
@@ -129,7 +136,7 @@ public sealed class RuntimePluginLifecycle
             }
 
             var order = 0;
-            foreach (var plugin in _catalog.Plugins)
+            foreach (var plugin in ActivePlugins())
             {
                 var pluginId = PluginId.Create(plugin.Manifest.Id!);
                 Track(
@@ -180,8 +187,8 @@ public sealed class RuntimePluginLifecycle
                     _configuration,
                     _catalog,
                     _diagnostics,
-                    _services,
-                    _extensions);
+                    new RuntimePluginServiceRegistry(_services, entry.PluginId),
+                    new RuntimePluginExtensionRegistry(_extensions, entry.PluginId));
 
                 RuntimeOperationResult result;
                 try
@@ -479,14 +486,70 @@ public sealed class RuntimePluginLifecycle
 
         EnsureTracking();
 
-        var entries = new List<LifecycleEntry>(_catalog.Plugins.Count);
-        foreach (var plugin in _catalog.Plugins)
+        var active = ActivePlugins().ToList();
+        var entries = new List<LifecycleEntry>(active.Count);
+        foreach (var plugin in active)
         {
             entries.Add(new LifecycleEntry(PluginId.Create(plugin.Manifest.Id!), plugin));
         }
 
         _entries = entries;
         return entries;
+    }
+
+    /// <summary>
+    /// The Plugins referenced by the applied plan.
+    /// </summary>
+    /// <remarks>
+    /// In Production the applied Execution Plan is the sole authority: when none
+    /// has been applied the lifecycle fails closed instead of falling back to the
+    /// catalog, so an installed Plugin never initializes merely because it is
+    /// registered. Development and Test hosts keep the catalog behavior until a
+    /// separate policy is approved. A plan-filtered set never includes a Plugin
+    /// that is inactive in every applicable scope.
+    /// </remarks>
+    private IEnumerable<IRuntimePlugin> ActivePlugins()
+    {
+        var plan = _planProvider?.Current;
+        if (plan is null)
+        {
+            // With no registered Plugin implementation nothing can be initialized,
+            // so there is no catalog fallback to bypass. This keeps a plan-less
+            // host that registers no Plugins runnable.
+            if (_catalog.Plugins.Count == 0)
+            {
+                return _catalog.Plugins;
+            }
+
+            // Production authority does not depend on whether a plan provider
+            // happens to be registered: the catalog is never a fallback there.
+            if (string.Equals(_gateway.Environment, "Production", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "No Plugin Execution Plan has been applied. In Production the Execution " +
+                    "Plan is the sole authority for Plugin execution, so Plugin initialization " +
+                    "cannot fall back to the Runtime Plugin catalog.");
+            }
+
+            return _catalog.Plugins;
+        }
+
+        var active = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in plan.GatewayPlugins)
+        {
+            active.Add(entry.PluginId.Value);
+        }
+
+        foreach (var routePlan in plan.ServiceRoutePlans.Values)
+        {
+            foreach (var entry in routePlan.Plugins)
+            {
+                active.Add(entry.PluginId.Value);
+            }
+        }
+
+        return _catalog.Plugins.Where(plugin =>
+            plugin.Manifest.Id is not null && active.Contains(plugin.Manifest.Id));
     }
 
     private RuntimeLifecycleContext CreateLifecycleContext(LifecycleEntry entry) =>

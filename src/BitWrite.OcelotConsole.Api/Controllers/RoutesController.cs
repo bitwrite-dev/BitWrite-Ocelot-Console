@@ -473,7 +473,8 @@ public class RoutesController : BaseApiController
                 .Select(b => new ApiDtos.PluginBindingResponse(
                     b.PluginId.Value,
                     b.Required,
-                    b.Configuration))
+                    b.Configuration,
+                    b.Activation.ToString()))
                 .ToList(),
             route.IsDraft);
 

@@ -309,7 +309,7 @@ public sealed class RuntimePipelineCompositionTests
     [Fact]
     public async Task UseBitWriteRuntimePipeline_RoutesRequestThroughComposedStages()
     {
-        using var downstreamHost = new WebHostBuilder()
+        using var downstreamHost = new WebHostBuilder().UseEnvironment("Development")
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
             .Configure(app => app.Run(context =>
                 context.Response.WriteAsync("downstream-ok")))
@@ -332,7 +332,7 @@ public sealed class RuntimePipelineCompositionTests
             })
             .Build();
 
-        var hostBuilder = new WebHostBuilder()
+        var hostBuilder = new WebHostBuilder().UseEnvironment("Development")
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IConfiguration>(gatewayConfiguration);

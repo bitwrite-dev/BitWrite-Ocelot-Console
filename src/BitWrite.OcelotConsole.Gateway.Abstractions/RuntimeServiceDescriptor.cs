@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
 /// <summary>
@@ -118,5 +119,16 @@ public sealed record RuntimeServiceDescriptor
         {
             throw new ArgumentException("A supported service lifetime is required.", nameof(lifetime));
         }
+    }
+
+    /// <summary>
+    /// The Plugin that registered this service, or null for host-owned entries.
+    /// </summary>
+    internal PluginId? OwnerPluginId { get; init; }
+
+    internal RuntimeServiceDescriptor WithOwner(PluginId ownerPluginId)
+    {
+        ArgumentNullException.ThrowIfNull(ownerPluginId);
+        return this with { OwnerPluginId = ownerPluginId };
     }
 }

@@ -1,0 +1,20 @@
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
+
+namespace BitWrite.OcelotConsole.Application.Interfaces;
+
+/// <summary>
+/// Reads and writes the single Plugin activation profile.
+/// </summary>
+/// <remarks>
+/// The profile holds Global and Gateway activation plus the two administrator
+/// order lists. Service and Route bindings live on their own aggregates.
+/// </remarks>
+public interface IPluginActivationProfileRepository
+{
+    /// <summary>
+    /// The current profile, or a fresh empty instance when none was written yet.
+    /// </summary>
+    Task<PluginActivationProfile> GetAsync(CancellationToken cancellationToken = default);
+
+    Task UpdateAsync(PluginActivationProfile profile, CancellationToken cancellationToken = default);
+}

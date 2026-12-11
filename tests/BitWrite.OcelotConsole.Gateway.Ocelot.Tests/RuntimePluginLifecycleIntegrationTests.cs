@@ -39,7 +39,7 @@ public sealed class RuntimePluginLifecycleIntegrationTests
             })
             .Build();
 
-        using var host = Host.CreateDefaultBuilder()
+        using var host = Host.CreateDefaultBuilder().UseEnvironment("Development")
             .ConfigureWebHostDefaults(web =>
             {
                 web.UseTestServer();
@@ -129,7 +129,7 @@ public sealed class RuntimePluginLifecycleIntegrationTests
 
         public static async Task<DownstreamServer> StartAsync()
         {
-            var host = new WebHostBuilder()
+            var host = new WebHostBuilder().UseEnvironment("Development")
                 .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
                 .Configure(app => app.Run(async context =>
                 {

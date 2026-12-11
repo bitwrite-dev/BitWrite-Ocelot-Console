@@ -240,7 +240,7 @@ public class GatewayStartupIntegrationTests
         _downstream.Start();
         _ = AnswerDownstreamAsync();
 
-        var gateway = Host.CreateDefaultBuilder()
+        var gateway = Host.CreateDefaultBuilder().UseEnvironment("Development")
             .ConfigureWebHostDefaults(web =>
             {
                 web.UseUrls($"http://127.0.0.1:{GatewayPort}");

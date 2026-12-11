@@ -656,7 +656,8 @@ public class ConfigurationContributionModelTests
                 {
                     Scope = scope,
                     SchemaVersion = "1.0",
-                    JsonSchema = """{"type":"object"}"""
+                    JsonSchema = """{"type":"object"}""",
+                    ConfigurationRequirement = ConfigurationRequirement.Optional
                 }
                 : null;
 

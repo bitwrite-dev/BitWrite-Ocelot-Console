@@ -94,7 +94,8 @@ public record CreateRouteRequest(
 public record PluginBindingRequest(
     [Required][MaxLength(128)] string PluginId,
     bool Required = true,
-    string? Configuration = null
+    string? Configuration = null,
+    string? Activation = null
 );
 
 /// <summary>How the gateway's HTTP client calls the downstream service.</summary>
@@ -240,7 +241,8 @@ public record RouteResponse(
 public record PluginBindingResponse(
     string PluginId,
     bool Required,
-    string? Configuration
+    string? Configuration,
+    string Activation
 );
 
 public record HttpClientOptionsResponse(
