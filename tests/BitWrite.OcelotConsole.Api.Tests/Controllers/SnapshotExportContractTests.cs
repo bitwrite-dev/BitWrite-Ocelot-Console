@@ -1,14 +1,14 @@
 using BitWrite.OcelotConsole.Api.DTOs;
 using BitWrite.OcelotConsole.Api.Mapping;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
-using AppExportSnapshotResponse = BitWrite.OcelotConsole.Application.UseCases.Snapshot.ExportSnapshotResponse;
-using ApiSnapshotResponse = BitWrite.OcelotConsole.Api.DTOs.SnapshotResponse;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using FluentAssertions;
 using Xunit;
+using ApiSnapshotResponse = BitWrite.OcelotConsole.Api.DTOs.SnapshotResponse;
+using AppExportSnapshotResponse = BitWrite.OcelotConsole.Application.UseCases.Snapshot.ExportSnapshotResponse;
 
 namespace BitWrite.OcelotConsole.Api.Tests.Controllers;
 

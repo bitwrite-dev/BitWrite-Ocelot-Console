@@ -1,6 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Application.UseCases.Publication;
+using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 using BitWrite.OcelotConsole.Domain.Events;

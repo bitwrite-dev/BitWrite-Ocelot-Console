@@ -1,10 +1,10 @@
+using BitWrite.OcelotConsole.Api.Mapping;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ApiDtos = BitWrite.OcelotConsole.Api.DTOs;
-using BitWrite.OcelotConsole.Api.Mapping;
 using AppPublication = BitWrite.OcelotConsole.Application.UseCases.Publication;
 using AppSnapshot = BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 

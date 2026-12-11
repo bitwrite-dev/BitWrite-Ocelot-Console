@@ -10,8 +10,8 @@ using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using FluentAssertions;
 using Moq;
-using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
 using DomainPublication = BitWrite.OcelotConsole.Domain.Aggregates.Publication.Publication;
+using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
 using PluginId = BitWrite.OcelotConsole.Plugin.Abstractions.PluginId;
 
 namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Snapshot;
