@@ -132,7 +132,7 @@ public class SnapshotArtifactFormatTests
         var artifacts = SnapshotArtifactFactory.Create(OcelotJson, Plan());
 
         artifacts.FormatVersion.Should().Be(SnapshotArtifactSet.CurrentFormatVersion);
-        artifacts.OcelotJson.Content.Should().Be(CanonicalOcelot());
+        artifacts.OcelotJson.Content.Should().Be(OcelotJson);
         artifacts.OcelotJson.Content.Should().NotContain("bitwrite");
         artifacts.ExtensionsJson.Content.Should().Contain("bitwrite.extensions");
         artifacts.ManifestJson.Content.Should().Contain("bitwrite.manifest");
@@ -159,9 +159,6 @@ public class SnapshotArtifactFormatTests
         artifacts.ExtensionsJson.Content.Should().NotContain("plugin-inactive");
         artifacts.ManifestJson.Content.Should().NotContain("plugin-inactive");
     }
-
-    private static string CanonicalOcelot() =>
-        BitWrite.OcelotConsole.Domain.Services.CanonicalJson.Canonicalize(OcelotJson);
 
     private static PluginExecutionPlan Plan(IReadOnlyList<string>? routeOrder = null)
     {

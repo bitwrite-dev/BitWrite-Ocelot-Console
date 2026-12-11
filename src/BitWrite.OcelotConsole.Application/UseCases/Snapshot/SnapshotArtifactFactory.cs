@@ -1,5 +1,4 @@
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
-using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Snapshot;
@@ -31,11 +30,25 @@ public static class SnapshotArtifactFactory
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        // The Ocelot artifact is standard Ocelot JSON. Canonicalizing it here
-        // gives every Node the same bytes for the same configuration.
+        // The Ocelot artifact is the standard Ocelot document exactly as the
+        // product's Ocelot canonicalizer produced it. It must not be re-serialized
+        // by a second canonicalizer: the Snapshot content and this artifact are
+        // the same document and the Domain rejects them differing.
+        try
+        {
+            using var _ = System.Text.Json.JsonDocument.Parse(ocelotJson);
+        }
+        catch (System.Text.Json.JsonException exception)
+        {
+            throw new ArgumentException(
+                "The Ocelot configuration must be valid JSON.",
+                nameof(ocelotJson),
+                exception);
+        }
+
         var ocelot = new SnapshotArtifact(
             SnapshotArtifactKind.OcelotJson,
-            CanonicalJson.Canonicalize(ocelotJson));
+            ocelotJson);
 
         var extensions = new SnapshotArtifact(
             SnapshotArtifactKind.ExtensionsJson,

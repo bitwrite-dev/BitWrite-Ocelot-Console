@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Application.UseCases.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration;
 using BitWrite.OcelotConsole.Domain.Aggregates.Service;
@@ -35,6 +36,7 @@ public class CreateSnapshotCommandHandler
     private readonly IPluginRepository _pluginRepository;
     private readonly IPluginActivationProfileRepository _activationProfileRepository;
     private readonly IConfigurationRevisionStore _revisionStore;
+    private readonly IPluginExecutionConfigurationCaptureProvider _captureProvider;
 
     public CreateSnapshotCommandHandler(
         IGlobalConfigurationRepository globalConfigRepository,
@@ -52,7 +54,8 @@ public class CreateSnapshotCommandHandler
         IDomainEventDispatcher eventDispatcher,
         IPluginRepository pluginRepository,
         IPluginActivationProfileRepository activationProfileRepository,
-        IConfigurationRevisionStore revisionStore)
+        IConfigurationRevisionStore revisionStore,
+        IPluginExecutionConfigurationCaptureProvider captureProvider)
     {
         _globalConfigRepository = globalConfigRepository;
         _routeRepository = routeRepository;
@@ -70,6 +73,7 @@ public class CreateSnapshotCommandHandler
         _pluginRepository = pluginRepository;
         _activationProfileRepository = activationProfileRepository;
         _revisionStore = revisionStore;
+        _captureProvider = captureProvider;
     }
 
     public async Task<SnapshotVersion> HandleAsync(CreateSnapshotCommand command, CancellationToken cancellationToken = default)
@@ -87,13 +91,13 @@ public class CreateSnapshotCommandHandler
         // Plugin registration/enablement/configuration, bindings, activation,
         // ordering) bumps it, so Plugin-only changes are eligible even when the
         // Ocelot document would be unchanged.
-        var capturedRevision = await _revisionStore.GetCurrentAsync(cancellationToken);
+        var committedRevision = await _revisionStore.GetCurrentAsync(cancellationToken);
         var lastCapturedRevision = await _revisionStore.GetLastCapturedAsync(cancellationToken);
 
         // Migration only: data written before revision tracking has no revision,
         // so its IsDraft flags are the only pending signal.
         var legacyPending = false;
-        if (capturedRevision.Value == 0)
+        if (committedRevision.Value == 0)
         {
             var activationProfile =
                 await _activationProfileRepository.GetAsync(cancellationToken);
@@ -105,11 +109,37 @@ public class CreateSnapshotCommandHandler
                 activationProfile?.IsDraft == true;
         }
 
-        if (capturedRevision.Value <= lastCapturedRevision.Value && !legacyPending)
+        if (committedRevision.Value <= lastCapturedRevision.Value && !legacyPending)
         {
             throw new InvalidOperationException(
                 "No pending changes to capture. Create a snapshot only after a change to a route, service, global configuration, or Plugin state.");
         }
+
+        // 1.6. One stable capture, and the Plugin Execution Plan composed from it.
+        //
+        // The capture provider guarantees a single committed revision; its
+        // SourceRevision is the provenance carried into the manifest and the
+        // revision that may be acknowledged later.
+        var capture = await _captureProvider.CaptureAsync(cancellationToken);
+
+        if (!long.TryParse(capture.SourceRevision, out var capturedRevisionValue))
+        {
+            throw new InvalidOperationException(
+                $"The configuration capture returned an invalid source revision '{capture.SourceRevision}'.");
+        }
+
+        var capturedRevision = ConfigurationRevision.From(capturedRevisionValue);
+
+        var planResult = PluginExecutionPlanBuilder.Build(capture);
+        if (!planResult.IsValid || planResult.Plan is null)
+        {
+            throw new InvalidOperationException(
+                "Plugin execution plan composition failed: " +
+                string.Join("; ", planResult.Diagnostics.Select(
+                    diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        }
+
+        var executionPlan = planResult.Plan;
 
         // Convert to RouteConfiguration for ConfigurationBuilder
         var routeConfigs = routes.Select(RouteConfigurationMapper.Map).ToList();
@@ -230,13 +260,29 @@ public class CreateSnapshotCommandHandler
         // 5. Version Allocation
         var version = _versionAllocator.AllocateNext();
 
-        // 6. Create Snapshot aggregate
+        // 6. Create Snapshot aggregate with the complete immutable artifact set.
+        //
+        // The Ocelot artifact is the standard document above; the extensions
+        // artifact is the immutable plan, and the manifest locks the exact Plugin
+        // entries it contains. SourceRevision ties the release to the capture.
+        var artifacts = SnapshotArtifactFactory.Create(
+            canonicalJson,
+            executionPlan,
+            // No wall-clock timestamp: identical inputs must produce identical
+            // manifest bytes and aggregate hashes. The Snapshot itself records when
+            // it was created, and SourceRevision/createdBy remain as provenance.
+            new SnapshotManifestContext(
+                capture.SourceRevision,
+                command.InitiatedBy,
+                CreatedAt: null));
+
         var snapshot = DomainSnapshot.Create(
             canonicalJson,
             hash,
             version,
             command.InitiatedBy,
-            validationResults: results);
+            validationResults: results,
+            artifacts: artifacts);
 
         // 7. Persist Snapshot
         await _snapshotRepository.AddAsync(snapshot, cancellationToken);
