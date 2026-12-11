@@ -165,6 +165,120 @@ public class RedisSnapshotRepositoryTests
                 },
             ]);
 
+    [Fact]
+    public async Task Artifacts_ShouldSurviveAWriteAndARead()
+    {
+        SetupWrites();
+        var artifacts = SnapshotArtifactSet.Create(
+            1,
+            Content,
+            """{"kind":"bitwrite.extensions","plan":{}}""",
+            """{"kind":"bitwrite.manifest","plugins":[]}""");
+        var snapshot = Snapshot.Reconstitute(
+            Content,
+            ConfigurationHash.FromString(Hash),
+            SnapshotVersion.From(1),
+            SnapshotStatus.Published,
+            "admin",
+            CreatedAt,
+            PublishedAt,
+            artifacts: artifacts);
+
+        await _repository.AddAsync(snapshot);
+        var loaded = await _repository.GetAsync(SnapshotVersion.From(1));
+
+        loaded.Should().NotBeNull();
+        loaded!.Artifacts.Should().NotBeNull();
+        loaded.Artifacts!.FormatVersion.Should().Be(1);
+        loaded.Artifacts.OcelotJson.Content.Should().Be(artifacts.OcelotJson.Content);
+        loaded.Artifacts.ExtensionsJson.Content.Should().Be(artifacts.ExtensionsJson.Content);
+        loaded.Artifacts.ManifestJson.Content.Should().Be(artifacts.ManifestJson.Content);
+        loaded.Artifacts.AggregateHash.Should().Be(artifacts.AggregateHash);
+        loaded.Artifacts.VerifyAggregateHash().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetAsync_ShouldRejectATamperedArtifactAggregateHash()
+    {
+        SetupWrites();
+        await _repository.AddAsync(BuildSnapshotWithArtifacts());
+
+        var json = _writtenValue.ToString();
+        var tampered = System.Text.RegularExpressions.Regex.Replace(
+            json,
+            "\"aggregateHash\":\"[0-9a-f]+\"",
+            "\"aggregateHash\":\"" + new string('0', 64) + "\"");
+        tampered.Should().NotBe(json);
+        _writtenValue = tampered;
+
+        var act = () => _repository.GetAsync(SnapshotVersion.From(1));
+
+        await act.Should().ThrowAsync<BitWrite.OcelotConsole.Domain.Exceptions.DomainException>();
+    }
+
+    [Fact]
+    public async Task GetAsync_ShouldRejectAPersistedOcelotArtifactMismatch()
+    {
+        SetupWrites();
+        await _repository.AddAsync(BuildSnapshotWithArtifacts());
+        var json = _writtenValue.ToString();
+
+        // Change only the artifact's Ocelot content, then update the aggregate
+        // hash so the artifact set is internally consistent and the Ocelot
+        // mismatch is the only remaining defect.
+        var tamperedOcelot = Content + " ";
+        var tamperedSet = SnapshotArtifactSet.Create(
+            1,
+            tamperedOcelot,
+            """{"kind":"bitwrite.extensions","plan":{}}""",
+            """{"kind":"bitwrite.manifest","plugins":[]}""");
+
+        var token = System.Text.Json.JsonSerializer.Serialize(Content);
+        var first = json.IndexOf(token, StringComparison.Ordinal);
+        var second = json.IndexOf(token, first + token.Length, StringComparison.Ordinal);
+        second.Should().BeGreaterThan(0);
+        json = json[..second]
+               + System.Text.Json.JsonSerializer.Serialize(tamperedOcelot)
+               + json[(second + token.Length)..];
+        json = System.Text.RegularExpressions.Regex.Replace(
+            json,
+            "\"aggregateHash\":\"[0-9a-f]+\"",
+            "\"aggregateHash\":\"" + tamperedSet.AggregateHash.Value + "\"");
+        _writtenValue = json;
+
+        var act = () => _repository.GetAsync(SnapshotVersion.From(1));
+
+        (await act.Should().ThrowAsync<BitWrite.OcelotConsole.Domain.Exceptions.DomainException>())
+            .Which.ErrorCode.Should().Be("SNAPSHOT_ARTIFACT_OCELOT_MISMATCH");
+    }
+
+    [Fact]
+    public async Task SnapshotsWithoutArtifacts_ShouldStillRead()
+    {
+        SetupWrites();
+        await _repository.AddAsync(BuildSnapshot());
+
+        var loaded = await _repository.GetAsync(SnapshotVersion.From(1));
+
+        loaded.Should().NotBeNull();
+        loaded!.Artifacts.Should().BeNull();
+    }
+
+    private static Snapshot BuildSnapshotWithArtifacts() =>
+        Snapshot.Reconstitute(
+            Content,
+            ConfigurationHash.FromString(Hash),
+            SnapshotVersion.From(1),
+            SnapshotStatus.Published,
+            "admin",
+            CreatedAt,
+            PublishedAt,
+            artifacts: SnapshotArtifactSet.Create(
+                1,
+                Content,
+                """{"kind":"bitwrite.extensions","plan":{}}""",
+                """{"kind":"bitwrite.manifest","plugins":[]}"""));
+
     private static Snapshot BuildSnapshot() =>
         Snapshot.Reconstitute(
             Content,

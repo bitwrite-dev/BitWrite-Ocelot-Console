@@ -50,7 +50,10 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
                     IsValid = result.IsValid,
                     Message = result.Message,
                 })
-                .ToList());
+                .ToList(),
+            document.Artifacts is null
+                ? null
+                : ReadArtifacts(document.Artifacts));
     }
 
     public async Task<Snapshot?> GetLatestAsync(CancellationToken cancellationToken = default)
@@ -100,6 +103,16 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
             // Without this the rules were computed, attached to the aggregate, and
             // lost on the way to storage — so a snapshot read back showed no
             // validation at all, which is what the column has always displayed.
+            Artifacts = snapshot.Artifacts is null
+                ? null
+                : new SnapshotArtifactsDocument
+                {
+                    FormatVersion = snapshot.Artifacts.FormatVersion,
+                    OcelotJson = snapshot.Artifacts.OcelotJson.Content,
+                    ExtensionsJson = snapshot.Artifacts.ExtensionsJson.Content,
+                    ManifestJson = snapshot.Artifacts.ManifestJson.Content,
+                    AggregateHash = snapshot.Artifacts.AggregateHash.Value,
+                },
             ValidationResults = snapshot.ValidationResults
                 .Select(result => new SnapshotValidationResultDocument
                 {
@@ -133,7 +146,47 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
         /// The rules run when the snapshot was sealed. Absent on documents written
         /// before this field existed, which deserializes as an empty list.
         /// </summary>
+        public SnapshotArtifactsDocument? Artifacts { get; set; }
+
         public List<SnapshotValidationResultDocument> ValidationResults { get; set; } = new();
+    }
+
+    private sealed class SnapshotArtifactsDocument
+    {
+        public int FormatVersion { get; set; }
+        public string OcelotJson { get; set; } = string.Empty;
+        public string ExtensionsJson { get; set; } = string.Empty;
+        public string ManifestJson { get; set; } = string.Empty;
+        public string? AggregateHash { get; set; }
+    }
+
+    /// <summary>
+    /// Rebuilds and verifies a stored artifact set.
+    /// </summary>
+    /// <remarks>
+    /// The artifact hashes are recomputed from content; the persisted aggregate
+    /// hash is the independent value that detects tampering with any artifact.
+    /// </remarks>
+    private static SnapshotArtifactSet ReadArtifacts(SnapshotArtifactsDocument document)
+    {
+        var artifacts = SnapshotArtifactSet.Create(
+            document.FormatVersion,
+            document.OcelotJson,
+            document.ExtensionsJson,
+            document.ManifestJson);
+
+        if (!string.IsNullOrWhiteSpace(document.AggregateHash) &&
+            !artifacts.VerifyAggregateHash(
+                BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.ConfigurationHash
+                    .FromString(document.AggregateHash)))
+        {
+            throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "Snapshot artifact integrity verification failed: the stored aggregate hash " +
+                "does not match the stored artifacts.",
+                "SNAPSHOT_ARTIFACT_INTEGRITY_FAILED");
+        }
+
+        return artifacts;
     }
 
     private sealed class SnapshotValidationResultDocument

@@ -24,6 +24,12 @@ public class Snapshot
     public DateTimeOffset? PublishedAt { get; private set; }
     public DateTimeOffset? ArchivedAt { get; private set; }
 
+    /// <summary>
+    /// The immutable three-artifact release, when this Snapshot was sealed with
+    /// one. Null only for records stored before the multi-artifact format.
+    /// </summary>
+    public SnapshotArtifactSet? Artifacts { get; private set; }
+
     public IReadOnlyList<ValidationResult> ValidationResults => _validationResults.AsReadOnly();
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
@@ -38,6 +44,7 @@ public class Snapshot
         SnapshotVersion version,
         string createdBy,
         IReadOnlyList<ValidationResult>? validationResults = null,
+        SnapshotArtifactSet? artifacts = null,
         string correlationId = "")
     {
         if (string.IsNullOrWhiteSpace(content))
@@ -46,6 +53,8 @@ public class Snapshot
         if (string.IsNullOrWhiteSpace(createdBy))
             throw new DomainException("Created by cannot be empty", "INVALID_CREATED_BY");
 
+        EnsureArtifactOcelotMatches(content, artifacts);
+
         var snapshot = new Snapshot
         {
             Version = version,
@@ -53,7 +62,8 @@ public class Snapshot
             Hash = hash,
             Content = content,
             CreatedBy = createdBy.Trim(),
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = DateTimeOffset.UtcNow,
+            Artifacts = artifacts
         };
 
         if (validationResults != null)
@@ -89,13 +99,16 @@ public class Snapshot
         DateTimeOffset createdAt,
         DateTimeOffset? publishedAt = null,
         DateTimeOffset? archivedAt = null,
-        IReadOnlyList<ValidationResult>? validationResults = null)
+        IReadOnlyList<ValidationResult>? validationResults = null,
+        SnapshotArtifactSet? artifacts = null)
     {
         if (string.IsNullOrWhiteSpace(content))
             throw new DomainException("Snapshot content cannot be empty", "EMPTY_SNAPSHOT_CONTENT");
 
         if (string.IsNullOrWhiteSpace(createdBy))
             throw new DomainException("Created by cannot be empty", "INVALID_CREATED_BY");
+
+        EnsureArtifactOcelotMatches(content, artifacts);
 
         var instance = new Snapshot
         {
@@ -106,7 +119,8 @@ public class Snapshot
             CreatedBy = createdBy.Trim(),
             CreatedAt = createdAt,
             PublishedAt = publishedAt,
-            ArchivedAt = archivedAt
+            ArchivedAt = archivedAt,
+            Artifacts = artifacts
         };
 
         if (validationResults is not null)
@@ -120,6 +134,29 @@ public class Snapshot
         }
 
         return instance;
+    }
+
+    /// <summary>
+    /// The Snapshot content and the Ocelot artifact are the same document and
+    /// must be identical. <see cref="Hash"/> covers only <see cref="Content"/>,
+    /// while the manifest covers only the artifact, so a mismatch would let one
+    /// Snapshot carry two different Ocelot documents and still verify.
+    /// </summary>
+    private static void EnsureArtifactOcelotMatches(
+        string content,
+        SnapshotArtifactSet? artifacts)
+    {
+        if (artifacts is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(content, artifacts.OcelotJson.Content, StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                "The Snapshot content does not match the ocelot.json artifact content.",
+                "SNAPSHOT_ARTIFACT_OCELOT_MISMATCH");
+        }
     }
 
     /// <summary>

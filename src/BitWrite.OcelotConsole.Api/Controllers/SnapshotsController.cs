@@ -4,6 +4,7 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ApiDtos = BitWrite.OcelotConsole.Api.DTOs;
+using BitWrite.OcelotConsole.Api.Mapping;
 using AppPublication = BitWrite.OcelotConsole.Application.UseCases.Publication;
 using AppSnapshot = BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 
@@ -234,7 +235,7 @@ public class SnapshotsController : BaseApiController
 
     [HttpGet("{version}/export")]
     [Authorize(Policy = "perm:snapshots.read")]
-    public async Task<ActionResult<ApiDtos.SnapshotResponse>> ExportSnapshot(int version)
+    public async Task<ActionResult<ApiDtos.ExportSnapshotResponse>> ExportSnapshot(int version)
     {
         try
         {
@@ -244,24 +245,10 @@ public class SnapshotsController : BaseApiController
             if (result == null)
                 return NotFound();
 
-            // The export is a fresh copy rather than a stored snapshot, so it
-            // has no hash, no creator and no validation history. Reporting the
-            // composition is still honest, because it is read from the content
-            // that is being exported.
-            return HandleResult(new ApiDtos.SnapshotResponse(
-                result.Version.Value,
-                "", // Hash not available in export
-                result.Content,
-                "Exported",
-                "System",
-                DateTimeOffset.UtcNow,
-                null,
-                null,
-                SnapshotComposition.RouteCount(result.Content),
-                SnapshotComposition.ServiceCount(result.Content),
-                SnapshotComposition.PluginVersions(result.Content),
-                Array.Empty<ApiDtos.SnapshotValidationResultResponse>()
-            ));
+            // The export is the complete immutable release: every artifact and
+            // its aggregate identity, with the Snapshot's own hash kept as the
+            // Ocelot content hash.
+            return HandleResult(SnapshotExportMapper.Map(result));
         }
         catch (Exception ex)
         {
@@ -426,11 +413,12 @@ public class SnapshotsController : BaseApiController
             snapshot.ArchivedAt,
             SnapshotComposition.RouteCount(snapshot.Content),
             SnapshotComposition.ServiceCount(snapshot.Content),
-            SnapshotComposition.PluginVersions(snapshot.Content),
+            SnapshotComposition.PluginVersions(snapshot.Artifacts),
             snapshot.ValidationResults
                 .Select(result => new ApiDtos.SnapshotValidationResultResponse(
                     result.Rule, result.IsValid, result.Message))
-                .ToList()
+                .ToList(),
+            snapshot.Artifacts?.AggregateHash.Value
         );
     }
 }

@@ -10,7 +10,8 @@ public record SnapshotResponse(
     string CreatedBy,
     DateTimeOffset CreatedAt,
     DateTimeOffset? PublishedAt,
-    DateTimeOffset? ArchivedAt
+    DateTimeOffset? ArchivedAt,
+    string? ArtifactHash = null
 );
 
 public record SnapshotListResponse(
@@ -37,10 +38,31 @@ public record CloneSnapshotResponse(
     string Name
 );
 
+/// <summary>
+/// The complete immutable release returned by the export endpoint.
+/// </summary>
 public record ExportSnapshotResponse(
     int Version,
+    string Hash,
     string Content,
-    string Format
+    string Format,
+    string? ArtifactHash,
+    SnapshotArtifactSetResponse? Artifacts
+);
+
+public record SnapshotArtifactSetResponse(
+    int FormatVersion,
+    string AggregateHash,
+    SnapshotArtifactResponse OcelotJson,
+    SnapshotArtifactResponse ExtensionsJson,
+    SnapshotArtifactResponse ManifestJson
+);
+
+public record SnapshotArtifactResponse(
+    string FileName,
+    string Sha256,
+    int ByteLength,
+    string Content
 );
 
 public record SnapshotDeploymentResponse(

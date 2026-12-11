@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Application.UseCases.Publication;
 using BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
@@ -68,6 +69,19 @@ public class PublishSnapshotCommandHandler
         if (!snapshot.VerifyIntegrity(computedHash))
         {
             throw new InvalidOperationException($"Snapshot {snapshotVersion} integrity verification failed");
+        }
+
+        // PE-05.01 artifact integrity. Temporary integration boundary: a Snapshot
+        // without artifacts remains publishable until PE-05.03 generates artifacts
+        // end-to-end. This is not approval of legacy Snapshot publication.
+        var artifactVerification = SnapshotArtifactVerifier.Verify(
+            snapshot.Artifacts,
+            expectedOcelotContent: snapshot.Content);
+        if (!artifactVerification.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Snapshot {snapshotVersion} artifact verification failed: " +
+                string.Join("; ", artifactVerification.Errors));
         }
 
         // 4. Get target gateways

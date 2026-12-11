@@ -53,7 +53,8 @@ public class ListSnapshotsQueryHandler
             snapshot.CreatedAt,
             snapshot.PublishedAt,
             snapshot.ArchivedAt,
-            snapshot.ValidationResults.Select(v => new ValidationResult(v.Rule, v.IsValid, v.Message)).ToList()
+            snapshot.ValidationResults.Select(v => new ValidationResult(v.Rule, v.IsValid, v.Message)).ToList(),
+            snapshot.Artifacts
         );
     }
 }

@@ -86,21 +86,28 @@ public class SnapshotResponseContractTests
         const string content = """
         {
           "Routes": [ {}, {} ],
-          "Services": [ {} ],
-          "PluginConfigurations": [ { "Name": "RateLimiting", "Version": "2.1.0" } ]
+          "Services": [ {} ]
         }
         """;
+
+        // Plugin versions come from the manifest lock, not from a section of
+        // the Ocelot document.
+        var artifacts = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.SnapshotArtifactSet.Create(
+            1,
+            content,
+            """{"kind":"bitwrite.extensions"}""",
+            """{"kind":"bitwrite.manifest","plugins":[{"pluginId":"plugin-rate-limiting","packageVersion":"2.1.0"}]}""");
 
         var response = new SnapshotResponse(
             1, "abc", content, "Active", "operator", DateTimeOffset.UtcNow, null, null,
             SnapshotComposition.RouteCount(content) ?? 0,
             SnapshotComposition.ServiceCount(content) ?? 0,
-            SnapshotComposition.PluginVersions(content),
+            SnapshotComposition.PluginVersions(artifacts),
             Array.Empty<SnapshotValidationResultResponse>());
 
         response.RouteCount.Should().Be(2);
         response.ServiceCount.Should().Be(1);
-        response.PluginVersions.Should().Equal("RateLimiting 2.1.0");
+        response.PluginVersions.Should().Equal("plugin-rate-limiting 2.1.0");
     }
 
     [Fact]
@@ -114,7 +121,7 @@ public class SnapshotResponseContractTests
 
         SnapshotComposition.RouteCount(unreadable).Should().BeNull();
         SnapshotComposition.ServiceCount(unreadable).Should().BeNull();
-        SnapshotComposition.PluginVersions(unreadable).Should().BeEmpty();
+        SnapshotComposition.PluginVersions(null).Should().BeEmpty();
     }
 
     [Fact]
