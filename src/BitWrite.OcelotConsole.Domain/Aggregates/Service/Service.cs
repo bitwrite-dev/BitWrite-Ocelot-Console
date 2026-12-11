@@ -1,6 +1,6 @@
+using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
-using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 
 namespace BitWrite.OcelotConsole.Domain.Aggregates.Service;

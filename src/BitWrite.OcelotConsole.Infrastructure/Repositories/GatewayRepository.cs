@@ -1,11 +1,11 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
-// The Domain aggregate type shares its name with the Gateway SDK namespace.
-using GatewayAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using StackExchange.Redis;
+// The Domain aggregate type shares its name with the Gateway SDK namespace.
+using GatewayAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 

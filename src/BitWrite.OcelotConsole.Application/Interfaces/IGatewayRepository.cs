@@ -1,6 +1,6 @@
 // The Domain aggregate type shares its name with the Gateway SDK namespace.
-using GatewayAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using GatewayAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 
 namespace BitWrite.OcelotConsole.Application.Interfaces;
 

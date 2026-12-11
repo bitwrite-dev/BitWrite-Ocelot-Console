@@ -1,5 +1,5 @@
-using BitWrite.OcelotConsole.Plugin.Abstractions;
 using System.Net.Http;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
