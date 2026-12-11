@@ -797,18 +797,29 @@ These items are examples, not architectural foundations. Re-scope them to indepe
 
 ## PE-05.02 — Introduce unified pending-change tracking for Plugin state
 
+- **GitHub:** #798.
 - **Type / Priority:** Feature / Refactor / P0
-- **Dependencies:** Plugin registration/configuration model and Snapshot foundation.
+- **Dependencies:** PE-04.06 (#845) capture contract; Plugin registration/configuration model; PE-05.01 (#797) Snapshot format foundation (completed through PR #852).
 
-**Scope:** Ensure Plugin registration, enablement, configuration, bindings, activation, and relevant compatibility changes participate in one coherent Snapshot change-set/revision model.
+**Ownership boundary:** PE-05.02 owns the unified change-tracking model, the environment-scoped configuration revision, and the repository-backed provider of the PE-04.06 `PluginExecutionConfigurationCapture` port. PE-05.03 consumes that capture to compose the Plugin Execution Plan and produce Snapshot artifacts. PE-05.02 does not build the plan, produce artifacts, or implement the Plugin Lock.
+
+**Scope:**
+
+- Every change that affects a Snapshot participates in one coherent change/revision model: Plugin registration, enablement, configuration, bindings, activation, and ordering, together with Route, Service, and GlobalConfiguration changes.
+- One configuration revision is shared, per environment, by all Snapshot-relevant changes.
+- Recording a change and incrementing the revision is atomic (Redis Lua or an equivalent transaction): a recorded change cannot exist without its revision increment, and a revision increment cannot exist without a recorded change.
+- Capture exposes one immutable configuration image whose `SourceRevision` identifies the committed revision, following the PE-04.06 contract.
+- The existing `IsDraft` flags are reconciled with revision-based tracking or replaced by it; no independent parallel pending-change system remains.
+- Captured/pending state is cleared only after the owning operation succeeds, and only for the revision that was captured.
 
 **Acceptance criteria:**
 
-- Plugin-only changes make a Snapshot eligible.
-- A Snapshot captures one consistent revision.
-- Failed Snapshot creation leaves pending changes intact.
-- Concurrent edits after capture remain pending.
-- Changes to the active Plugin set/configuration are captured even when Ocelot JSON is unchanged.
+- Plugin-only changes make a Snapshot eligible even when the generated `ocelot.json` is unchanged.
+- A Snapshot captures exactly one committed revision as an immutable `PluginExecutionConfigurationCapture` with an explicit `SourceRevision`.
+- Capture reads revision R0, loads every record, reads R1, accepts only when R0 equals R1, retries a bounded number of times, and fails with `CONFIGURATION_REVISION_CHANGED` otherwise.
+- Concurrent edits made after a capture remain pending and are never marked captured or cleared.
+- A failed Snapshot creation leaves pending changes intact.
+- Tests cover every Plugin change category (registration, enablement, configuration, bindings, activation, ordering), concurrent mutation, and failed creation.
 
 ## PE-05.03 — Implement Plugin-aware Snapshot composition and lock generation
 
