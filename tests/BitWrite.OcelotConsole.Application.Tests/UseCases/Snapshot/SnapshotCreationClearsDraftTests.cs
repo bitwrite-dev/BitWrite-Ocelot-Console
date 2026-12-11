@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
@@ -459,7 +460,8 @@ public class SnapshotCreationClearsDraftTests
             new Mock<IDomainEventDispatcher>().Object,
             pluginRepository.Object,
             Mock.Of<IPluginActivationProfileRepository>(),
-            revision ?? PendingRevisionStore());
+            revision ?? PendingRevisionStore(),
+            CaptureProvider(revision ?? PendingRevisionStore()));
 
         return (handler, routes, services, globalConfigs, snapshots);
     }
@@ -480,5 +482,26 @@ public class SnapshotCreationClearsDraftTests
                 It.IsAny<ConfigurationRevision>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         return store.Object;
+    }
+
+    /// <summary>
+    /// A stable capture whose SourceRevision is the revision the guard saw, so
+    /// the acknowledgement under test is the one the capture produced.
+    /// </summary>
+    private static IPluginExecutionConfigurationCaptureProvider CaptureProvider(
+        IConfigurationRevisionStore revision)
+    {
+        var capture = new Mock<IPluginExecutionConfigurationCaptureProvider>();
+        capture.Setup(provider => provider.CaptureAsync(It.IsAny<CancellationToken>()))
+            .Returns(async () => new PluginExecutionConfigurationCapture
+            {
+                SourceRevision = (await revision.GetCurrentAsync(CancellationToken.None)).ToString(),
+                GatewayDeploymentId = "gateway-deployment-1",
+                ActivationProfile = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginActivationProfile.Create(),
+                Routes = [],
+                Services = [],
+                Plugins = [],
+            });
+        return capture.Object;
     }
 }
