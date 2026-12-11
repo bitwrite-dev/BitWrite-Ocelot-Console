@@ -110,7 +110,8 @@ public class PreviewSnapshotCommandHandlerResilienceTests
         OcelotHttpMethod.Parse("GET"),
         UpstreamPath.From("/api/users"),
         ServiceId.From(Guid.NewGuid()),
-        [DownstreamTarget.Create("http", "localhost", 5001)]);
+        [DownstreamTarget.Create("http", "localhost", 5001)],
+        key: $"route-{Guid.NewGuid():N}");
 
     [Fact]
     public async Task AnswersOnAnInstallationWithNothingConfiguredYet()
@@ -207,7 +208,8 @@ internal sealed class RealConfigurationBuilder : IConfigurationBuilder
         IReadOnlyList<RouteConfiguration> routes,
         GlobalConfigParam globalConfig,
         OcelotVersion ocelotVersion,
-        IReadOnlyList<DomainPlugin>? plugins = null) =>
+        IReadOnlyList<DomainPlugin>? plugins = null,
+        IReadOnlyList<ServiceAggregate>? services = null) =>
         _inner.BuildConfiguration(routes, globalConfig, ocelotVersion, contributions: null);
 
     public ConfigurationHash CalculateConfigurationHash(OcelotConfiguration configuration) =>

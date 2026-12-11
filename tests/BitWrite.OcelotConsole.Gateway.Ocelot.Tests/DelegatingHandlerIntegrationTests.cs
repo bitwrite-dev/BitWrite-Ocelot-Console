@@ -88,7 +88,7 @@ public sealed class DelegatingHandlerIntegrationTests
             [new RouteDefinition("/orders", "orders", [nameof(RouteRecordingHandler)])],
             downstreamPort: 1);
 
-        Action act = () => new WebHostBuilder()
+        Action act = () => new WebHostBuilder().UseEnvironment("Development")
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IConfiguration>(configuration);
@@ -157,7 +157,7 @@ public sealed class DelegatingHandlerIntegrationTests
     {
         var configuration = BuildConfiguration(routes, downstreamPort);
 
-        var hostBuilder = new WebHostBuilder()
+        var hostBuilder = new WebHostBuilder().UseEnvironment("Development")
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IConfiguration>(configuration);
@@ -279,7 +279,7 @@ public sealed class DelegatingHandlerIntegrationTests
 
         public static async Task<DownstreamServer> StartAsync()
         {
-            var host = new WebHostBuilder()
+            var host = new WebHostBuilder().UseEnvironment("Development")
                 .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
                 .Configure(app => app.Run(context => context.Response.WriteAsync("downstream-ok")))
                 .Build();

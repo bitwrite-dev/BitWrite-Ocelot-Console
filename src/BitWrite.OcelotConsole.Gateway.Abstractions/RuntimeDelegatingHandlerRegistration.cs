@@ -1,4 +1,5 @@
 using System.Net.Http;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 
 namespace BitWrite.OcelotConsole.Gateway.Abstractions;
 
@@ -101,4 +102,15 @@ public sealed record RuntimeDelegatingHandlerRegistration
         string routeId,
         int order = 0) =>
         new(handlerType, RuntimeExtensionTarget.Route, routeId, order);
+
+    /// <summary>
+    /// The Plugin that registered this handler, or null for host-owned entries.
+    /// </summary>
+    internal PluginId? OwnerPluginId { get; init; }
+
+    internal RuntimeDelegatingHandlerRegistration WithOwner(PluginId ownerPluginId)
+    {
+        ArgumentNullException.ThrowIfNull(ownerPluginId);
+        return this with { OwnerPluginId = ownerPluginId };
+    }
 }

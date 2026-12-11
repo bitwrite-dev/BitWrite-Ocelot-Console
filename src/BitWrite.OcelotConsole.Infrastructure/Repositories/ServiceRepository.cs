@@ -1,4 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
+using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.Service;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
@@ -38,7 +40,8 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
             // Stored before the flag existed reads as captured — see the route
             // repository's note on the same field.
             bool.TryParse(GetEntry(entries, "IsDraft"), out var isDraft) && isDraft,
-            endpoints);
+            endpoints,
+            DeserializePluginBindings(GetEntry(entries, "PluginBindings")));
     }
 
     public async Task<List<Service>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -76,7 +79,14 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
             new("UpdatedAt", service.UpdatedAt.ToString("O")),
             new("IsDraft", service.IsDraft.ToString()),
             // Endpoints were never persisted, so they could not survive a reload.
-            new("Endpoints", RedisSerializer.Serialize(SerializeEndpoints(service.Endpoints)))
+            new("Endpoints", RedisSerializer.Serialize(SerializeEndpoints(service.Endpoints))),
+            new("PluginBindings", RedisSerializer.Serialize(service.PluginBindings
+                .Select(binding => new PluginBindingRecord(
+                    binding.PluginId.Value,
+                    binding.Required,
+                    binding.Configuration,
+                    binding.Activation.ToString()))
+                .ToList()))
         };
 
         await SetHashAsync(key, entries);
@@ -124,4 +134,35 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
         endpoints
             .Select(e => new EndpointRecord(e.Host, e.Port, e.Weight, e.IsActive))
             .ToList();
+
+    private sealed record PluginBindingRecord(
+        string PluginId,
+        bool Required,
+        string? Configuration,
+        string? Activation);
+
+    private static List<PluginBinding> DeserializePluginBindings(string json)
+    {
+        var records = RedisSerializer.Deserialize<List<PluginBindingRecord>>(json)
+            ?? new List<PluginBindingRecord>();
+
+        var bindings = new List<PluginBinding>();
+        foreach (var record in records)
+        {
+            if (string.IsNullOrWhiteSpace(record.PluginId))
+            {
+                continue;
+            }
+
+            bindings.Add(new PluginBinding(
+                PluginId.From(record.PluginId),
+                record.Required,
+                record.Configuration,
+                Enum.TryParse<PluginActivation>(record.Activation, out var activation)
+                    ? activation
+                    : PluginActivation.Inherit));
+        }
+
+        return bindings;
+    }
 }

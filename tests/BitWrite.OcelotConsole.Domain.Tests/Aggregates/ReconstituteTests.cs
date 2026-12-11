@@ -134,7 +134,8 @@ public class ReconstituteTests
             new List<DownstreamTarget> { DownstreamTarget.Create("http", "h", 1) },
             isEnabled: false,
             Created,
-            Updated);
+            Updated,
+            key: "route-key");
 
         route.IsEnabled.Should().BeFalse();
     }

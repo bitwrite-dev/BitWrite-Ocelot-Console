@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.UseCases.Route;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
@@ -421,12 +422,28 @@ public static class RouteRequestMapper
                 continue;
             }
 
+            PluginActivation activation;
+            if (string.IsNullOrWhiteSpace(request.Activation))
+            {
+                activation = PluginActivation.Inherit;
+            }
+            else if (!Enum.TryParse<PluginActivation>(request.Activation, ignoreCase: true, out activation) ||
+                     !Enum.IsDefined(activation))
+            {
+                errors.Add(new RouteValidationError(
+                    $"{field}.activation",
+                    "INVALID_ACTIVATION_STATE",
+                    $"Activation '{request.Activation}' is not supported."));
+                continue;
+            }
+
             bindings.Add(new PluginBinding(
                 pluginId,
                 request.Required,
                 string.IsNullOrWhiteSpace(request.Configuration)
                     ? null
-                    : request.Configuration));
+                    : request.Configuration,
+                activation));
         }
 
         return bindings;

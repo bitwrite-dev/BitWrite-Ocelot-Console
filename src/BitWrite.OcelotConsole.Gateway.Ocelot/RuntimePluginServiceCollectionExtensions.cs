@@ -87,6 +87,10 @@ public static class RuntimePluginServiceCollectionExtensions
 
         services.TryAddSingleton(_ => RuntimeConfiguration.Empty);
 
+        services.TryAddSingleton<PluginExecutionPlanHolder>();
+        services.TryAddSingleton<IPluginExecutionPlanProvider>(provider =>
+            provider.GetRequiredService<PluginExecutionPlanHolder>());
+
         services.TryAddSingleton(provider => new RuntimePluginLifecycle(
             provider.GetRequiredService<GatewayIdentity>(),
             provider.GetRequiredService<RuntimeConfiguration>(),
@@ -94,7 +98,8 @@ public static class RuntimePluginServiceCollectionExtensions
             provider.GetRequiredService<IRuntimeDiagnostics>(),
             provider.GetRequiredService<RuntimeServiceRegistry>(),
             provider.GetRequiredService<RuntimeExtensionRegistry>(),
-            provider));
+            provider,
+            provider.GetService<IPluginExecutionPlanProvider>()));
 
         services.TryAddSingleton<IRuntimePluginInventoryCollector, RuntimePluginInventoryCollector>();
 

@@ -558,7 +558,7 @@ The merged implementation introduced a composite Plugin-plus-secondary identifie
 ## PE-04.06 — Implement Plugin-level effective activation plans and request dispatch
 
 - **GitHub:** #845.
-- **Status:** Planned; architecture decisions approved. Depends on completed PE-00.05 (#847), decision closure PE-04.02 (#793), and the completed Ocelot 20.0.0 integration foundation. Implementation must follow the mandatory Aggregate feasibility gate below.
+- **Status:** Implementation complete through Tasks 1–7 on branch `feature/pe-04-06-plugin-execution-plan` (uncommitted; ready for PR preparation). Architecture decisions approved; PE-00.05 (#847) and PE-04.02 (#793) completed; the mandatory Aggregate feasibility gate passed. Remaining items are PE-05.01/PE-05.02 and package-distribution integration dependencies, not PE-04.06 scope.
 - **Type / Priority:** Feature / P0
 - **Delivery model:** One parent GitHub issue (#845), decomposed into the seven ordered implementation tasks below. Do not create seven new GitHub issues unless separately authorized. Each task is a reviewable implementation increment; later tasks must not begin until the preceding task's acceptance criteria are reviewed and accepted.
 
@@ -716,6 +716,28 @@ The merged implementation introduced a composite Plugin-plus-secondary identifie
 - Required Manifest facts have exactly one eligible active provider in the same individual plan, ordered before each consumer; zero or multiple providers fail.
 - Every active Plugin occurs exactly once in its applicable order; missing active entries, duplicates, unknown/unregistered IDs, and wrong-group entries fail. Known inactive entries are filtered.
 - No silent fallback, automatic append, implicit provider selection, arbitrary DLL scanning, or partial valid plan is permitted.
+
+**Implementation completion state (Tasks 1–7):** all seven tasks are implemented and tested on `feature/pe-04-06-plugin-execution-plan`.
+
+| Task | State | Evidence |
+|---|---|---|
+| 1. Aggregate Dispatch Feasibility Proof | Completed | `AggregateDispatchFeasibilityTests` (4 tests): branch-local `DownstreamRoute.Key`, distinct branch plans, concurrent isolation, missing-key fail-closed. |
+| 2. Route.Key Invariant | Completed | `RouteKeyInvariantTests` plus Application/Infrastructure tests: required and trimmed key, deployment-wide Redis `SET NX` claim with rename/delete release, exact Ocelot `FileRoute.Key` mapping. |
+| 3. Plugin Activation Model | Completed | `PluginActivationProfileTests`, Service and Route bindings, Global/Gateway profile persistence; `Required` remains independent. |
+| 4. Effective Configuration Resolution | Completed | `PluginActivationResolverTests`, `PluginConfigurationResolverTests`: Route → Service → schema default, `{}` versus absence, Gateway-settings path, requirement rules, inactive validation. |
+| 5. Plugin Ordering and Manifest Validation | Completed | `PluginExecutionValidatorTests`: independent order lists, inactive filtering, strict order diagnostics, single-provider cardinality, provider-before-consumer. |
+| 6. Immutable Plugin Execution Plan | Completed | `PluginExecutionPlanTests`, `PluginExecutionPlanBuilderTests`: versioned contract, deep immutability, structural equality, Route.Key map coverage, no partial plan. |
+| 7. Plugin Runtime Ownership and Route Dispatch | Completed | `PlanAwareDispatchTests`, `RuntimePluginRegistrationOwnershipTests`, `RuntimePluginLifecyclePlanFilteringTests`: owner tagging, active-union lifecycle, per-Route configuration, branch dispatch, fail-closed behavior, Production plan authority. |
+
+**Known future integration dependencies (not PE-04.06 scope):**
+
+- PE-05.02: repository-backed consistent-revision capture provider for `PluginExecutionConfigurationCapture`; PE-04.06 defines and consumes the port only.
+- PE-05.01 (#797): Execution Plan Snapshot serialization, Plugin Lock/artifact representation, canonical hashing, and distribution.
+- PE-05 application: populating `PluginExecutionPlanHolder` from the published Snapshot, Node acknowledgement, atomic replacement, and rollback.
+- Package distribution: trusted artifact resolution and verified package-byte digest; unresolved active entries fail closed.
+- Per-Route authentication-scheme and delegating-handler configuration, constrained by Ocelot's process-wide registration.
+
+**Known non-blocking limitations:** the Task 1 proof asserts branch key distinctness and isolation but not key-to-branch pairing; actual overlap of Aggregate branch execution is source-verified (Ocelot fires branch tasks concurrently) rather than instrumented with a barrier.
 
 **Product Owner decisions are closed:** the strict single-provider rule, missing/duplicate/unknown/wrong-group order-entry failure policy, scope hierarchies, Route.Key identity, Configuration replacement semantics, and ownership boundaries above are approved and must not be re-opened as clarification questions.
 

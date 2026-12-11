@@ -89,7 +89,8 @@ public class RouteValidatorTests
     private RouteValidationInput ValidInput(
         RouteId? existingId = null,
         IReadOnlyList<string>? features = null,
-        IReadOnlyList<DomainPluginBinding>? pluginBindings = null) =>
+        IReadOnlyList<DomainPluginBinding>? pluginBindings = null,
+        string? friendlyKey = "test-route") =>
         new(
             new RouteConfiguration
             {
@@ -102,6 +103,7 @@ public class RouteValidatorTests
                 {
                     DownstreamTarget.Create("http", "localhost", 5001)
                 },
+                FriendlyKey = friendlyKey,
                 PluginBindings = pluginBindings ?? Array.Empty<DomainPluginBinding>()
             },
             RouteKey.Create(DomainHttpMethod.Get, UpstreamPath.From("/api/test")),
@@ -233,6 +235,99 @@ public class RouteValidatorTests
 
         return plugin;
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ValidateAsync_ShouldRejectAMissingRouteKey(string? key)
+    {
+        var input = ValidInput(friendlyKey: key);
+        ServiceExists(input.Configuration.ServiceId);
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error =>
+            error.Field == "key" && error.Code == "ROUTE_KEY_REQUIRED");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ShouldRejectADuplicateRouteKeyWithinTheSameService()
+    {
+        var input = ValidInput();
+        ServiceExists(input.Configuration.ServiceId);
+        _routeRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<DomainRoute>
+            {
+                ARoute("test-route", input.Configuration.ServiceId),
+            });
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error =>
+            error.Field == "key" && error.Code == "DUPLICATE_ROUTE_KEY");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ShouldRejectADuplicateRouteKeyAcrossServices()
+    {
+        var input = ValidInput();
+        ServiceExists(input.Configuration.ServiceId);
+        _routeRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<DomainRoute>
+            {
+                // Same key, different Service: uniqueness is deployment-wide.
+                ARoute("test-route", ServiceId.From(Guid.NewGuid())),
+            });
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(error =>
+            error.Field == "key" && error.Code == "DUPLICATE_ROUTE_KEY");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ShouldAcceptAUniqueRouteKeyAcrossServices()
+    {
+        var input = ValidInput();
+        ServiceExists(input.Configuration.ServiceId);
+        _routeRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<DomainRoute>
+            {
+                ARoute("another-route", ServiceId.From(Guid.NewGuid())),
+            });
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeTrue();
+        result.Errors.Should().NotContain(error => error.Field == "key");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ShouldExcludeTheRouteBeingEditedFromKeyUniqueness()
+    {
+        var existing = ARoute("test-route", ServiceId.New());
+        var input = ValidInput(existingId: existing.Id);
+        ServiceExists(input.Configuration.ServiceId);
+        _routeRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<DomainRoute> { existing });
+
+        var result = await _validator.ValidateAsync(input);
+
+        result.IsValid.Should().BeTrue();
+        result.Errors.Should().NotContain(error => error.Code == "DUPLICATE_ROUTE_KEY");
+    }
+
+    private static DomainRoute ARoute(string key, ServiceId serviceId) =>
+        DomainRoute.Create(
+            DomainHttpMethod.Get,
+            UpstreamPath.From($"/api/{key}"),
+            serviceId,
+            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) },
+            key);
 
     [Fact]
     public async Task ValidateAsync_ShouldBeValid_WhenNothingIsWrong()

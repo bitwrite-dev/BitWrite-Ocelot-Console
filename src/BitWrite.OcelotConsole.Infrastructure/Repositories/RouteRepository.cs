@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
@@ -59,10 +60,9 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
             // content either predates the first snapshot or has been sealed, and
             // the read-time fallback in the API covers the gap either way.
             bool.TryParse(GetEntry(entries, "IsDraft"), out var isDraft) && isDraft,
-            // Fall back to the signature for rows written before FriendlyKey existed.
-            key: GetEntry(entries, "FriendlyKey") is { Length: > 0 } friendly
-                ? friendly
-                : GetEntry(entries, "Key"),
+            // Route.Key is required. A row without one predates the invariant and
+            // is rejected on reconstitution rather than given a fallback identity.
+            key: GetEntry(entries, "FriendlyKey"),
             host: GetEntry(entries, "Host"),
             priority: int.TryParse(GetEntry(entries, "Priority"), out var storedPriority)
                 ? storedPriority
@@ -127,6 +127,13 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
 
     public async Task AddAsync(Route route, CancellationToken cancellationToken = default)
     {
+        await ClaimRouteKeyAsync(route);
+
+        await PersistAsync(route, cancellationToken);
+    }
+
+    private async Task PersistAsync(Route route, CancellationToken cancellationToken)
+    {
         var key = RedisKeyHelper.Route(route.Id, Environment);
         var entries = new HashEntry[]
         {
@@ -176,7 +183,8 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
                 .Select(b => new PluginBindingRecord(
                     b.PluginId.Value,
                     b.Required,
-                    b.Configuration))
+                    b.Configuration,
+                    b.Activation.ToString()))
                 .ToList())),
             new("CreatedAt", route.CreatedAt.ToString("O")),
             new("UpdatedAt", route.UpdatedAt.ToString("O"))
@@ -195,7 +203,35 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
 
     public async Task UpdateAsync(Route route, CancellationToken cancellationToken = default)
     {
-        await AddAsync(route, cancellationToken);
+        var existing = await GetAsync(route.Id, cancellationToken);
+
+        if (existing is null ||
+            string.Equals(existing.Key, route.Key, StringComparison.Ordinal))
+        {
+            await AddAsync(route, cancellationToken);
+            return;
+        }
+
+        // Rename: acquire the new claim first. If another Route owns it, the
+        // operation is rejected and both the old claim and the persisted Route
+        // stay exactly as they were.
+        await ClaimRouteKeyAsync(route);
+
+        try
+        {
+            await PersistAsync(route, cancellationToken);
+        }
+        catch
+        {
+            // Persistence failed after the new claim was taken: give the new
+            // claim back and keep the old one, so the key the persisted Route
+            // still uses is never orphaned.
+            await ReleaseRouteKeyAsync(route.Key, route.Id);
+            throw;
+        }
+
+        // The Route is persisted under the new key, so the old claim is stale.
+        await ReleaseRouteKeyAsync(existing.Key, route.Id);
     }
 
     public async Task DeleteAsync(RouteId id, CancellationToken cancellationToken = default)
@@ -209,6 +245,45 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
             await SetRemoveAsync(RedisKeyHelper.IndexServiceRoutes(route.ServiceId, Environment), id.Value.ToString());
             var signature = route.RouteKey.ToSignature();
             await StringSetAsync(RedisKeyHelper.IndexRouteSignature(signature, Environment), "");
+            await ReleaseRouteKeyAsync(route.Key, id);
+        }
+    }
+
+    /// <summary>
+    /// Claims the Route.Key for this route, atomically.
+    /// </summary>
+    /// <remarks>
+    /// A read-before-write uniqueness check cannot stop two concurrent writers
+    /// from both passing it. Redis SET NX decides one winner; the loser is told
+    /// which route already owns the key.
+    /// </remarks>
+    private async Task ClaimRouteKeyAsync(Route route)
+    {
+        var claimKey = RedisKeyHelper.IndexRouteFriendlyKey(route.Key, Environment);
+        var owner = route.Id.Value.ToString();
+
+        if (await StringSetIfNotExistsAsync(claimKey, owner))
+        {
+            return;
+        }
+
+        var currentOwner = await StringGetAsync(claimKey);
+        if (!string.Equals(currentOwner, owner, StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                $"Route key '{route.Key}' is already in use by another route",
+                "DUPLICATE_ROUTE_KEY");
+        }
+    }
+
+    private async Task ReleaseRouteKeyAsync(string routeKey, RouteId routeId)
+    {
+        var claimKey = RedisKeyHelper.IndexRouteFriendlyKey(routeKey, Environment);
+        var owner = await StringGetAsync(claimKey);
+
+        if (string.Equals(owner, routeId.Value.ToString(), StringComparison.Ordinal))
+        {
+            await DeleteAsync(claimKey);
         }
     }
 
@@ -399,12 +474,22 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
                     configuration = configProperty.GetString();
                 }
 
+                string? activation = null;
+                if (element.TryGetProperty("activation", out var activationProperty) &&
+                    activationProperty.ValueKind == JsonValueKind.String)
+                {
+                    activation = activationProperty.GetString();
+                }
+
                 try
                 {
                     bindings.Add(new PluginBinding(
                         PluginId.From(id.Trim()),
                         required,
-                        configuration));
+                        configuration,
+                        Enum.TryParse<PluginActivation>(activation, out var parsedActivation)
+                            ? parsedActivation
+                            : PluginActivation.Inherit));
                 }
                 catch
                 {
@@ -424,7 +509,8 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
     private sealed record PluginBindingRecord(
         string PluginId,
         bool Required,
-        string? Configuration);
+        string? Configuration,
+        string? Activation = null);
 
     private static int? ParseStoredTimeout(string? value) =>
         int.TryParse(value, out var seconds) && seconds > 0 ? seconds : null;

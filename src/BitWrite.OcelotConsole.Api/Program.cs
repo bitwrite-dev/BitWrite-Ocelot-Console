@@ -122,6 +122,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddScoped<AppInterfaces.IPublicationRepository, RedisPublicationRepository>();
             builder.Services.AddScoped<AppInterfaces.IGlobalConfigurationRepository, RedisGlobalConfigurationRepository>();
             builder.Services.AddScoped<AppInterfaces.ISystemSettingsRepository, RedisSystemSettingsRepository>();
+            builder.Services.AddScoped<AppInterfaces.IPluginActivationProfileRepository, RedisPluginActivationProfileRepository>();
             builder.Services.AddScoped<AppInterfaces.IRuntimeInstanceRepository, RuntimeInstanceRepositoryAdapter>();
             builder.Services.AddScoped<AppInterfaces.IPluginRepository, PluginRepositoryAdapter>();
             builder.Services.AddScoped<AppInterfaces.ILicenseRepository, RedisLicenseRepository>();

@@ -55,7 +55,8 @@ public class GetEffectiveRouteQueryHandler
             new List<RouteConfiguration> { routeConfig },
             new DomainGlobalConfig { BaseUrl = "", RequestIdKey = "" },
             (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion!,
-            plugins);
+            plugins,
+            new[] { service });
 
         // Canonicalize and return JSON
         var canonicalJson = _canonicalizer.CanonicalizeJson(ocelotConfig);

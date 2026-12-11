@@ -115,6 +115,33 @@ public class RouteValidator
 
         // 2. A draft is not stored yet, so nothing is excluded from conflicts.
         var existing = await _routeRepository.GetAllAsync(cancellationToken);
+
+        // 2.1 Route.Key is the stable technical identity: required and unique
+        // across the whole Gateway deployment. This is the early, clear
+        // diagnostic; the repository enforces the same rule atomically.
+        var routeKey = configuration.FriendlyKey?.Trim();
+        if (string.IsNullOrWhiteSpace(routeKey))
+        {
+            errors.Add(new RouteValidationError(
+                "key",
+                "ROUTE_KEY_REQUIRED",
+                "A Route key is required."));
+        }
+        else
+        {
+            var duplicate = existing.FirstOrDefault(route =>
+                route.Id != input.ExistingRouteId &&
+                string.Equals(route.Key, routeKey, StringComparison.Ordinal));
+
+            if (duplicate is not null)
+            {
+                errors.Add(new RouteValidationError(
+                    "key",
+                    "DUPLICATE_ROUTE_KEY",
+                    $"Route key '{routeKey}' is already used by route {duplicate.Id}."));
+            }
+        }
+
         var existingKeys = existing.Select(r => (r.Id, r.RouteKey)).ToList();
         var conflicts = _routeConflictDetector.DetectConflicts(
             input.Key,
@@ -162,7 +189,8 @@ public class RouteValidator
                 new List<RouteConfiguration> { configuration },
                 new MinimalGlobalConfig { BaseUrl = "", RequestIdKey = "" },
                 OcelotVersion.V20_0,
-                plugins);
+                plugins,
+                service is null ? null : new[] { service });
         }
         catch (NotExpressibleException ex)
         {

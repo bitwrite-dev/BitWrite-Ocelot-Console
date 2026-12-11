@@ -37,7 +37,8 @@ public class SnapshotCreationClearsDraftTests
             HttpMethodValue.Get,
             UpstreamPath.From(path),
             serviceId,
-            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) });
+            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 5001) },
+            key: $"route-{Guid.NewGuid():N}");
 
     [Fact]
     public async Task CreatingASnapshot_ClearsTheFlagOnEveryRouteServiceAndSetting()
@@ -153,7 +154,8 @@ public class SnapshotCreationClearsDraftTests
                 It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                 It.IsAny<GlobalConfigParam>(),
                 It.IsAny<OcelotVersion>(),
-                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>(),
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Service.Service>?>()))
             .Returns(new OcelotConfiguration
             {
                 GlobalConfiguration = new OcelotGlobalConfiguration

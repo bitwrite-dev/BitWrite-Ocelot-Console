@@ -45,7 +45,8 @@ public class EnvironmentIsolationTests
             HttpMethod.Get,
             UpstreamPath.From("/api/v1/cheques/{id}"),
             ServiceId.From(Guid.NewGuid()),
-            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 9000, "/") });
+            new List<DownstreamTarget> { DownstreamTarget.Create("http", "localhost", 9000, "/") },
+            key: $"route-{Guid.NewGuid():N}");
 
     private static Service AService()
     {

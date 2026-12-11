@@ -30,8 +30,8 @@ public class PluginEndToEndTests
 
         var emitted = Build(
             catalog,
-            pluginConfiguration: """{"limit":42,"period":"Hour"}""",
-            routeOverride: null);
+            pluginConfiguration: null,
+            routeOverride: """{"limit":42,"period":"Hour"}""");
 
         emitted.RateLimitOptions.Should().NotBeNull();
         emitted.RateLimitOptions!.EnableRateLimiting.Should().BeTrue();
@@ -46,8 +46,8 @@ public class PluginEndToEndTests
 
         var emitted = Build(
             catalog,
-            pluginConfiguration: """{"limit":42,"period":"Hour"}""",
-            routeOverride: null);
+            pluginConfiguration: null,
+            routeOverride: """{"limit":42,"period":"Hour"}""");
 
         var configuration = new OcelotConfiguration
         {
@@ -68,17 +68,33 @@ public class PluginEndToEndTests
     }
 
     [Fact]
-    public void RouteOverride_WinsOverThePluginConfiguration()
+    public void RouteConfigurationIsTheServiceRouteSource()
     {
         var catalog = LoadCatalog();
 
         var emitted = Build(
             catalog,
-            pluginConfiguration: """{"limit":100,"period":"Minute"}""",
+            pluginConfiguration: null,
             routeOverride: """{"limit":3,"period":"Second"}""");
 
         emitted.RateLimitOptions!.Limit.Should().Be(3);
         emitted.RateLimitOptions.Period.Should().Be("1s");
+    }
+
+    [Fact]
+    public void PluginWideConfiguration_IsNotAServiceRouteFallback()
+    {
+        var catalog = LoadCatalog();
+
+        // The ServiceRoute hierarchy is Route -> Service -> schema default. The
+        // installed Plugin's own configuration is not a fallback (Task 4 rule).
+        var emitted = Build(
+            catalog,
+            pluginConfiguration: """{"limit":42,"period":"Hour"}""",
+            routeOverride: null);
+
+        emitted.RateLimitOptions!.Limit.Should().Be(100);
+        emitted.RateLimitOptions.Period.Should().Be("1m");
     }
 
     [Fact]
@@ -103,8 +119,8 @@ public class PluginEndToEndTests
 
         var act = () => Build(
             catalog,
-            pluginConfiguration: "{}",
-            routeOverride: null);
+            pluginConfiguration: null,
+            routeOverride: "{}");
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*plugin.configuration.value.invalid*configuration/limit*");
@@ -117,8 +133,8 @@ public class PluginEndToEndTests
 
         var act = () => Build(
             catalog,
-            pluginConfiguration: "{not-json",
-            routeOverride: null);
+            pluginConfiguration: null,
+            routeOverride: "{not-json");
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*Configuration JSON is not valid*");
@@ -131,8 +147,8 @@ public class PluginEndToEndTests
 
         var act = () => Build(
             catalog,
-            pluginConfiguration: """{"limit":0,"period":"Minute"}""",
-            routeOverride: null);
+            pluginConfiguration: null,
+            routeOverride: """{"limit":0,"period":"Minute"}""");
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*plugin.configuration.value.invalid*configuration/limit*");
@@ -144,7 +160,7 @@ public class PluginEndToEndTests
 
         var act = () => Build(
             catalog,
-            pluginConfiguration: """{"limit":100,"period":"Minute"}""",
+            pluginConfiguration: null,
             routeOverride: """{"limit":3,"period":"Year"}""");
 
         act.Should().Throw<InvalidOperationException>()

@@ -1,0 +1,200 @@
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
+using BitWrite.OcelotConsole.Domain.Aggregates.Route;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using FluentAssertions;
+using ConfigurationRequirement = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationRequirement;
+using PluginGroup = BitWrite.OcelotConsole.Plugin.Abstractions.PluginGroup;
+
+namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Plugins;
+
+public class PluginConfigurationResolverTests
+{
+    private static readonly PluginId Plugin = PluginId.From("plugin-rate-limiting");
+
+    [Fact]
+    public void Resolve_RouteConfigurationWinsAndIsNotMerged()
+    {
+        const string serviceConfig = """{"limit":10,"period":"Minute"}""";
+        const string routeConfig = """{"limit":5}""";
+
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute,
+            Plugin,
+            Schema(),
+            serviceBindings: [new PluginBinding(Plugin, Configuration: serviceConfig)],
+            routeBindings: [new PluginBinding(Plugin, Configuration: routeConfig)]);
+
+        result.Source.Should().Be(PluginConfigurationSource.Route);
+        // The exact Route document, not a field merge with the Service document.
+        result.Json.Should().Be(routeConfig);
+    }
+
+    [Fact]
+    public void Resolve_AbsentRouteConfigurationFallsBackToService()
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute,
+            Plugin,
+            Schema(),
+            serviceBindings: [new PluginBinding(Plugin, Configuration: """{"limit":10}""")],
+            routeBindings: [new PluginBinding(Plugin, Configuration: null)]);
+
+        result.Source.Should().Be(PluginConfigurationSource.Service);
+        result.Json.Should().Be("""{"limit":10}""");
+    }
+
+    [Fact]
+    public void Resolve_ExplicitEmptyObjectReplacesServiceConfiguration()
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute,
+            Plugin,
+            Schema(),
+            serviceBindings: [new PluginBinding(Plugin, Configuration: """{"limit":10}""")],
+            routeBindings: [new PluginBinding(Plugin, Configuration: "{}")]);
+
+        result.Source.Should().Be(PluginConfigurationSource.Route);
+        result.Json.Should().Be("{}");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Resolve_WhitespaceIsAbsence(string configuration)
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute,
+            Plugin,
+            Schema(),
+            routeBindings: [new PluginBinding(Plugin, Configuration: configuration)]);
+
+        result.Source.Should().Be(PluginConfigurationSource.SchemaDefault);
+        result.Json.Should().Be("""{"limit":100}""");
+    }
+
+    [Fact]
+    public void Resolve_NoConfigurationAnywhereUsesSchemaDefault()
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute, Plugin, Schema());
+
+        result.Source.Should().Be(PluginConfigurationSource.SchemaDefault);
+        result.Json.Should().Be("""{"limit":100}""");
+    }
+
+    [Fact]
+    public void Resolve_NoConfigurationAndNoDefaultIsNone()
+    {
+        var schema = Schema() with { DefaultConfiguration = null };
+
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute, Plugin, schema);
+
+        result.Source.Should().Be(PluginConfigurationSource.None);
+        result.Json.Should().BeNull();
+        result.HasConfiguration.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Resolve_ServiceRouteIgnoresThePluginWideConfiguration()
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute,
+            Plugin,
+            Schema(),
+            gatewayConfiguration: """{"limit":42}""");
+
+        result.Source.Should().Be(PluginConfigurationSource.SchemaDefault);
+        result.Json.Should().Be("""{"limit":100}""");
+    }
+
+    [Fact]
+    public void Resolve_GatewayPluginUsesGatewaySettingsOnly()
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.Gateway,
+            Plugin,
+            Schema(),
+            gatewayConfiguration: """{"limit":42}""",
+            serviceBindings: [new PluginBinding(Plugin, Configuration: """{"limit":7}""")],
+            routeBindings: [new PluginBinding(Plugin, Configuration: """{"limit":3}""")]);
+
+        result.Source.Should().Be(PluginConfigurationSource.GatewaySettings);
+        result.Json.Should().Be("""{"limit":42}""");
+    }
+
+    [Fact]
+    public void Resolve_GatewayPluginFallsBackToSchemaDefault()
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.Gateway, Plugin, Schema());
+
+        result.Source.Should().Be(PluginConfigurationSource.SchemaDefault);
+    }
+
+    [Fact]
+    public void Resolve_MissingSchemaIsDiagnosed()
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute, Plugin, schema: null);
+
+        result.Source.Should().Be(PluginConfigurationSource.None);
+        result.Diagnostics.Should().Contain(PluginConfigurationResolver.SchemaUnavailable);
+    }
+
+    [Fact]
+    public void Resolve_UnspecifiedRequirementIsDiagnosed()
+    {
+        var schema = Schema() with { ConfigurationRequirement = ConfigurationRequirement.Unspecified };
+
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute, Plugin, schema);
+
+        result.Diagnostics.Should().Contain(PluginConfigurationResolver.InvalidRequirement);
+    }
+
+    [Theory]
+    [InlineData(ConfigurationRequirement.None)]
+    [InlineData(ConfigurationRequirement.Optional)]
+    [InlineData(ConfigurationRequirement.Required)]
+    public void Resolve_PreservesTheConfigurationRequirement(ConfigurationRequirement requirement)
+    {
+        var schema = Schema() with { ConfigurationRequirement = requirement };
+
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute, Plugin, schema);
+
+        result.Requirement.Should().Be(requirement);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Resolve_IgnoresActivationState()
+    {
+        // A Disabled binding still resolves its configuration: activation and
+        // configuration are independent.
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute,
+            Plugin,
+            Schema(),
+            routeBindings:
+            [
+                new PluginBinding(
+                    Plugin,
+                    Configuration: """{"limit":5}""",
+                    Activation: BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginActivation.Disabled),
+            ]);
+
+        result.Source.Should().Be(PluginConfigurationSource.Route);
+        result.Json.Should().Be("""{"limit":5}""");
+    }
+
+    private static BitWrite.OcelotConsole.Plugin.Configuration.ConfigurationSchema Schema() => new()
+    {
+        Scope = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope.Route,
+        SchemaVersion = "1.0",
+        JsonSchema = """{"type":"object"}""",
+        DefaultConfiguration = """{"limit":100}""",
+        ConfigurationRequirement = ConfigurationRequirement.Optional,
+    };
+}

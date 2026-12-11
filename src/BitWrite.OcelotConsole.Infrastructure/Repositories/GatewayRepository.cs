@@ -1,10 +1,11 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using StackExchange.Redis;
+// The Domain aggregate type shares its name with the Gateway SDK namespace.
+using GatewayAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 
@@ -31,7 +32,7 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
         return DateTimeOffset.TryParse(value, out var parsed) ? parsed : null;
     }
 
-    public async Task<Gateway?> GetAsync(GatewayId id, CancellationToken cancellationToken = default)
+    public async Task<GatewayAggregate?> GetAsync(GatewayId id, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Gateway(id);
         var entries = await GetHashAsync(key);
@@ -53,7 +54,7 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             ? EnvironmentName.From(environmentEntry)
             : EnvironmentName.From("development");
 
-        return Gateway.Reconstitute(
+        return GatewayAggregate.Reconstitute(
             id,
             GetEntry(entries, "Name"),
             GetEntry(entries, "Description") is { Length: > 0 } storedDescription
@@ -69,10 +70,10 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             ParseNullableTimestamp(GetEntry(entries, "LastHeartbeat")));
     }
 
-    public async Task<List<Gateway>> GetAllAsync(CancellationToken cancellationToken = default)
+    public async Task<List<GatewayAggregate>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         var gatewayIds = await SetMembersAsync("ocelot:index:gateways");
-        var gateways = new List<Gateway>();
+        var gateways = new List<GatewayAggregate>();
 
         foreach (var id in gatewayIds)
         {
@@ -92,13 +93,13 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
         return gateways;
     }
 
-    public async Task<Gateway?> GetByNameAsync(string name, CancellationToken cancellationToken = default)
+    public async Task<GatewayAggregate?> GetByNameAsync(string name, CancellationToken cancellationToken = default)
     {
         var gateways = await GetAllAsync(cancellationToken);
         return gateways.FirstOrDefault(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task AddAsync(Gateway gateway, CancellationToken cancellationToken = default)
+    public async Task AddAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Gateway(gateway.Id);
         var entries = new HashEntry[]
@@ -119,7 +120,7 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
         await SetAddAsync("ocelot:index:gateways", gateway.Id.Value.ToString());
     }
 
-    public async Task UpdateAsync(Gateway gateway, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default)
     {
         await AddAsync(gateway, cancellationToken);
     }

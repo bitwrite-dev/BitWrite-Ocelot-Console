@@ -5,6 +5,7 @@ using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Xunit;
 
@@ -56,6 +57,7 @@ public sealed class RuntimeLifecycleWiringTests
         var services = new ServiceCollection();
         var configuration = new ConfigurationBuilder().Build();
         services.AddBitWriteGateway(configuration);
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
         services.AddBitWritePlugin<LifecycleRuntimePlugin>();
         LifecycleRuntimePlugin.Log.Clear();
 
@@ -88,6 +90,7 @@ public sealed class RuntimeLifecycleWiringTests
         var services = new ServiceCollection();
         var configuration = new ConfigurationBuilder().Build();
         services.AddBitWriteGateway(configuration);
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
         services.AddBitWritePlugin<FailingLifecyclePlugin>();
 
         using var provider = services.BuildServiceProvider();
@@ -120,6 +123,17 @@ public sealed class RuntimeLifecycleWiringTests
 
         identity.GatewayId.Should().NotBeNullOrWhiteSpace();
         identity.Environment.Should().NotBeNullOrWhiteSpace();
+    }
+
+    private sealed class TestHostEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Development";
+
+        public string ApplicationName { get; set; } = "BitWrite.OcelotConsole.Gateway.Ocelot.Tests";
+
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private sealed class LifecycleRuntimePlugin : IRuntimePlugin, IRuntimeLifecycle

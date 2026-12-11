@@ -89,7 +89,8 @@ public class SnapshotHashIntegrityTests
                 It.IsAny<IReadOnlyList<RouteConfiguration>>(),
                 It.IsAny<GlobalConfigParam>(),
                 It.IsAny<OcelotVersion>(),
-                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>()))
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>>(),
+                It.IsAny<IReadOnlyList<BitWrite.OcelotConsole.Domain.Aggregates.Service.Service>?>()))
             .Returns(configuration);
 
         var conflicts = new Mock<IRouteConflictDetector>();

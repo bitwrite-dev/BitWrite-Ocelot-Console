@@ -223,7 +223,7 @@ public sealed class AuthenticationSchemeCompositionTests
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
-        var hostBuilder = new WebHostBuilder()
+        var hostBuilder = new WebHostBuilder().UseEnvironment("Development")
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IConfiguration>(configuration);
@@ -299,7 +299,7 @@ public sealed class AuthenticationSchemeCompositionTests
 
         public static async Task<DownstreamServer> StartAsync()
         {
-            var host = new WebHostBuilder()
+            var host = new WebHostBuilder().UseEnvironment("Development")
                 .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
                 .Configure(app => app.Run(context => context.Response.WriteAsync("downstream-ok")))
                 .Build();

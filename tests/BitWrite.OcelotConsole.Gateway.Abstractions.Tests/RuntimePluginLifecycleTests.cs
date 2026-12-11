@@ -279,10 +279,19 @@ public sealed class RuntimePluginLifecycleTests
         await lifecycle.ConfigureAsync(CancellationToken.None);
 
         plugin.LastContext.Should().NotBeNull();
-        plugin.LastContext!.Services.Should().BeSameAs(services);
-        plugin.LastContext.Extensions.Should().BeSameAs(extensions);
-        plugin.LastContext.Catalog.Should().NotBeNull();
+        plugin.LastContext!.Catalog.Should().NotBeNull();
         plugin.LastContext.Gateway.Should().Be(TestData.Gateway);
+
+        // The Plugin receives owner-stamping facades, not the host registries.
+        plugin.LastContext.Services.Should().NotBeSameAs(services);
+        plugin.LastContext.Extensions.Should().NotBeSameAs(extensions);
+
+        plugin.LastContext.Extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
+            GatewayPipelineStage.PreErrorResponder,
+            typeof(RuntimeMiddlewareRegistration)));
+
+        var registration = extensions.Middleware.Should().ContainSingle().Subject;
+        registration.OwnerPluginId!.Value.Should().Be(plugin.Manifest.Id);
     }
 
     [Fact]

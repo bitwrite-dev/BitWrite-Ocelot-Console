@@ -1,5 +1,4 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Repositories;
@@ -7,6 +6,8 @@ using FluentAssertions;
 using Moq;
 using StackExchange.Redis;
 using Xunit;
+// The Domain aggregate type shares its name with the Gateway SDK namespace.
+using GatewayAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Tests.Repositories;
 
@@ -57,7 +58,7 @@ public class GatewayPersistenceTests
         // The bug: the read minted a new id, so the gateway that came back was a
         // different one from the row on disk.
         var repository = NewGateways();
-        var original = Gateway.Register("edge-eu", "EU edge");
+        var original = GatewayAggregate.Register("edge-eu", "EU edge");
         await repository.AddAsync(original);
 
         var loaded = await repository.GetAsync(original.Id);
@@ -75,7 +76,7 @@ public class GatewayPersistenceTests
         // next read of the original reported the gateway as missing, and every
         // save left another duplicate behind.
         var repository = NewGateways();
-        var original = Gateway.Register("edge-eu", "EU edge");
+        var original = GatewayAggregate.Register("edge-eu", "EU edge");
         await repository.AddAsync(original);
 
         var loaded = await repository.GetAsync(original.Id);
@@ -93,7 +94,7 @@ public class GatewayPersistenceTests
     public async Task AnUpdatePreservesTheCreationTimestamp()
     {
         var repository = NewGateways();
-        var original = Gateway.Register("edge-eu");
+        var original = GatewayAggregate.Register("edge-eu");
         await repository.AddAsync(original);
 
         var loaded = await repository.GetAsync(original.Id);
@@ -110,7 +111,7 @@ public class GatewayPersistenceTests
         // The status was written on every save and silently dropped on every read,
         // so it always came back as whatever the default was.
         var repository = NewGateways();
-        var original = Gateway.Register("edge-eu");
+        var original = GatewayAggregate.Register("edge-eu");
         original.SetStatus(RuntimeStatus.Degraded);
         await repository.AddAsync(original);
 
@@ -123,7 +124,7 @@ public class GatewayPersistenceTests
     public async Task AStoredStatusThisBuildDoesNotKnowDegradesRatherThanFailing()
     {
         var repository = NewGateways();
-        var original = Gateway.Register("edge-eu");
+        var original = GatewayAggregate.Register("edge-eu");
         await repository.AddAsync(original);
 
         var entries = _store[$"ocelot:gateway:{original.Id.Value}"].ToList();
@@ -145,7 +146,7 @@ public class GatewayPersistenceTests
     public async Task AStoredNullDescriptionComesBackAsNullRatherThanEmpty()
     {
         var repository = NewGateways();
-        var original = Gateway.Register("edge-eu");
+        var original = GatewayAggregate.Register("edge-eu");
         await repository.AddAsync(original);
 
         var loaded = await repository.GetAsync(original.Id);
