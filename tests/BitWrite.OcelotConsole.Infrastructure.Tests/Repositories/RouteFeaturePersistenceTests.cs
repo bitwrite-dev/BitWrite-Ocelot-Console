@@ -66,6 +66,8 @@ public class RouteFeaturePersistenceTests
         _db.Setup(d => d.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
             .Returns<RedisKey, CommandFlags>((key, _) =>
                 Task.FromResult(_strings.Remove(key.ToString()!)));
+
+        RevisionScriptEmulator.Setup(_db, _store, _strings);
     }
 
 

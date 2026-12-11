@@ -8,4 +8,9 @@ public interface IGlobalConfigurationRepository
     Task<GlobalConfiguration> GetAsync(CancellationToken cancellationToken = default);
     Task AddAsync(GlobalConfiguration globalConfiguration, CancellationToken cancellationToken = default);
     Task UpdateAsync(GlobalConfiguration globalConfiguration, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clears the pending-capture flag without bumping the configuration revision.
+    /// </summary>
+    Task MarkCapturedAsync(CancellationToken cancellationToken = default);
 }

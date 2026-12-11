@@ -10,4 +10,10 @@ public interface IServiceRepository
     Task AddAsync(Service service, CancellationToken cancellationToken = default);
     Task UpdateAsync(Service service, CancellationToken cancellationToken = default);
     Task DeleteAsync(ServiceId id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clears the pending-capture flag without bumping the configuration
+    /// revision: acknowledging a Snapshot is not a configuration change.
+    /// </summary>
+    Task MarkCapturedAsync(ServiceId id, CancellationToken cancellationToken = default);
 }

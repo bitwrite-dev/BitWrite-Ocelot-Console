@@ -86,12 +86,36 @@ public class RedisGlobalConfigurationRepository : RedisRepositoryBase, IGlobalCo
             UpdatedAt = globalConfiguration.UpdatedAt,
         };
 
-        await StringSetAsync(RedisKeyHelper.GlobalConfig, RedisSerializer.Serialize(document));
+        await StringSetAndBumpRevisionAsync(
+            RedisKeyHelper.GlobalConfig,
+            RedisSerializer.Serialize(document));
     }
 
     public async Task UpdateAsync(GlobalConfiguration globalConfiguration, CancellationToken cancellationToken = default)
     {
         await AddAsync(globalConfiguration, cancellationToken);
+    }
+
+    public async Task MarkCapturedAsync(CancellationToken cancellationToken = default)
+    {
+        var current = await GetAsync(cancellationToken);
+        var document = new GlobalConfigurationDocument
+        {
+            Id = current.Id.ToString(),
+            BaseUrl = current.BaseUrl,
+            RequestIdKey = current.RequestIdKey,
+            DownstreamScheme = current.DownstreamScheme,
+            Timeout = current.Timeout,
+            RateLimit = RateLimitDocument.FromDomain(current.RateLimit),
+            QoS = current.QoS,
+            HttpHandler = current.HttpHandler,
+            ServiceDiscovery = current.ServiceDiscovery,
+            IsDraft = false,
+            UpdatedAt = current.UpdatedAt,
+        };
+
+        // A capture acknowledgement is not a configuration change: no revision bump.
+        await StringSetAsync(RedisKeyHelper.GlobalConfig, RedisSerializer.Serialize(document));
     }
 
     /// <summary>

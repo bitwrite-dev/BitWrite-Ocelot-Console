@@ -99,7 +99,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             new("LastDisabled", plugin.LastDisabled?.ToString("O") ?? "")
         };
 
-        await SetHashAsync(key, entries);
+        await SetHashAndBumpRevisionAsync(key, entries);
         await Database.SortedSetAddAsync(PluginsIndexKey, plugin.Id.Value, ToUnixTimestamp(plugin.InstalledAt));
     }
 
@@ -110,7 +110,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
     public async Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Plugin(id);
-        await DeleteAsync(key);
+        await DeleteAndBumpRevisionAsync(key);
         await Database.SortedSetRemoveAsync(PluginsIndexKey, id.Value);
     }
 

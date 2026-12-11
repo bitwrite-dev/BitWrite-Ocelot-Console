@@ -10,4 +10,10 @@ public interface IRouteRepository
     Task AddAsync(Route route, CancellationToken cancellationToken = default);
     Task UpdateAsync(Route route, CancellationToken cancellationToken = default);
     Task DeleteAsync(RouteId id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clears the pending-capture flag without bumping the configuration
+    /// revision: acknowledging a Snapshot is not a configuration change.
+    /// </summary>
+    Task MarkCapturedAsync(RouteId id, CancellationToken cancellationToken = default);
 }

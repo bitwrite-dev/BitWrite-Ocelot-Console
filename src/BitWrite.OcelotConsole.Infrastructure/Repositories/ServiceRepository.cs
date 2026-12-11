@@ -89,8 +89,15 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
                 .ToList()))
         };
 
-        await SetHashAsync(key, entries);
+        await SetHashAndBumpRevisionAsync(key, entries);
         await SetAddAsync(RedisKeyHelper.IndexServices(Environment), service.Id.Value.ToString());
+    }
+
+    public async Task MarkCapturedAsync(ServiceId id, CancellationToken cancellationToken = default)
+    {
+        await SetHashAsync(
+            RedisKeyHelper.Service(id, Environment),
+            [new("IsDraft", "False")]);
     }
 
     public async Task UpdateAsync(Service service, CancellationToken cancellationToken = default)
@@ -101,7 +108,7 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
     public async Task DeleteAsync(ServiceId id, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Service(id, Environment);
-        await DeleteAsync(key);
+        await DeleteAndBumpRevisionAsync(key);
         await SetRemoveAsync(RedisKeyHelper.IndexServices(Environment), id.Value.ToString());
     }
 
