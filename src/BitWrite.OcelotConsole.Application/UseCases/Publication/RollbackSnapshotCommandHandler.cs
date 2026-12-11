@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Publication;
+using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 using BitWrite.OcelotConsole.Domain.Events;
@@ -62,6 +63,20 @@ public class RollbackSnapshotCommandHandler
         if (!targetSnapshot.VerifyIntegrity(computedHash))
         {
             throw new InvalidOperationException($"Target snapshot {targetVersion} integrity verification failed");
+        }
+
+        // 2.5. Verify the complete artifact set of an artifact-bearing Snapshot,
+        // including the Ocelot content invariant. Temporary boundary: artifact-less
+        // historical Snapshots remain rollback-able until PE-05.03 generates
+        // artifacts end-to-end.
+        var artifactVerification = SnapshotArtifactVerifier.Verify(
+            targetSnapshot.Artifacts,
+            expectedOcelotContent: targetSnapshot.Content);
+        if (!artifactVerification.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Target snapshot {targetVersion} artifact verification failed: " +
+                string.Join("; ", artifactVerification.Errors));
         }
 
         // 3. Get target gateways

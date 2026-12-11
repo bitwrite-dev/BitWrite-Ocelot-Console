@@ -22,8 +22,10 @@ public class ExportSnapshotQueryHandler
 
         return new ExportSnapshotResponse(
             snapshot.Version,
+            snapshot.Hash,
             snapshot.Content,
-            "json"
+            "json",
+            snapshot.Artifacts
         );
     }
 }

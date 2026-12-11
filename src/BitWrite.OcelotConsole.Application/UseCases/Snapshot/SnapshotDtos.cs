@@ -13,7 +13,8 @@ public record SnapshotResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? PublishedAt,
     DateTimeOffset? ArchivedAt,
-    IReadOnlyList<ValidationResult> ValidationResults
+    IReadOnlyList<ValidationResult> ValidationResults,
+    BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.SnapshotArtifactSet? Artifacts = null
 );
 
 public record ValidationResult(
@@ -100,8 +101,10 @@ public record ExportSnapshotQuery(
 
 public record ExportSnapshotResponse(
     SnapshotVersion Version,
+    ConfigurationHash Hash,
     string Content,
-    string Format
+    string Format,
+    BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.SnapshotArtifactSet? Artifacts = null
 );
 
 public record GetSnapshotDeploymentQuery(

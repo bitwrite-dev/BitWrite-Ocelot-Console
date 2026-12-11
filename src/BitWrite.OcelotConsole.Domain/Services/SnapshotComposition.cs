@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 
 namespace BitWrite.OcelotConsole.Domain.Services;
 
@@ -33,38 +34,34 @@ public static class SnapshotComposition
     public static int? ServiceCount(string? content) => CountArray(content, "Services");
 
     /// <summary>
-    /// The plugin versions the document pins.
+    /// The Plugin versions locked by a Snapshot's manifest.
     /// </summary>
     /// <remarks>
-    /// The generated configuration carries plugin configuration alongside the
-    /// routes. When a deployment has no plugins there is nothing to report, which
-    /// is an empty list rather than an unknown.
+    /// Read from <c>manifest.json</c>, the authoritative Plugin lock. A Snapshot
+    /// stored before the multi-artifact format has no manifest and reports
+    /// nothing rather than guessing from old JSON sections.
     /// </remarks>
-    public static IReadOnlyList<string> PluginVersions(string? content)
+    public static IReadOnlyList<string> PluginVersions(SnapshotArtifactSet? artifacts)
     {
-        if (string.IsNullOrWhiteSpace(content)) return Array.Empty<string>();
+        var manifest = artifacts?.ManifestJson.Content;
+        if (string.IsNullOrWhiteSpace(manifest)) return Array.Empty<string>();
 
         try
         {
-            using var document = JsonDocument.Parse(content, Options);
+            using var document = JsonDocument.Parse(manifest, Options);
             if (document.RootElement.ValueKind != JsonValueKind.Object) return Array.Empty<string>();
 
-            // The canonical writer names the section, so this reads the same shape
-            // the file a gateway would see.
-            var section = FindProperty(document.RootElement, "PluginConfigurations")
-                          ?? FindProperty(document.RootElement, "Plugins");
-
-            if (section is not { ValueKind: JsonValueKind.Array }) return Array.Empty<string>();
+            var plugins = FindProperty(document.RootElement, "plugins");
+            if (plugins is not { ValueKind: JsonValueKind.Array }) return Array.Empty<string>();
 
             var versions = new List<string>();
-            foreach (var entry in section.Value.EnumerateArray())
+            foreach (var entry in plugins.Value.EnumerateArray())
             {
-                var version = FindProperty(entry, "Version")?.GetString();
-                var name = FindProperty(entry, "Name")?.GetString();
-                if (string.IsNullOrWhiteSpace(version) && string.IsNullOrWhiteSpace(name))
-                    continue;
+                var id = FindProperty(entry, "pluginId")?.GetString();
+                if (string.IsNullOrWhiteSpace(id)) continue;
 
-                versions.Add(string.IsNullOrWhiteSpace(name) ? version! : $"{name} {version}");
+                var version = FindProperty(entry, "packageVersion")?.GetString();
+                versions.Add(string.IsNullOrWhiteSpace(version) ? id : $"{id} {version}");
             }
 
             return versions;

@@ -30,7 +30,43 @@ public record SnapshotResponse(
     /// Per-rule validation results, so a list can show a verdict rather than
     /// a bare status.
     /// </summary>
-    IReadOnlyList<SnapshotValidationResultResponse> ValidationResults
+    IReadOnlyList<SnapshotValidationResultResponse> ValidationResults,
+    /// <summary>
+    /// The aggregate hash of the complete artifact set, when the Snapshot has one.
+    /// The existing <see cref="Hash"/> remains the Ocelot content hash.
+    /// </summary>
+    string? ArtifactHash = null
+);
+
+/// <summary>
+/// The complete immutable release as returned by the export endpoint.
+/// </summary>
+/// <remarks>
+/// The ordinary snapshot response stays lightweight; the export is the one
+/// surface that carries the full artifact set.
+/// </remarks>
+public record ExportSnapshotResponse(
+    int Version,
+    string Hash,
+    string Content,
+    string Format,
+    string? ArtifactHash,
+    SnapshotArtifactSetResponse? Artifacts
+);
+
+public record SnapshotArtifactSetResponse(
+    int FormatVersion,
+    string AggregateHash,
+    SnapshotArtifactResponse OcelotJson,
+    SnapshotArtifactResponse ExtensionsJson,
+    SnapshotArtifactResponse ManifestJson
+);
+
+public record SnapshotArtifactResponse(
+    string FileName,
+    string Sha256,
+    int ByteLength,
+    string Content
 );
 
 public record SnapshotValidationResultResponse(

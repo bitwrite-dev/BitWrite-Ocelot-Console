@@ -140,7 +140,7 @@ public class PreviewSnapshotCommandHandler
             : new SnapshotCompositionSummary(
                 SnapshotComposition.RouteCount(content) ?? 0,
                 SnapshotComposition.ServiceCount(content) ?? 0,
-                SnapshotComposition.PluginVersions(content));
+                SnapshotComposition.PluginVersions(artifacts: null));
 
         // Not consumed: a preview does not allocate. The next number is reported
         // as what the snapshot would take, which is the number a rollback names,

@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Publication;
+using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 using BitWrite.OcelotConsole.Domain.Aggregates.Publication;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
@@ -74,6 +75,19 @@ public class ExecutePublicationCommandHandler
         if (!snapshot.VerifyIntegrity(computedHash))
         {
             throw new InvalidOperationException($"Snapshot {snapshotVersion} integrity verification failed");
+        }
+
+        // PE-05.01 artifact integrity, including the Ocelot content invariant.
+        // Temporary boundary: artifact-less Snapshots remain executable until
+        // PE-05.03 generates artifacts end-to-end.
+        var artifactVerification = SnapshotArtifactVerifier.Verify(
+            snapshot.Artifacts,
+            expectedOcelotContent: snapshot.Content);
+        if (!artifactVerification.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Snapshot {snapshotVersion} artifact verification failed: " +
+                string.Join("; ", artifactVerification.Errors));
         }
 
         // 4. Acquire publish lock

@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 using BitWrite.OcelotConsole.Domain.Services;
 using FluentAssertions;
 using Xunit;
@@ -49,25 +50,31 @@ public class SnapshotCompositionTests
     }
 
     [Fact]
-    public void ListsThePluginVersionsWithTheirNames()
+    public void ListsTheLockedPluginVersionsFromTheManifest()
     {
-        SnapshotComposition.PluginVersions(Document)
-            .Should().BeEquivalentTo(new[] { "RateLimiting 2.1.0", "Tracing 1.4.0" });
+        SnapshotComposition.PluginVersions(ArtifactsWithManifest("""
+            { "plugins": [
+                { "pluginId": "plugin-rate-limiting", "packageVersion": "2.1.0" },
+                { "pluginId": "plugin-tracing", "packageVersion": "1.4.0" } ] }
+            """))
+            .Should().BeEquivalentTo(new[] { "plugin-rate-limiting 2.1.0", "plugin-tracing 1.4.0" });
     }
 
     [Fact]
-    public void FallsBackToTheVersionWhenAPluginHasNoName()
+    public void ReportsThePluginIdWhenTheLockHasNoVersion()
     {
-        SnapshotComposition.PluginVersions("""{ "PluginConfigurations": [ { "Version": "1.0.0" } ] }""")
-            .Should().Equal("1.0.0");
+        SnapshotComposition.PluginVersions(ArtifactsWithManifest("""
+            { "plugins": [ { "pluginId": "plugin-a" } ] }
+            """))
+            .Should().Equal("plugin-a");
     }
 
     [Fact]
-    public void ReportsNoPluginsRatherThanAnUnknownWhenThereAreNone()
+    public void ReportsNoPluginsWhenThereIsNoManifest()
     {
-        // A deployment without plugins is an empty list, which is different from
-        // a document that could not be read.
-        SnapshotComposition.PluginVersions("""{ "Routes": [] }""").Should().BeEmpty();
+        // A Snapshot stored before the multi-artifact format has no manifest and
+        // reports nothing rather than guessing from old JSON sections.
+        SnapshotComposition.PluginVersions(null).Should().BeEmpty();
     }
 
     [Theory]
@@ -78,7 +85,7 @@ public class SnapshotCompositionTests
     {
         SnapshotComposition.RouteCount(content).Should().BeNull();
         SnapshotComposition.ServiceCount(content).Should().BeNull();
-        SnapshotComposition.PluginVersions(content).Should().BeEmpty();
+        SnapshotComposition.PluginVersions(null).Should().BeEmpty();
     }
 
     [Theory]
@@ -88,7 +95,7 @@ public class SnapshotCompositionTests
     {
         // Reporting, not correctness: a dash beats taking the list down.
         SnapshotComposition.RouteCount(content).Should().BeNull();
-        SnapshotComposition.PluginVersions(content).Should().BeEmpty();
+        SnapshotComposition.PluginVersions(null).Should().BeEmpty();
     }
 
     [Fact]
@@ -129,9 +136,18 @@ public class SnapshotCompositionTests
     }
 
     [Fact]
-    public void SkipsAPluginEntryWithNeitherNameNorVersion()
+    public void SkipsAManifestEntryWithoutAPluginId()
     {
-        SnapshotComposition.PluginVersions("""{ "PluginConfigurations": [ { "Enabled": true } ] }""")
+        SnapshotComposition.PluginVersions(ArtifactsWithManifest("""
+            { "plugins": [ { "packageVersion": "1.0.0" } ] }
+            """))
             .Should().BeEmpty();
     }
+
+    private static SnapshotArtifactSet ArtifactsWithManifest(string manifest) =>
+        SnapshotArtifactSet.Create(
+            1,
+            """{ "Routes": [] }""",
+            """{ "kind": "bitwrite.extensions" }""",
+            manifest);
 }
