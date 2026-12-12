@@ -853,18 +853,46 @@ These items are examples, not architectural foundations. Re-scope them to indepe
 
 ## PE-05.05 — Implement Gateway artifact retrieval, verification and atomic release activation
 
+- **GitHub:** #801.
 - **Type / Priority:** Feature / P0
-- **Dependencies:** PE-03.07, PE-05.03, PE-05.04.
+- **Dependencies:** PE-03.07, PE-05.01, PE-05.03, PE-05.04.
 
-**Scope:** Retrieve the complete artifact set, verify hashes/formats, validate installed Runtime inventory, reconstruct activation plans, and atomically activate Ocelot plus BitWrite Runtime configuration. Replace legacy simulated Snapshot application; no legacy interpretation path.
+**Ownership boundary:** PE-05.05 owns activation of a newly published release and recovery to the current Last Known-Good release when that activation fails. PE-05.06 owns Publication preflight (target-Gateway readiness and inventory). PE-05.07 owns the separate historical Snapshot rollback workflow. PE-05.05 is not a general rollback feature.
+
+**Scope:**
+
+1. Shared Gateway-side Snapshot artifact and plan reading and verification, using the approved shared contract (see Architecture §9.10); one implementation shared with the Control Plane, with no reference from the Gateway Node to Control Plane Application or Domain.
+2. Actual Gateway Node subscriber integration (`ConfigurationSubscriber.LoadAsync` path).
+3. Complete artifact retrieval and verification before any active-state change.
+4. Gateway Runtime inventory and package metadata validation.
+5. A Request Gate in front of the Ocelot request-processing pipeline.
+6. Bounded waiting with a timeout/capacity policy during activation.
+7. In-flight request draining.
+8. Explicit treatment of streaming and WebSocket connections.
+9. Applying Ocelot configuration and the exact Plugin Execution Plan while the Gate remains closed.
+10. Consistency verification of both components against the same Snapshot identity.
+11. Last Known-Good restoration on activation failure.
+12. Reopening the Gate only after successful activation or confirmed successful restoration.
+13. Restart and recovery behavior.
+14. Integration tests at the actual Gateway Node subscriber and request-processing boundary.
+
+Artifact retrieval and verification should happen before the Gate closes whenever possible. The Gate must be closed before any active Ocelot or Runtime state is modified.
 
 **Acceptance criteria:**
 
-- Gateway never activates a partial artifact set.
-- Hash/format/inventory/plan validation failure prevents activation.
-- Failed activation retains the last known-good release.
-- Gateway reports active Snapshot and structured diagnostics.
-- Tests cover restart, success, failure, and atomic swap behavior.
+- Invalid or incomplete artifacts never modify active Gateway state.
+- No new request enters Ocelot while activation is in progress.
+- Previously admitted requests drain before active state changes.
+- Requests waiting during activation proceed only after the new release is fully active.
+- No request can observe a mixed Ocelot/Runtime release.
+- Successful activation switches both components to the same Snapshot.
+- A failed Ocelot application does not leave a mixed release.
+- A failed Runtime activation restores the previous Ocelot configuration and exact previous plan.
+- A failed restoration keeps the Gate closed and reports a critical recovery failure.
+- Queue timeout and capacity behavior are bounded and deterministic.
+- Restart restores a consistent active release.
+- Streaming and WebSocket behavior is explicitly tested or has a documented, bounded operational policy.
+- Gateway reports the active Snapshot and structured diagnostics.
 
 ## PE-05.06 — Implement Publication preflight against target Gateway Node inventories
 
