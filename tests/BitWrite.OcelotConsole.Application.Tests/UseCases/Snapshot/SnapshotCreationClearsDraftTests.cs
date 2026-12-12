@@ -461,7 +461,8 @@ public class SnapshotCreationClearsDraftTests
             pluginRepository.Object,
             Mock.Of<IPluginActivationProfileRepository>(),
             revision ?? PendingRevisionStore(),
-            CaptureProvider(revision ?? PendingRevisionStore()));
+            CaptureProvider(revision ?? PendingRevisionStore()),
+            ValidSnapshotValidator());
 
         return (handler, routes, services, globalConfigs, snapshots);
     }
@@ -504,4 +505,10 @@ public class SnapshotCreationClearsDraftTests
             });
         return capture.Object;
     }
+
+    private static ISnapshotValidator ValidSnapshotValidator() =>
+        Mock.Of<ISnapshotValidator>(validator =>
+            validator.ValidateForSealing(It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
+                It.IsAny<OcelotVersion>()) ==
+            new SnapshotValidationOutcome(true, Array.Empty<SnapshotValidationDiagnostic>()));
 }
