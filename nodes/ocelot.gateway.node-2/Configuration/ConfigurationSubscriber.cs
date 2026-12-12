@@ -1,5 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
+using BitWrite.OcelotConsole.Gateway.Ocelot;
+using Ocelot.Configuration.File;
+using ocelot.gateway.node2.Activation;
 using StackExchange.Redis;
 
 namespace ocelot.gateway.node2.Configuration;
@@ -44,13 +48,29 @@ public sealed class ConfigurationSubscriber : BackgroundService
     private readonly PublishedEnvironment _environment;
     private readonly ILogger<ConfigurationSubscriber> _logger;
     private readonly string _nodeName;
+    private readonly GatewayReleaseVerifier _releaseVerifier;
+    private readonly ActiveGatewayReleaseHolder _releaseHolder;
+    private readonly RequestGate _gate;
+    private readonly TimeSpan _drainTimeout;
+    private readonly ReleaseDispatchCache _releaseCache;
+    private readonly RuntimeExtensionRegistry _extensions;
+    private readonly IOcelotConfigurationActivation _ocelotActivation;
+    private readonly IServiceProvider _services;
+    private readonly TimeSpan _ocelotAckTimeout;
 
     public ConfigurationSubscriber(
         IConnectionMultiplexer connectionMultiplexer,
         OcelotConfigurationWriter writer,
         PublishedEnvironment environment,
         ILogger<ConfigurationSubscriber> logger,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        GatewayReleaseVerifier releaseVerifier,
+        ActiveGatewayReleaseHolder releaseHolder,
+        RequestGateOptions gateOptions,
+        ReleaseDispatchCache releaseCache,
+        RuntimeExtensionRegistry extensions,
+        IOcelotConfigurationActivation ocelotActivation,
+        IServiceProvider services)
     {
         _subscriber = connectionMultiplexer.GetSubscriber();
         _database = connectionMultiplexer.GetDatabase();
@@ -58,6 +78,16 @@ public sealed class ConfigurationSubscriber : BackgroundService
         _environment = environment;
         _logger = logger;
         _nodeName = configuration["Gateway:NodeName"] ?? "unknown";
+        _releaseVerifier = releaseVerifier;
+        _releaseHolder = releaseHolder;
+        _gate = gateOptions.Gate;
+        _drainTimeout = gateOptions.DrainTimeout;
+        _releaseCache = releaseCache;
+        _extensions = extensions;
+        _ocelotActivation = ocelotActivation;
+        _services = services;
+        _ocelotAckTimeout = TimeSpan.FromSeconds(
+            configuration.GetValue("Gateway:Activation:OcelotAcknowledgementTimeoutSeconds", 15));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -134,7 +164,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
     /// this isolation exists to prevent.
     /// </para>
     /// </remarks>
-    private async Task LoadCurrentAsync(CancellationToken cancellationToken)
+    internal async Task LoadCurrentAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -209,7 +239,8 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return;
         }
 
-        var content = ReadContent(stored.ToString());
+        var storedDocument = stored.ToString();
+        var content = ReadContent(storedDocument);
 
         if (content is null)
         {
@@ -219,9 +250,135 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return;
         }
 
-        var success = await _writer.WriteAsync(content, cancellationToken);
+        // PE-05.05: the complete artifact set is verified before any active state
+        // changes. The legacy top-level content alone is not a release.
+        var artifacts = ReadArtifacts(storedDocument);
+        if (artifacts is null)
+        {
+            _logger.LogError(
+                "Snapshot {Version} carries no complete artifact set; keeping the current configuration", version);
+            await ReportActivationResultAsync(version, false, $"Snapshot {version} carries no complete artifact set", cancellationToken);
+            return;
+        }
 
-        if (success)
+        var verification = _releaseVerifier.Verify(artifacts);
+        if (!verification.IsValid || verification.Plan is null)
+        {
+            _logger.LogError(
+                "Snapshot {Version} failed release verification; keeping the current configuration: {Diagnostics}",
+                version, string.Join("; ", verification.Diagnostics));
+            await ReportActivationResultAsync(
+                version,
+                false,
+                $"Snapshot {version} failed release verification: {string.Join("; ", verification.Diagnostics)}",
+                cancellationToken);
+            return;
+        }
+
+        if (!string.Equals(content, artifacts.OcelotJson, StringComparison.Ordinal))
+        {
+            _logger.LogError(
+                "Snapshot {Version} Ocelot content does not match its artifact; keeping the current configuration", version);
+            await ReportActivationResultAsync(version, false, $"Snapshot {version} artifact mismatch", cancellationToken);
+            return;
+        }
+
+        // Activation starts here: admission closes before any active state changes.
+        var previousExecution = _releaseCache.Current;
+        var previousRelease = previousExecution?.Release ?? _releaseHolder.Current;
+
+        // Prepare the complete candidate execution before the Gate closes:
+        // release + exact plan + its Gateway/Route dispatch chains.
+        var candidateRelease = ActiveGatewayRelease.Create(version, content, verification.Plan);
+        var candidateExecution = new ActiveReleaseExecution(
+            candidateRelease,
+            new PluginDispatchChainFactory(_services, _extensions.Middleware).Create(candidateRelease));
+
+        // The exact document the writer puts on disk is what Ocelot loads, so the
+        // acknowledgement compares against that rather than the raw Snapshot.
+        var expectedOcelot = ParseOcelotFileConfiguration(
+            OcelotConfigurationWriter.ToOcelotConfiguration(content) ?? string.Empty);
+        if (expectedOcelot is null)
+        {
+            _logger.LogWarning(
+                "Snapshot {Version} is not a readable Ocelot configuration; keeping the current one", version);
+            await ReportActivationResultAsync(
+                version, false, $"Snapshot {version} is not a readable Ocelot configuration", cancellationToken);
+            return;
+        }
+
+        if (!await _gate.DrainAsync(_drainTimeout, cancellationToken))
+        {
+            _gate.Open();
+            _logger.LogWarning(
+                "Snapshot {Version} activation aborted: admitted requests did not drain within {Timeout}",
+                version, _drainTimeout);
+            await ReportActivationResultAsync(
+                version,
+                false,
+                $"Snapshot {version} activation aborted: admitted requests did not drain within {_drainTimeout}",
+                cancellationToken);
+            return;
+        }
+
+        var activated = false;
+        string? failure = null;
+        string? previousFile = null;
+
+        try
+        {
+            // Recovery needs the exact file that was active before the candidate,
+            // including the first activation where no execution exists yet.
+            previousFile = await TryReadCurrentFileAsync(cancellationToken);
+
+            if (!await _writer.WriteAsync(content, cancellationToken))
+            {
+                throw new InvalidOperationException("Ocelot rejected the configuration");
+            }
+
+            // A file write is not activation: wait until Ocelot's own active
+            // internal configuration is the candidate.
+            if (!await _ocelotActivation.WaitForActiveConfigurationAsync(
+                    expectedOcelot, _ocelotAckTimeout, cancellationToken))
+            {
+                throw new InvalidOperationException(
+                    "Ocelot did not confirm the candidate configuration within the timeout");
+            }
+
+            // One atomic publication of the release and its exact dispatch chains.
+            _releaseCache.Activate(candidateExecution);
+
+            if (_releaseCache.Current is not { } current || !current.Equals(candidateExecution))
+            {
+                throw new InvalidOperationException("The active release could not be confirmed");
+            }
+
+            activated = true;
+        }
+        catch (Exception exception)
+        {
+            failure = exception.Message;
+
+            var restored = await RestoreAsync(
+                previousExecution, previousRelease, previousFile, cancellationToken);
+            if (!restored)
+            {
+                // Never admit requests into a potentially inconsistent release.
+                _logger.LogCritical(
+                    "CRITICAL: activation of Snapshot {Version} failed ({Failure}) and the previous release could not be restored and confirmed. The Request Gate remains closed.",
+                    version, failure);
+                await ReportActivationResultAsync(
+                    version,
+                    false,
+                    $"CRITICAL: activation failed ({failure}) and restoration failed; gate remains closed",
+                    cancellationToken);
+                return;
+            }
+        }
+
+        _gate.Open();
+
+        if (activated)
         {
             _logger.LogInformation("Loaded published snapshot {Version}", version);
             await ReportActivationResultAsync(version, true, null, cancellationToken);
@@ -229,9 +386,100 @@ public sealed class ConfigurationSubscriber : BackgroundService
         else
         {
             _logger.LogWarning(
-                "Snapshot {Version} is not a configuration this gateway can serve; keeping the current one",
-                version);
-            await ReportActivationResultAsync(version, false, $"Snapshot {version} is not a valid Ocelot configuration", cancellationToken);
+                "Snapshot {Version} could not be activated ({Failure}); the previous release was restored",
+                version, failure);
+            await ReportActivationResultAsync(
+                version,
+                false,
+                $"Snapshot {version} activation failed ({failure}); previous release restored",
+                cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Restores the exact previous release: the Ocelot configuration first,
+    /// confirmed by Ocelot, then the previous immutable execution with its
+    /// original dispatch chains.
+    /// </summary>
+    private async Task<bool> RestoreAsync(
+        ActiveReleaseExecution? previousExecution,
+        ActiveGatewayRelease? previousRelease,
+        string? previousFile,
+        CancellationToken cancellationToken)
+    {
+        var release = previousExecution?.Release ?? previousRelease;
+
+        // Without a previous release, the only state to restore is the file that
+        // was active before the candidate was written.
+        var restoreContent = release?.OcelotConfiguration ?? previousFile;
+        if (restoreContent is null)
+        {
+            // No file existed before. A candidate may already have been written,
+            // so restoration cannot be confirmed; fail closed.
+            return false;
+        }
+
+        var expected = ParseOcelotFileConfiguration(
+            OcelotConfigurationWriter.ToOcelotConfiguration(restoreContent) ?? string.Empty);
+        if (expected is null ||
+            !await _writer.WriteAsync(restoreContent, cancellationToken) ||
+            !await _ocelotActivation.WaitForActiveConfigurationAsync(
+                expected, _ocelotAckTimeout, cancellationToken))
+        {
+            return false;
+        }
+
+        if (previousExecution is not null)
+        {
+            // The exact immutable execution, never one rebuilt from the current
+            // Catalog or from a freshly generated plan.
+            _releaseCache.Activate(previousExecution);
+            if (!Equals(_releaseCache.Current, previousExecution))
+            {
+                return false;
+            }
+        }
+
+        if (release is not null && !Equals(_releaseHolder.Current, release))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Reads the exact Ocelot file that is active before activation.
+    /// </summary>
+    private async Task<string?> TryReadCurrentFileAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await File.ReadAllTextAsync(_writer.ConfigPath, cancellationToken);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Parses the stored Snapshot content as Ocelot's file configuration. Ocelot
+    /// itself uses Newtonsoft, so the comparison uses the same model.
+    /// </summary>
+    private static FileConfiguration? ParseOcelotFileConfiguration(string content)
+    {
+        try
+        {
+            return Newtonsoft.Json.JsonConvert.DeserializeObject<FileConfiguration>(content);
+        }
+        catch (Newtonsoft.Json.JsonException)
+        {
+            return null;
         }
     }
 
@@ -371,6 +619,51 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         return null;
     }
+
+    /// <summary>
+    /// Reads the complete artifact set out of a stored Snapshot document.
+    /// </summary>
+    /// <returns>The artifacts, or null when the document carries no complete set.</returns>
+    private static GatewayReleaseArtifacts? ReadArtifacts(string document)
+    {
+        try
+        {
+            using var parsed = JsonDocument.Parse(document);
+            var root = parsed.RootElement;
+
+            if (!root.TryGetProperty("artifacts", out var artifacts) ||
+                artifacts.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var ocelot = ReadString(artifacts, "ocelotJson");
+            var extensions = ReadString(artifacts, "extensionsJson");
+            var manifest = ReadString(artifacts, "manifestJson");
+
+            if (ocelot is null || extensions is null || manifest is null)
+            {
+                return null;
+            }
+
+            return new GatewayReleaseArtifacts
+            {
+                OcelotJson = ocelot,
+                ExtensionsJson = extensions,
+                ManifestJson = manifest,
+                AggregateHash = ReadString(artifacts, "aggregateHash"),
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ReadString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     /// <summary>
     /// Reads a snapshot's configuration out of its stored document.

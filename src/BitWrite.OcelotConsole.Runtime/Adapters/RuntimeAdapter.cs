@@ -1,9 +1,11 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Aggregates.RuntimeInstance;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -195,6 +197,31 @@ public class RuntimeAdapter : BackgroundService
                     throw new InvalidOperationException($"Snapshot {version} integrity verification failed");
                 }
 
+                // 2.5. Verify the complete release before anything is activated:
+                // artifact integrity against the immutable manifest, the
+                // serialized PE-04.06 plan, the Plugin lock, and this Gateway's
+                // Runtime inventory. The plan is never rebuilt here.
+                var releaseVerifier = scope.ServiceProvider.GetService<GatewayReleaseVerifier>();
+                if (releaseVerifier is null)
+                {
+                    throw new InvalidOperationException(
+                        "The Gateway release verifier is not registered, so the release cannot be verified.");
+                }
+
+                var releaseArtifacts = SnapshotReleaseArtifacts.FromSnapshot(snapshot);
+                if (releaseArtifacts is null)
+                {
+                    throw new InvalidOperationException(
+                        "The release carries no complete artifact set.");
+                }
+
+                var release = releaseVerifier.Verify(releaseArtifacts);
+                if (!release.IsValid)
+                {
+                    throw new InvalidOperationException(
+                        "Gateway release verification failed: " + string.Join("; ", release.Diagnostics));
+                }
+
                 // 3. Check Ocelot version compatibility
                 var ocelotVersion = OcelotVersion.Parse("20.0.0"); // In real implementation, get from config
                 var features = ExtractFeaturesFromSnapshot(snapshot.Content);
@@ -211,8 +238,30 @@ public class RuntimeAdapter : BackgroundService
                     }
                 }
 
-                // 4. Apply configuration atomically
-                await _configApplier.ApplyAsync(snapshot.Content, cancellationToken);
+                // 4. Activate the complete release. The Ocelot configuration is
+                // applied first; only then is the release (configuration plus the
+                // exact verified plan) published in one atomic transition. A
+                // failed apply leaves the previous active release untouched.
+                if (release.Plan is not { } verifiedPlan)
+                {
+                    throw new InvalidOperationException(
+                        "A verified release must carry a Plugin Execution Plan.");
+                }
+
+                var activator = scope.ServiceProvider.GetService<GatewayReleaseActivator>();
+                if (activator is null)
+                {
+                    throw new InvalidOperationException(
+                        "The Gateway release activator is not registered, so the release cannot be activated.");
+                }
+
+                await activator.ActivateAsync(
+                    ActiveGatewayRelease.Create(
+                        version.Value.ToString(),
+                        snapshot.Content,
+                        verifiedPlan),
+                    (configuration, token) => _configApplier.ApplyAsync(configuration, token),
+                    cancellationToken);
 
                 // 5. Store as known-good version
                 _lastKnownGoodVersion = _currentVersion;
