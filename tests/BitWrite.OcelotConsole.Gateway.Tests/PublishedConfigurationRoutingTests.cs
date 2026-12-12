@@ -225,11 +225,35 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
         var hash = Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
 
+        // The complete PE-05.01 artifact set for the same revision: the
+        // subscriber verifies it before activating anything.
+        var extensions =
+            """{"kind":"bitwrite.extensions","plan":{"contractVersion":1,"gatewayDeploymentId":"gw","gatewayPlugins":[],"serviceRoutePlans":{}}}""";
+        string Digest(string value) => Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+        var manifest =
+            $$"""
+            {"kind":"bitwrite.manifest","schemaVersion":"1.0","formatVersion":1,"planContractVersion":1,
+             "gatewayDeploymentId":"gw","sourceRevision":"1",
+             "artifacts":[
+               {"fileName":"ocelot.json","sha256":"{{Digest(content)}}","byteLength":{{Encoding.UTF8.GetByteCount(content)}}},
+               {"fileName":"bitwrite.extensions.json","sha256":"{{Digest(extensions)}}","byteLength":{{Encoding.UTF8.GetByteCount(extensions)}}}],
+             "plugins":[]}
+            """;
+
         return JsonSerializer.Serialize(new
         {
             version = int.Parse(SnapshotVersion),
             hash,
             content,
+            artifacts = new
+            {
+                formatVersion = 1,
+                ocelotJson = content,
+                extensionsJson = extensions,
+                manifestJson = manifest,
+                aggregateHash = new string('a', 64),
+            },
         });
     }
 
@@ -282,6 +306,15 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
 
                     services.AddSingleton<ILogger<ConfigurationSubscriber>>(
                         NullLogger<ConfigurationSubscriber>.Instance);
+                    services.AddSingleton<BitWrite.OcelotConsole.Gateway.Abstractions.GatewayReleaseVerifier>();
+                    services.AddSingleton<BitWrite.OcelotConsole.Gateway.Ocelot.ActiveGatewayReleaseHolder>();
+                    services.AddSingleton<BitWrite.OcelotConsole.Gateway.Ocelot.ReleaseDispatchCache>();
+                    services.AddSingleton<
+                        BitWrite.OcelotConsole.Gateway.Ocelot.IOcelotConfigurationActivation,
+                        BitWrite.OcelotConsole.Gateway.Ocelot.OcelotConfigurationActivation>();
+                    services.AddSingleton(new ocelot.gateway.node1.Activation.RequestGateOptions(
+                        new ocelot.gateway.node1.Activation.RequestGate(),
+                        ocelot.gateway.node1.Activation.RequestGate.DefaultDrainTimeout));
                     services.AddHostedService<ConfigurationSubscriber>();
                     services.AddHostedService<FileConfigurationPoller>();
                     services.AddHealthChecks();

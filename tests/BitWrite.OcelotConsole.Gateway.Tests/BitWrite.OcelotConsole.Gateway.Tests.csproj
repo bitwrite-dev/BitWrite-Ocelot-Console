@@ -14,6 +14,7 @@
     <PackageReference Include="FluentAssertions" Version="6.11.0" />
     <PackageReference Include="Moq" Version="4.20.70" />
     <PackageReference Include="StackExchange.Redis" Version="2.7.33" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -25,6 +26,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\nodes\ocelot.gateway.node-1\ocelot.gateway.node-1.csproj" />
+    <ProjectReference Include="..\..\nodes\ocelot.gateway.node-2\ocelot.gateway.node-2.csproj" />
+    <ProjectReference Include="..\..\nodes\ocelot.gateway.node-3\ocelot.gateway.node-3.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Ocelot\BitWrite.OcelotConsole.Gateway.Ocelot.csproj" />
   </ItemGroup>
