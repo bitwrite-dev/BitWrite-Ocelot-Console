@@ -37,6 +37,7 @@ public class CreateSnapshotCommandHandler
     private readonly IPluginActivationProfileRepository _activationProfileRepository;
     private readonly IConfigurationRevisionStore _revisionStore;
     private readonly IPluginExecutionConfigurationCaptureProvider _captureProvider;
+    private readonly ISnapshotValidator _snapshotValidator;
 
     public CreateSnapshotCommandHandler(
         IGlobalConfigurationRepository globalConfigRepository,
@@ -55,7 +56,8 @@ public class CreateSnapshotCommandHandler
         IPluginRepository pluginRepository,
         IPluginActivationProfileRepository activationProfileRepository,
         IConfigurationRevisionStore revisionStore,
-        IPluginExecutionConfigurationCaptureProvider captureProvider)
+        IPluginExecutionConfigurationCaptureProvider captureProvider,
+        ISnapshotValidator snapshotValidator)
     {
         _globalConfigRepository = globalConfigRepository;
         _routeRepository = routeRepository;
@@ -74,6 +76,7 @@ public class CreateSnapshotCommandHandler
         _activationProfileRepository = activationProfileRepository;
         _revisionStore = revisionStore;
         _captureProvider = captureProvider;
+        _snapshotValidator = snapshotValidator;
     }
 
     public async Task<SnapshotVersion> HandleAsync(CreateSnapshotCommand command, CancellationToken cancellationToken = default)
@@ -145,10 +148,12 @@ public class CreateSnapshotCommandHandler
         var routeConfigs = routes.Select(RouteConfigurationMapper.Map).ToList();
 
         // 2. Build Ocelot configuration using Domain Service
+        var ocelotVersion = (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion!;
+
         var ocelotConfig = _configurationBuilder.BuildConfiguration(
             routeConfigs,
             MapToGlobalConfiguration(globalConfig),
-            (await _systemSettings.GetAsync(cancellationToken)).OcelotVersion!,
+            ocelotVersion,
             plugins,
             services);
 
@@ -283,6 +288,17 @@ public class CreateSnapshotCommandHandler
             command.InitiatedBy,
             validationResults: results,
             artifacts: artifacts);
+
+        // 6.5. Complete Plugin-aware validation before the Snapshot can be sealed.
+        var snapshotValidation = _snapshotValidator.ValidateForSealing(snapshot, ocelotVersion);
+        if (!snapshotValidation.IsValid)
+        {
+            var details = string.Join(
+                "; ",
+                snapshotValidation.Diagnostics.Select(
+                    diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
+            throw new InvalidOperationException($"Snapshot validation failed: {details}");
+        }
 
         // 7. Persist Snapshot
         await _snapshotRepository.AddAsync(snapshot, cancellationToken);

@@ -144,7 +144,8 @@ public class SnapshotHashIntegrityTests
             pluginRepository.Object,
             Mock.Of<IPluginActivationProfileRepository>(),
             PendingRevisionStore(),
-            CaptureProvider(PendingRevisionStore()));
+            CaptureProvider(PendingRevisionStore()),
+            ValidSnapshotValidator());
     }
 
     private static SnapshotAggregate PersistedSnapshot(Mock<ISnapshotRepository> snapshots) =>
@@ -249,4 +250,10 @@ public class SnapshotHashIntegrityTests
             });
         return capture.Object;
     }
+
+    private static ISnapshotValidator ValidSnapshotValidator() =>
+        Mock.Of<ISnapshotValidator>(validator =>
+            validator.ValidateForSealing(It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
+                It.IsAny<OcelotVersion>()) ==
+            new SnapshotValidationOutcome(true, Array.Empty<SnapshotValidationDiagnostic>()));
 }

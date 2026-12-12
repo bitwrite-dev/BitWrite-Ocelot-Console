@@ -1,0 +1,57 @@
+using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
+
+namespace BitWrite.OcelotConsole.Application.Interfaces;
+
+/// <summary>
+/// One problem found while validating a Plugin-aware Snapshot.
+/// </summary>
+public sealed record SnapshotValidationDiagnostic(
+    string Code,
+    string Message,
+    string? Path = null,
+    PluginId? PluginId = null);
+
+/// <summary>
+/// The outcome of validating one Snapshot.
+/// </summary>
+public sealed record SnapshotValidationOutcome(
+    bool IsValid,
+    IReadOnlyList<SnapshotValidationDiagnostic> Diagnostics);
+
+/// <summary>
+/// Validates a complete Plugin-aware Snapshot before it is sealed or applied.
+/// </summary>
+/// <remarks>
+/// Validation checks artifact completeness and cross-artifact consistency,
+/// Plugin registration and identity, schemas and effective configuration carried
+/// by the plan, compatibility, Ocelot output and Plugin Lock completeness. It
+/// validates the serialized plan against the PE-04.06 contract; it never
+/// recomputes activation, Configuration precedence, Route mapping, or ordering.
+/// </remarks>
+public interface ISnapshotValidator
+{
+    /// <summary>
+    /// Validates a Snapshot for the given Ocelot version.
+    /// </summary>
+    /// <remarks>
+    /// Checks artifact completeness and consistency, the serialized plan, the
+    /// Plugin lock and the Ocelot document using only the Snapshot's own
+    /// immutable artifacts. It never consults the mutable Plugin catalog, so a
+    /// persisted Snapshot does not become invalid because a Plugin was later
+    /// removed from the catalog.
+    /// </remarks>
+    /// <param name="snapshot">The Snapshot to validate.</param>
+    /// <param name="ocelotVersion">The Ocelot version the deployment targets.</param>
+    SnapshotValidationOutcome Validate(Snapshot snapshot, OcelotVersion ocelotVersion);
+
+    /// <summary>
+    /// Validates a Snapshot before it is sealed, additionally checking the
+    /// current Plugin catalog (registration, schemas, effective configuration
+    /// and compatibility).
+    /// </summary>
+    /// <param name="snapshot">The Snapshot to validate.</param>
+    /// <param name="ocelotVersion">The Ocelot version the deployment targets.</param>
+    SnapshotValidationOutcome ValidateForSealing(Snapshot snapshot, OcelotVersion ocelotVersion);
+}

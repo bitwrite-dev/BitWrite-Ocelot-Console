@@ -249,7 +249,8 @@ public class SnapshotCompositionWorkflowTests
             Mock.Of<IPluginRepository>(),
             profile.Object,
             revision.Object,
-            captureProvider.Object);
+            captureProvider.Object,
+            ValidSnapshotValidator());
 
         return (handler, snapshots, revision, routes, profile);
     }
@@ -378,4 +379,10 @@ public class SnapshotCompositionWorkflowTests
         await handler.HandleAsync(new CreateSnapshotCommand("admin"));
         return Persisted(snapshots);
     }
+
+    private static ISnapshotValidator ValidSnapshotValidator() =>
+        Mock.Of<ISnapshotValidator>(validator =>
+            validator.ValidateForSealing(It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
+                It.IsAny<OcelotVersion>()) ==
+            new SnapshotValidationOutcome(true, Array.Empty<SnapshotValidationDiagnostic>()));
 }
