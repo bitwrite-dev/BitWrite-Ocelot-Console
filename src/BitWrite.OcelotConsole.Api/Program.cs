@@ -31,6 +31,7 @@ using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using StackExchange.Redis;
 using AppInterfaces = BitWrite.OcelotConsole.Application.Interfaces;
 using AppRole = BitWrite.OcelotConsole.Domain.Aggregates.Role.Role;
@@ -188,6 +189,14 @@ namespace BitWrite.OcelotConsole.Api
             // Runtime/config application adapters required by some handlers (e.g. reconcile).
             builder.Services.AddSingleton<InfraAdapters.IConfigurationProvider, InfraAdapters.RedisConfigurationProvider>();
             builder.Services.AddSingleton<AppInterfaces.IOcelotConfigApplier, InfraAdapters.OcelotConfigApplier>();
+            // This host registers no Runtime Plugin implementations of its own; an
+            // active release that names any Plugin therefore fails inventory
+            // validation and keeps the last known-good release, which is the
+            // fail-closed behavior. Deployment hosts register their real catalog.
+            builder.Services.TryAddSingleton<Gateway.Abstractions.IRuntimePluginCatalog>(
+                Gateway.Abstractions.RuntimePluginCatalog.Create([]));
+            builder.Services.AddScoped(sp => new Gateway.Abstractions.GatewayReleaseVerifier(
+                sp.GetRequiredService<Gateway.Abstractions.IRuntimePluginCatalog>()));
 
             // System Settings Handlers
             builder.Services.AddScoped<SystemSettingsCommandHandler>();

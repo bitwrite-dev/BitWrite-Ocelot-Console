@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 
@@ -46,6 +47,16 @@ public static class PluginExecutionPlanSerializer
 
         return CanonicalJson.Canonicalize(Encoding.UTF8.GetString(stream.ToArray()));
     }
+
+    /// <summary>
+    /// Reads a plan from <c>bitwrite.extensions.json</c> content.
+    /// </summary>
+    /// <remarks>
+    /// The read side is the shared implementation in <see cref="PluginExecutionPlanJson"/>,
+    /// used by the Gateway Node as well.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The content is not a valid plan artifact.</exception>
+    public static PluginExecutionPlan Deserialize(string? json) => PluginExecutionPlanJson.Read(json);
 
     private static void WritePlan(Utf8JsonWriter writer, PluginExecutionPlan plan)
     {
