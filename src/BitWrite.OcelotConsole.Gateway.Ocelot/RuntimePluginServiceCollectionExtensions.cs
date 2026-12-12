@@ -87,9 +87,17 @@ public static class RuntimePluginServiceCollectionExtensions
 
         services.TryAddSingleton(_ => RuntimeConfiguration.Empty);
 
-        services.TryAddSingleton<PluginExecutionPlanHolder>();
+        services.TryAddSingleton<ActiveGatewayReleaseHolder>();
+
+        // One release execution per request: assigned once at Request Gate
+        // admission and shared by every branch of that request.
+        services.TryAddScoped<RequestReleaseScope>();
         services.TryAddSingleton<IPluginExecutionPlanProvider>(provider =>
-            provider.GetRequiredService<PluginExecutionPlanHolder>());
+            provider.GetRequiredService<ActiveGatewayReleaseHolder>());
+        services.TryAddSingleton<IActiveGatewayReleaseProvider>(provider =>
+            provider.GetRequiredService<ActiveGatewayReleaseHolder>());
+        services.TryAddSingleton<IActiveGatewayReleasePublisher>(provider =>
+            provider.GetRequiredService<ActiveGatewayReleaseHolder>());
 
         services.TryAddSingleton(provider => new RuntimePluginLifecycle(
             provider.GetRequiredService<GatewayIdentity>(),

@@ -57,6 +57,9 @@ public sealed class RuntimePluginRegistrationOwnershipTests
     {
         var serviceCollection = new ServiceCollection();
         serviceCollection.AddSingleton<RuntimeExtensionRegistry>();
+        serviceCollection.AddSingleton<RuntimeDiagnostics>();
+        serviceCollection.AddSingleton<IRuntimeDiagnostics>(
+            provider => provider.GetRequiredService<RuntimeDiagnostics>());
         using var provider = serviceCollection.BuildServiceProvider();
         var registry = provider.GetRequiredService<RuntimeExtensionRegistry>();
 

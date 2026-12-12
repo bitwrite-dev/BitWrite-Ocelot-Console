@@ -143,6 +143,18 @@ public sealed class RuntimePluginServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddBitWriteGateway_RegistersTheRequestReleaseScopeAsScoped()
+    {
+        var services = new ServiceCollection();
+        var configuration = new ConfigurationBuilder().Build();
+        services.AddBitWriteGateway(configuration);
+
+        services.Should().ContainSingle(descriptor =>
+                descriptor.ServiceType == typeof(RequestReleaseScope))
+            .Which.Lifetime.Should().Be(ServiceLifetime.Scoped);
+    }
+
+    [Fact]
     public void AddBitWriteGateway_ResolvingCatalogTwice_ReturnsSameInstance()
     {
         // The catalog is a singleton: the factory runs once, after all
