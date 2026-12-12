@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using ocelot.gateway.node1.Activation;
+using ocelot.gateway.node1.Configuration;
 using Ocelot.Configuration;
 using Ocelot.Configuration.Repository;
 using Ocelot.DependencyInjection;
 using StackExchange.Redis;
-using ocelot.gateway.node1.Activation;
-using ocelot.gateway.node1.Configuration;
 
 namespace ocelot.gateway.node1;
 

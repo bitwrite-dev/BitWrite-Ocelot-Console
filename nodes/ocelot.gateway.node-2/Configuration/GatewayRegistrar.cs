@@ -1,8 +1,8 @@
 using System.Net;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
-using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using StackExchange.Redis;
 
