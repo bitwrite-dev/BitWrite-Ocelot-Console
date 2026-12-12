@@ -102,14 +102,17 @@ Pluginها درون فرایند Gateway اجرا می‌شوند و می‌تو
 
 ### 2.5 یکسان بودن وضعیت اجرایی همه Nodeهای یک Environment
 
-تمام Gateway Nodeهای متعلق به یک Environment باید به همان آخرین Release
-منتشرشده همگرا شوند و نسخه و محتوای دقیق Package یکسان و Configuration
+تمام Gateway Nodeهای متعلق به یک Environment باید به Publication
+انتخاب‌شده توسط `CurrentVersion` همان Environment (Release مطلوب جاری)
+همگرا شوند و نسخه و محتوای دقیق Package یکسان و Configuration
 مؤثر یکسانی داشته باشند.
 
 Release یک‌بار برای Environment منتشر می‌شود؛ محدوده Activation با فهرست
 دستی Nodeها محدود نمی‌شود. Gateway Nodeها می‌توانند مستقل افزوده، حذف،
 Restart یا جایگزین شوند، از جمله با Kubernetes Scaling، و باید به
-CurrentVersion همان Environment همگرا شوند.
+CurrentVersion همان Environment همگرا شوند. `CurrentVersion` لزوماً
+جدیدترین Publication از نظر زمانی نیست: پس از Rollback می‌تواند به
+Publication تاریخی قدیمی‌تری ارجاع دهد.
 
 فعال‌سازی یا انتخاب نسخه Plugin به‌صورت مستقل برای هر Node مجاز نیست.
 تفاوت‌های احتمالی Environment باید در چارچوبی جداگانه و با قواعد صریح
@@ -149,7 +152,8 @@ CurrentVersion همان Environment همگرا شوند.
                                       انتظار برای انتشار و اجرای Gateway
 
   Environment                         محدودهٔ استقرار جداگانه با یک
-                                      اشاره‌گر معتبر به آخرین Release
+                                      اشاره‌گر معتبر CurrentVersion به
+                                      Publication انتخاب‌شده
 
   Publication                         ثبت یک Release تغییرناپذیر برای
                                       دقیقاً یک Snapshot در یک Environment؛
@@ -160,9 +164,15 @@ CurrentVersion همان Environment همگرا شوند.
                                       به‌همراه Plugin Execution Plan دقیق
                                       همان Snapshot
 
-  CurrentVersion                      اشاره‌گر معتبری که Publication دقیق
-                                      Environment و در نتیجه Release دقیق آن
-                                      را شناسایی می‌کند
+  Latest Publication                  جدیدترین Publication ایجادشده در
+                                      تاریخچه Environment؛ نه لزوماً
+                                      Publication انتخاب‌شده توسط
+                                      CurrentVersion
+
+  CurrentVersion                      اشاره‌گر معتبر به Publication
+                                      انتخاب‌شده به‌عنوان وضعیت مطلوب جاری
+                                      Gateway؛ پس از Rollback می‌تواند به
+                                      Publication تاریخی ارجاع دهد
 
   Activation                          بازیابی، تأیید و اعمال اتمیک Release
                                       توسط هر Node
@@ -411,13 +421,16 @@ Plugin پس از نصب می‌تواند در Configuration مربوط فعال
 Gateway خواهد بود.
 
 **Publication در سطح Environment است.** یک Publication دقیقاً یک Release
-تغییرناپذیر را به‌عنوان آخرین Release منتشرشدهٔ Environment ثبت می‌کند.
-یک Snapshot در هر Environment حداکثر یک‌بار منتشر می‌شود؛ Publication
-جدید برای همان Snapshot نیازمند هویت Snapshot جدید است. خود Publication
-هیچ Gateway Nodeای را فعال نمی‌کند و منتظر Online بودن Nodeها نمی‌ماند.
-هر Gateway Node در آن Environment به‌صورت مستقل از طریق Startup Recovery،
-Notification و Reconciliation دوره‌ای به آن Release همگرا می‌شود. به
-§9.11 مراجعه کنید.
+تغییرناپذیر برای Environment ثبت می‌کند. Publication تازه‌ایجادشده
+Latest Publication می‌شود و معمولاً به‌عنوان `CurrentVersion` انتخاب
+می‌شود. Rollback می‌تواند بعداً Publication تاریخی قدیمی‌تری را به‌عنوان
+`CurrentVersion` انتخاب کند بدون ایجاد Publication جدید. یک Snapshot در
+هر Environment حداکثر یک‌بار منتشر می‌شود؛ Publication جدید برای همان
+Snapshot نیازمند هویت Snapshot جدید است. خود Publication هیچ Gateway
+Nodeای را فعال نمی‌کند و منتظر Online بودن Nodeها نمی‌ماند. هر Gateway
+Node در آن Environment به‌صورت مستقل از طریق Startup Recovery،
+Notification و Reconciliation دوره‌ای به Publication مورد ارجاع
+`CurrentVersion` همگرا می‌شود. به §9.11 مراجعه کنید.
 
 ### 7.4 حذف یا Uninstall
 
@@ -834,15 +847,20 @@ Request Gate ورود درخواست‌ها را کنترل می‌کند:
 ### 9.11 Publication در سطح Environment و Reconciliation در Gateway
 
 **تصمیم تأییدشده: Release در سطح Environment.** یک Publication دقیقاً یک
-Release تغییرناپذیر را به‌عنوان آخرین Release منتشرشدهٔ Environment ثبت
-می‌کند. یک Release جفت Configuration اوکلوت و Plugin Execution Plan دقیق
-یک Snapshot است. تمام Gateway Nodeهای آن Environment باید به همان آخرین
-Release همگرا شوند. محدوده Publication خود Environment است، نه مجموعه
-Node انتخاب‌شده دستی. `TargetGatewayIds` نباید محدوده Activation عملیاتی
-را تعریف یا محدود کند. Gateway Nodeها می‌توانند مستقل افزوده، حذف،
-Restart یا جایگزین شوند، از جمله با Kubernetes Scaling. Node
-تازه‌شروع‌شده CurrentVersion همان Environment را بازیابی و فعال می‌کند.
-انتخاب Release در سطح Node و Targeting دستی Rollout معرفی نمی‌شود.
+Release تغییرناپذیر برای Environment ثبت می‌کند. Publication
+تازه‌ایجادشده Latest Publication می‌شود: جدیدترین Publication ایجادشده
+در تاریخچه Environment. `CurrentVersion` اشاره‌گر معتبر به Publication
+انتخاب‌شده به‌عنوان وضعیت مطلوب جاری Gateway است؛ پس از Rollback
+می‌تواند به Publication تاریخی قدیمی‌تری ارجاع دهد که Latest Publication
+نیست. یک Release جفت Configuration اوکلوت و Plugin Execution Plan دقیق
+یک Snapshot است. تمام Gateway Nodeهای آن Environment باید به Publication
+مورد ارجاع `CurrentVersion` همگرا شوند. محدوده Publication خود
+Environment است، نه مجموعه Node انتخاب‌شده دستی. `TargetGatewayIds`
+نباید محدوده Activation عملیاتی را تعریف یا محدود کند. Gateway Nodeها
+می‌توانند مستقل افزوده، حذف، Restart یا جایگزین شوند، از جمله با
+Kubernetes Scaling. Node تازه‌شروع‌شده `PublicationId` را از
+`CurrentVersion` همان Environment بازیابی و فعال می‌کند. انتخاب Release
+در سطح Node و Targeting دستی Rollout معرفی نمی‌شود.
 
 **یک Publication برای هر Snapshot در هر Environment.** هویت Snapshot به
 Environment محدود است. برای هر `(EnvironmentId, SnapshotId)` حداکثر یک
@@ -870,6 +888,14 @@ Retention حفظ کند. نگهداری همهٔ Artifactهای تاریخی ب�
 انتخاب‌شده ارجاع می‌دهد و Publication تکراری ایجاد نمی‌شود. تاریخچه عملیات
 Rollback در صورت نیاز مستقل از رکورد تغییرناپذیر Publication ثبت می‌شود.
 
+**Latest Publication با CurrentVersion یکی نیست.** Latest Publication یعنی
+جدیدترین Publication ایجادشده در تاریخچه Environment. `CurrentVersion`
+یعنی Publication انتخاب‌شده به‌عنوان وضعیت مطلوب Gateway. پس از Rollback،
+`CurrentVersion` می‌تواند به Publication قدیمی‌تری ارجاع دهد در حالی که
+Latest Publication جدیدتر همچنان وجود دارد. Reconciliation و هر مسیر
+Activation از `CurrentVersion` تبعیت می‌کنند؛ هیچ‌کدام نباید جدیدترین
+Publication از نظر زمانی را انتخاب کنند.
+
 **Publication و Activation دو مسئله جدا هستند.** `Published` یعنی رکورد
 دقیق Publication، Release تغییرناپذیر و ارجاع `CurrentVersion` سطح
 Environment به‌صورت پایدار ثبت شده‌اند. Activation فرایند مستقل هر Node
@@ -881,26 +907,27 @@ Activation مستقل از وضعیت Publication قابل مشاهده است. 
 **مکانیزم‌های همگرایی.** یک Gateway Node از سه مکانیزم مکمل همگرا می‌شود:
 
 1.  **Startup Recovery:** خواندن `CurrentVersion` معتبر Environment،
-    Resolve کردن هویت Publication دقیق و بارگذاری Release همان Publication.
+    Resolve کردن `PublicationId` دقیق آن و بارگذاری Release همان
+    Publication. جدیدترین Publication از نظر زمانی انتخاب نمی‌شود.
 2.  **Pub/Sub Notification:** یک Wake-up کم‌تأخیر که Node در حال اجرا را
-    وادار می‌کند Publication جاری را نسبت به `CurrentVersion` بررسی کند.
+    وادار می‌کند Publication جاری را از `CurrentVersion` Resolve کند.
     این مکانیزم یک اشاره‌گر است، نه منبع پایدار حقیقت.
 3.  **Reconciliation دوره‌ای:** فرایند پس‌زمینه‌ای که Publication و Release
-    فعال را با `CurrentVersion` مقایسه می‌کند و در صورت تفاوت، Activation
-    را آغاز می‌کند.
+    فعال را با Publication مورد ارجاع `CurrentVersion` مقایسه می‌کند و در
+    صورت تفاوت، Activation را آغاز می‌کند.
 
 این قواعد الزامی‌اند:
 
 -   Startup Recovery، پردازش Pub/Sub Notification و Reconciliation
-    دوره‌ای باید همان Publication دقیق، از جمله `PublicationId` آن را، از
-    طریق Resolve مبتنی بر CurrentVersion و محدودهٔ Environment تعریف‌شده
-    در ادامه به دست آورند. هیچ‌کدام نباید هویت Publication را فقط از نسخهٔ
-    Snapshot استنتاج کند.
+    دوره‌ای باید همان `PublicationId` دقیق را از `CurrentVersion`
+    بخوانند. هیچ‌کدام نباید هویت Publication را فقط از نسخهٔ Snapshot
+    استنتاج کند یا جدیدترین Publication از نظر زمانی را انتخاب کند.
 -   Notification گم‌شده، تأخیری، تکراری یا با ترتیب نادرست نباید از
     همگرایی نهایی جلوگیری کند.
 -   Notification نباید باعث شود Node به‌طور دائمی Release منسوخ را اعمال
     کند؛ Payload Notification هرگز نباید بر `CurrentVersion` معتبر غلبه
-    کند و Reconciliation به اشاره‌گر جاری همگرا می‌شود.
+    کند و Reconciliation به Publication مورد ارجاع آن اشاره‌گر همگرا
+    می‌شود، حتی اگر Publication تاریخی باشد.
 -   Startup Recovery، پردازش Notification و Reconciliation دوره‌ای تا حد
     امکان از یک مسیر Activation مشترک و Concurrency-safe استفاده می‌کنند.
 -   Triggerهای هم‌زمان نباید Activationهای هم‌پوشان یا ناایمن ایجاد کنند.
@@ -921,18 +948,32 @@ Advisory/Observability ارائه شود، اما هرگز فاز مسدودکن
 و Publication منتظر Online شدن Nodeها نمی‌ماند.
 
 **هویت و پایداری CurrentVersion.** اشاره‌گر `CurrentVersion` محیط، State
-معتبر است، نه یک ورودی Cache موقت. باید Publication دقیق را شناسایی کند،
-نه صرفاً نسخهٔ Snapshot را. رابطهٔ لازم یک نگاشت یکتای محیطی و پایدار از
-`(EnvironmentId, SnapshotId)` به `PublicationId` است؛ مقدار `CurrentVersion`
-باید `PublicationId` را مستقیماً حمل کند یا از طریق این نگاشت Resolve شود.
-نسخهٔ Snapshot هرگز جایگزین `PublicationId` نمی‌شود. چون پیاده‌سازی فعلی
-فقط نسخهٔ خام Snapshot را ذخیره می‌کند، PE-05.06 باید Metadata یا رابطهٔ
-Lookup لازم برای Resolve بدون ابهام را اضافه کند. اشاره‌گر نباید TTL یا
+معتبر است، نه یک ورودی Cache موقت. باید ارجاع مستقیم `PublicationId` را
+ذخیره کند و Publication دقیق را شناسایی کند، نه صرفاً نسخهٔ Snapshot را.
+رکورد Publication باید ارتباط `EnvironmentId` و `SnapshotId` خود را حفظ
+کند. قید یکتایی دائمی `(EnvironmentId, SnapshotId) -> PublicationId` برای
+پذیرش Publication الزامی می‌ماند، اما مکانیزم عادی هویت `CurrentVersion`
+نیست و نباید برای بازیابی Publication جاری هنگام Activation لازم باشد.
+نسخهٔ Snapshot هرگز جایگزین `SnapshotId` یا `PublicationId` نمی‌شود مگر
+مدل دامنه صریحاً معادل بودن را تضمین کند؛ مدل فعلی چنین تضمینی ندارد.
+`ReleaseId` یا لایهٔ واسط هویت اضافه معرفی نمی‌شود. اشاره‌گر نباید TTL یا
 Expiration داشته باشد. Retention آن از Retention Snapshotهای تاریخی و
 Retention مربوط به Rollback مستقل است. خود معماری Durability یا رفتار
 Eviction در Redis را تضمین نمی‌کند: استقرار باید مفروضات Persistence،
 Eviction و Backup/Restore لازم برای در دسترس ماندن این اشاره‌گر را صریحاً
 تعیین و مستند کند.
+
+**مهاجرت از CurrentVersion فقط‌نسخه.** پیاده‌سازی فعلی فقط نسخهٔ خام
+Snapshot را ذخیره می‌کند؛ بنابراین PE-05.06 باید
+`ocelot:runtime:current:{env}` را به ارجاع مستقیم `PublicationId` مهاجرت
+دهد. مهاجرت باید از رکوردهای مرجع استفاده کند که Environment و هویت
+Snapshot قدیمی را به Publication مورد نظر مرتبط می‌کنند. نباید نسخهٔ
+Snapshot را با `SnapshotId` یا `PublicationId` یکی بگیرد و نباید جدیدترین
+Publication را به‌عنوان حدس انتخاب کند. اگر Publication معتبر و یکتا قابل
+اثبات نیست، مهاجرت باید Fail Closed باشد یا نیازمند حل صریح اپراتور شود،
+نه اینکه Activation حالت مبهم را مجاز کند. پس از مهاجرت، Startup
+Recovery، پردازش Pub/Sub و Reconciliation دوره‌ای همان `PublicationId`
+دقیق را از `CurrentVersion` می‌خوانند.
 
 **قابلیت اطمینان و همبستگی نتیجهٔ Activation.** نتیجهٔ Activation یک
 Gateway باید به‌صورت قابل‌اعتماد پردازش شود؛ خواندن یا Claim کردن یک نتیجه
@@ -953,14 +994,15 @@ Redis Streams تجویز نمی‌شود مگر آنکه پیاده‌سازی �
 Publication در وضعیت Pending برای همان Snapshot را رد می‌کند و ایندکس
 سراسری Publication را اسکن می‌کند؛ یکتایی یک Publication برای هر
 `(Environment, Snapshot)` را به‌صورت اتمیک اعمال نمی‌کند و رکوردهای
-ذخیره‌شدهٔ Publication شامل Environment نیستند. `ocelot:runtime:current:{env}`
-با TTL هفت‌روزه و فقط نسخهٔ خام Snapshot نوشته می‌شود. Payload مربوط به
-Pub/Sub شامل `PublicationId` است اما Node آن را نادیده می‌گیرد؛ نتایج
-Activation شامل Gateway ID و نسخهٔ Snapshot هستند اما `PublicationId`
-ندارند و پیش از پردازش Trim می‌شوند. شکست Activation یک Gateway می‌تواند
-Publication را Failed کند. این رفتارها با این بخش تناقض دارند و کار
-باقی‌ماندهٔ Backlog PE-05.06 هستند؛ این سند ادعا نمی‌کند که آن‌ها
-پیاده‌سازی شده‌اند.
+ذخیره‌شدهٔ Publication شامل Environment یا `SnapshotId` صریح نیستند و فقط
+`SnapshotVersion` را حمل می‌کنند. `ocelot:runtime:current:{env}` با TTL
+هفت‌روزه و فقط نسخهٔ خام Snapshot نوشته می‌شود؛ بنابراین مهاجرت
+فقط‌نسخه به `PublicationId` بالا الزامی است. Payload مربوط به Pub/Sub
+شامل `PublicationId` است اما Node آن را نادیده می‌گیرد؛ نتایج Activation
+شامل Gateway ID و نسخهٔ Snapshot هستند اما `PublicationId` ندارند و پیش از
+پردازش Trim می‌شوند. شکست Activation یک Gateway می‌تواند Publication را
+Failed کند. این رفتارها با این بخش تناقض دارند و کار باقی‌ماندهٔ Backlog
+PE-05.06 هستند؛ این سند ادعا نمی‌کند که آن‌ها پیاده‌سازی شده‌اند.
 
 ------------------------------------------------------------------------
 
@@ -979,21 +1021,25 @@ Publication را Failed کند. این رفتارها با این بخش تنا�
 6.  **Validate:** Schema، سازگاری و قواعد Configuration بررسی می‌شوند.
 7.  **Snapshot:** وضعیت مؤثر و فقط Pluginهای فعال در Snapshot ثبت
     می‌شوند.
-8.  **Publish Snapshot:** Release تغییرناپذیر به‌عنوان آخرین Release
-    منتشرشده و `CurrentVersion` همان Environment ثبت می‌شود.
+8.  **Publish Snapshot:** Release تغییرناپذیر به‌عنوان Publication جدید
+    ثبت می‌شود، Latest Publication می‌شود و `PublicationId` آن در
+    `CurrentVersion` انتخاب می‌شود.
 9.  **Runtime Deployment:** هر Gateway Node در آن Environment به‌صورت
     مستقل Packageهای دقیق مورد نیاز آن Release را از طریق Startup
     Recovery، Notification و Reconciliation دوره‌ای دریافت، بررسی و
     بارگذاری می‌کند.
 10. **Rollback:** در صورت نیاز، `CurrentVersion` به Publication موجود و
     معتبر برای Snapshot قبلی ارجاع می‌دهد. Snapshot منتشرنشده هدف معتبر
-    نیست. Publication جدید یا تکراری ایجاد نمی‌شود و هر Gateway Node از
-    طریق همان مسیر Activation همگرا می‌شود.
+    نیست. Publication جدید یا تکراری ایجاد نمی‌شود. Publication
+    انتخاب‌شده جاری می‌شود حتی اگر Latest Publication جدیدتری وجود داشته
+    باشد و هر Gateway Node از طریق همان مسیر Activation همگرا می‌شود.
 
 Publication و Activation دو مسئله جدا هستند: Publication وقتی کامل می‌شود
-که Release و `CurrentVersion` به‌صورت پایدار ثبت شوند؛ Gateway Nodeها
-مستقل همگرا می‌شوند. نصب Package و انتشار Snapshot نیز دو عملیات مستقل‌اند.
-انتشار یک Package جدید به‌تنهایی به معنی فعال شدن آن در Gateway نیست.
+که Release و ارجاع `CurrentVersion` به‌صورت پایدار ثبت شوند؛ Gateway
+Nodeها مستقل همگرا می‌شوند. تغییر بعدی `CurrentVersion` تاریخچهٔ
+تغییرناپذیر Publication را تغییر نمی‌دهد. نصب Package و انتشار Snapshot
+نیز دو عملیات مستقل‌اند. انتشار یک Package جدید به‌تنهایی به معنی فعال
+شدن آن در Gateway نیست.
 
 ------------------------------------------------------------------------
 
@@ -1029,8 +1075,9 @@ Package در Plugin Repository منتشر می‌شود.
 مدیر سیستم Plugin را در تنظیمات Gateway فعال و Configuration آن را ثبت
 می‌کند.
 
-پس از اعتبارسنجی، Snapshot جدید به‌عنوان آخرین Release همان Environment
-منتشر می‌شود. Snapshot شامل شناسه Plugin، نسخه `1.0.0`، Hash دقیق Package
+پس از اعتبارسنجی، Publication جدیدی ایجاد می‌شود و Latest Publication همان
+Environment می‌شود و `PublicationId` آن به‌عنوان `CurrentVersion` انتخاب
+می‌شود. Snapshot شامل شناسه Plugin، نسخه `1.0.0`، Hash دقیق Package
 و Configuration مؤثر است؛ اما فایل DLL را در خود نگه نمی‌دارد.
 
 ### 11.4 اجرا
@@ -1217,7 +1264,13 @@ Package قابل حذف است.
 
   Environment-wide publication        یک Release تغییرناپذیر برای هر
                                       Environment؛ همه Gateway Nodeها به
-                                      آن همگرا می‌شوند
+                                      Publication مورد ارجاع CurrentVersion
+                                      همگرا می‌شوند
+
+  Latest vs. current Publication      Latest جدیدترین Publication
+                                      ایجادشده است؛ CurrentVersion
+                                      Publication مطلوب انتخاب‌شده است و
+                                      پس از Rollback می‌تواند تاریخی باشد
 
   Publication vs. activation          Publication رکورد دقیق Publication و
                                       CurrentVersion را ثبت می‌کند؛
@@ -1226,14 +1279,16 @@ Package قابل حذف است.
 
   Gateway convergence                 Startup Recovery، Pub/Sub
                                       Notification و Reconciliation
-                                      دوره‌ای یک Publication را Resolve
-                                      می‌کنند و از یک مسیر Activation ایمن
-                                      استفاده می‌کنند
+                                      دوره‌ای همان PublicationId را از
+                                      CurrentVersion Resolve می‌کنند و از
+                                      یک مسیر Activation ایمن استفاده
+                                      می‌کنند
 
-  CurrentVersion persistence          ارجاع معتبر بدون TTL که Publication
-                                      دقیق را شناسایی می‌کند؛ مقدار
-                                      فقط‌نسخه باید از طریق ارتباط یکتای
-                                      Snapshot Resolve شود
+  CurrentVersion persistence          ارجاع مستقیم PublicationId بدون TTL
+                                      که Publication دقیق را شناسایی
+                                      می‌کند، پس از Rollback می‌تواند
+                                      تاریخی باشد و از داده‌های فقط‌نسخه
+                                      Resolve نمی‌شود
 
   Activation result correlation       Environment، Snapshot، Publication و
                                       Gateway دقیق؛ پردازش قابل‌اعتماد،
