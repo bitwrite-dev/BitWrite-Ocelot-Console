@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Ocelot.Configuration.Builder;
 using Ocelot.Middleware;
 using Xunit;
 
@@ -103,8 +104,7 @@ public sealed class RuntimePipelineCompositionTests
             GatewayPipelineStage.PreAuthentication, typeA, 0));
 
         var configuration = Compose(host);
-        var context = new DefaultHttpContext { RequestServices = host.Services };
-        await configuration.PreAuthenticationMiddleware!(context, () => Task.CompletedTask);
+        await InvokeAsync(configuration.PreAuthenticationMiddleware!, host);
 
         CompositionCollideLog.Snapshot().Should().Equal("collide-a", "collide-b");
     }
@@ -134,9 +134,9 @@ public sealed class RuntimePipelineCompositionTests
 
         var configuration = Compose(host);
         var calls = 0;
-        var context = new DefaultHttpContext { RequestServices = host.Services };
-        await configuration.PreAuthenticationMiddleware!(
-            context,
+        await InvokeAsync(
+            configuration.PreAuthenticationMiddleware!,
+            host,
             () =>
             {
                 calls++;
@@ -155,9 +155,9 @@ public sealed class RuntimePipelineCompositionTests
 
         var configuration = Compose(host);
         var calls = 0;
-        var context = new DefaultHttpContext { RequestServices = host.Services };
-        await configuration.PreAuthenticationMiddleware!(
-            context,
+        await InvokeAsync(
+            configuration.PreAuthenticationMiddleware!,
+            host,
             () =>
             {
                 calls++;
@@ -329,6 +329,7 @@ public sealed class RuntimePipelineCompositionTests
                 ["Routes:0:DownstreamScheme"] = "http",
                 ["Routes:0:DownstreamHostAndPorts:0:Host"] = "127.0.0.1",
                 ["Routes:0:DownstreamHostAndPorts:0:Port"] = port.ToString(),
+                ["Routes:0:Key"] = "route-a",
             })
             .Build();
 
@@ -353,6 +354,24 @@ public sealed class RuntimePipelineCompositionTests
                 registry.AddMiddleware(new RuntimeMiddlewareRegistration(
                     GatewayPipelineStage.PreQueryStringBuilder, typeof(FourMiddleware)));
 
+                // One release is captured for each request at admission; the
+                // stages dispatch from it.
+                var plan = PluginExecutionPlan.Create(
+                    PluginExecutionPlan.CurrentContractVersion,
+                    "gateway-deployment-1",
+                    [],
+                    [new ServiceRoutePluginPlan("route-a", [])]);
+                var release = ActiveGatewayRelease.Create("1", "{}", plan);
+                var execution = new ActiveReleaseExecution(
+                    release,
+                    new PluginDispatchChainFactory(app.ApplicationServices, registry.Middleware).Create(release));
+
+                app.Use((context, next) =>
+                {
+                    context.RequestServices.GetRequiredService<RequestReleaseScope>().Assign(execution);
+                    return next(context);
+                });
+
                 app.UseBitWriteRuntimePipeline().GetAwaiter().GetResult();
             });
 
@@ -373,6 +392,7 @@ public sealed class RuntimePipelineCompositionTests
         services.AddSingleton<IRuntimeDiagnostics>(
             provider => provider.GetRequiredService<RuntimeDiagnostics>());
         services.AddSingleton<RuntimeExtensionRegistry>();
+        services.AddScoped<RequestReleaseScope>();
         var provider = services.BuildServiceProvider();
 
         return new UnitHost(
@@ -391,12 +411,45 @@ public sealed class RuntimePipelineCompositionTests
         return configuration;
     }
 
+    private static Task InvokeAsync(
+        Func<HttpContext, Func<Task>, Task> hook,
+        UnitHost host) =>
+        InvokeAsync(hook, host, () => Task.CompletedTask);
+
     private static async Task InvokeAsync(
         Func<HttpContext, Func<Task>, Task> hook,
-        UnitHost host)
+        UnitHost host,
+        Func<Task> next)
     {
-        var context = new DefaultHttpContext { RequestServices = host.Services };
-        await hook(context, () => Task.CompletedTask);
+        using var scope = host.Services.CreateScope();
+
+        // Every request runs under one captured release; the hook dispatches
+        // from it rather than from any startup-time plan.
+        var execution = PrepareExecution(host, "route-a");
+        scope.ServiceProvider.GetRequiredService<RequestReleaseScope>().Assign(execution);
+
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+
+        // Ocelot's Multiplexing middleware sets the singular DownstreamRoute
+        // before the route-aware hooks run.
+        context.Items.UpsertDownstreamRoute(
+            new DownstreamRouteBuilder().WithKey("route-a").Build());
+
+        await hook(context, next);
+    }
+
+    private static ActiveReleaseExecution PrepareExecution(UnitHost host, params string[] routeKeys)
+    {
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [],
+            routeKeys.Select(routeKey => new ServiceRoutePluginPlan(routeKey, [])));
+
+        var release = ActiveGatewayRelease.Create("1", "{}", plan);
+        var factory = new PluginDispatchChainFactory(host.Services, host.Registry.Middleware);
+
+        return new ActiveReleaseExecution(release, factory.Create(release));
     }
 
     private sealed record UnitHost(

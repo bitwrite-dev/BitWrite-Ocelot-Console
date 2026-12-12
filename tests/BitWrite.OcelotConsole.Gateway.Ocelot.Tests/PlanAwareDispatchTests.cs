@@ -331,8 +331,17 @@ public sealed class PlanAwareDispatchTests
                 var registry = app.ApplicationServices.GetRequiredService<RuntimeExtensionRegistry>();
                 register(registry);
 
-                var holder = app.ApplicationServices.GetRequiredService<PluginExecutionPlanHolder>();
-                holder.Replace(plan);
+                // The request-scoped execution is what dispatch reads.
+                var release = ActiveGatewayRelease.Create("1", "{}", plan);
+                var execution = new ActiveReleaseExecution(
+                    release,
+                    new PluginDispatchChainFactory(app.ApplicationServices, registry.Middleware).Create(release));
+
+                app.Use((context, next) =>
+                {
+                    context.RequestServices.GetRequiredService<RequestReleaseScope>().Assign(execution);
+                    return next(context);
+                });
 
                 app.UseBitWriteRuntimePipeline().GetAwaiter().GetResult();
             }));

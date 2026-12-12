@@ -1,11 +1,12 @@
+using BitWrite.OcelotConsole.Gateway.Ocelot;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using ocelot.gateway.node3;
 using ocelot.gateway.node3.Configuration;
 using Ocelot.Configuration.Repository;
 using Ocelot.DependencyInjection;
 using StackExchange.Redis;
-using BitWrite.OcelotConsole.Gateway.Ocelot;
 
 // Built through ConfigureWebHostDefaults rather than WebApplication.CreateBuilder,
 // because Ocelot 18's AddOcelot extends IConfigurationBuilder and needs an
@@ -14,6 +15,8 @@ using BitWrite.OcelotConsole.Gateway.Ocelot;
 // key the published snapshot is read from both follow from it, and a fleet of
 // nodes differs by that setting rather than by a fork of this file.
 string _contentRoot = AppContext.BaseDirectory;
+
+Task? runtimePipelineTask = null;
 
 var host = Host.CreateDefaultBuilder(args)
     .ConfigureWebHostDefaults(web =>
@@ -46,115 +49,18 @@ var host = Host.CreateDefaultBuilder(args)
             config.AddOcelot(contentRoot, context.HostingEnvironment);
         });
 
-        web.ConfigureServices((context, services) =>
-        {
-            // The one resolution of the environment, shared by everything that needs it:
-            // the subscriber's keys, the writer's file, the startup validator's check and
-            // the registration that tells the control plane which environment this node
-            // serves. Resolving it once is what keeps them from drifting apart.
-            var published = PublishedEnvironment.FromConfiguration(context.Configuration);
+        web.ConfigureServices(GatewayNodeStartup.ConfigureServices);
 
-            services.AddSingleton(published);
-
-            // Ocelot's own services. The AddOcelot above reads the file into
-            // configuration — AddBitWriteGateway registers Ocelot's pipeline
-            // services against that configuration and validates prerequisites.
-            services.AddBitWriteGateway(context.Configuration);
-
-            services.AddSingleton<IConnectionMultiplexer>(provider =>
-            {
-                var connectionString = provider
-                    .GetRequiredService<IConfiguration>()
-                    .GetConnectionString("redis")
-                    ?? throw new InvalidOperationException(
-                        "No Redis connection string is configured, so the gateway has nowhere to " +
-                        "learn what was published. Set ConnectionStrings:redis.");
-
-                return ConnectionMultiplexer.Connect(connectionString);
-            });
-
-            // Register the startup validator
-            services.AddSingleton<GatewayStartupValidator>();
-
-            // Signals the file changed, so Ocelot reloads it rather than serving
-            // whatever it read at startup.
-            services.AddSingleton<ConfigurationReloader>();
-
-            // Applies the signal. Ocelot registers the change token and the internal
-            // repository but not the poller that reads the token and rebuilds the
-            // pipeline, so a publication would be written to disk and then ignored.
-            services.AddHostedService<FileConfigurationPoller>();
-
-            // Writes the file Ocelot reads, then signals. Named after the same
-            // environment the snapshot is read from rather than after
-            // ASPNETCORE_ENVIRONMENT: those two names have to agree, and the host's is
-            // whatever the container happened to be started with.
-            services.AddSingleton(serviceProvider =>
-            {
-                var environment = serviceProvider.GetRequiredService<IHostEnvironment>();
-
-                return new OcelotConfigurationWriter(
-                    environment.ContentRootPath,
-                    published.FileBaseName,
-                    serviceProvider.GetRequiredService<ConfigurationReloader>());
-            });
-
-            // Subscribes to ocelot:snapshot:published and loads the snapshot it names.
-            // §19 and §20.3: the notification carries a version, not the configuration.
-            services.AddHostedService(serviceProvider =>
-            {
-                var multiplexer = serviceProvider.GetRequiredService<IConnectionMultiplexer>();
-                var writer = serviceProvider.GetRequiredService<OcelotConfigurationWriter>();
-                var environment = serviceProvider.GetRequiredService<PublishedEnvironment>();
-                var logger = serviceProvider.GetRequiredService<ILogger<ConfigurationSubscriber>>();
-                var configuration = serviceProvider.GetRequiredService<IConfiguration>();
-
-                return new ConfigurationSubscriber(multiplexer, writer, environment, logger, configuration);
-            });
-
-            // Registers the node with the control plane so a publication can name it,
-            // and reports that it is still here. A publication's target list cannot be
-            // empty, so a node nobody registered is a node nothing can be sent to.
-            services.AddHttpClient();
-            services.AddSingleton<IControlPlaneClient>(provider =>
-            {
-                var configuration = provider.GetRequiredService<IConfiguration>();
-                var http = provider.GetRequiredService<HttpClient>();
-
-                var controlPlaneUrl = configuration[$"{PublishedEnvironment.SectionName}:ControlPlaneUrl"];
-                if (!string.IsNullOrWhiteSpace(controlPlaneUrl))
-                {
-                    http.BaseAddress = new Uri(controlPlaneUrl);
-                }
-
-                var published = provider.GetRequiredService<PublishedEnvironment>();
-                return new HttpControlPlaneClient(http, published);
-            });
-            services.AddHostedService<GatewayRegistrar>();
-
-            services.AddHealthChecks();
-        });
-
-        web.Configure(app =>
-        {
-            // Ahead of Ocelot, so a gateway that is not routing still reports its own
-            // health. A health check that only answers when routing works cannot report
-            // that routing is what is broken.
-            app.UseHealthChecks("/health");
-
-            // Ahead of Ocelot because Ocelot installs its own endpoint middleware and
-            // cannot be last in the pipeline when another one is.
-            app.UseRouting();
-            app.UseEndpoints(endpoints =>
-                endpoints.MapGet("/", () => Results.Ok(new { status = "ok" })));
-
-            // Composes Runtime Plugin middleware into the verified Ocelot
-            // pre-hook stages before the Ocelot pipeline itself; with no
-            // middleware registered the pipeline is identical to UseOcelot.
-            app.UseBitWriteRuntimePipeline();
-        });
+        web.Configure(app => runtimePipelineTask = GatewayNodeStartup.UseGatewayPipelineAsync(app));
     })
 .Build();
+
+if (runtimePipelineTask is null)
+{
+    throw new InvalidOperationException("The Gateway runtime pipeline was not composed.");
+}
+
+await runtimePipelineTask;
 
 // Run startup validation: ensure the published configuration matches this
 // gateway's environment before the gateway starts routing traffic.

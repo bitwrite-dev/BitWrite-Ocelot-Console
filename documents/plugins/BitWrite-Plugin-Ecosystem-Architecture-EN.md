@@ -786,6 +786,115 @@ remain PE-05 responsibilities.
 
 ------------------------------------------------------------------------
 
+### 9.10 Gateway Release Activation and Request Gate
+
+**Approved decision.** Every request processed by a Gateway Node uses one
+consistent active release for its whole processing. The product achieves
+this with a maintenance **Request Gate** in front of the Ocelot
+pipeline, not with per-request Ocelot configuration selection. Ocelot's
+configuration source and reload mechanism are not replaced.
+
+A release is the immutable pair of:
+
+- The standard Ocelot configuration generated from one Snapshot.
+- The exact published Plugin Execution Plan of the same Snapshot.
+
+The Request Gate governs request admission:
+
+- During normal operation the Gate is open and requests flow to Ocelot.
+- To activate a release, the Gate stops admitting new requests. Requests
+  arriving during activation wait in a **bounded** queue.
+- Requests already admitted under the old release finish normally. The
+  Node waits until they have drained before changing any active state.
+- The new Ocelot configuration is applied through the existing supported
+  mechanism and the exact verified Plugin Execution Plan is applied to the
+  Runtime while the Gate stays closed.
+- The Gate opens only after both components are confirmed active for the
+  same Snapshot identity.
+- Requests admitted after that execute entirely under the new release.
+
+No request may execute with Ocelot configuration from one Snapshot and a
+Plugin Execution Plan from another.
+
+**Bounded waiting.** Waiting is bounded in time and capacity:
+
+- Queue capacity is bounded so an activation cannot consume unbounded
+  memory.
+- A waiting request has a defined timeout policy.
+- A request that exceeds the waiting time or the available capacity
+  receives an explicit failure response; requests are never silently
+  dropped.
+- Waiting is never unbounded. The exact defaults, configuration location,
+  and failure response are implementation details to be decided against
+  the existing Gateway architecture.
+
+**Draining.** The Gate distinguishes requests admitted before activation,
+requests arriving during activation, and requests admitted after
+activation. No active Ocelot or Runtime state changes until every
+previously admitted request has finished. Long-running requests,
+streaming responses, and WebSocket connections need explicit lifecycle
+handling: a normal HTTP drain is not assumed to cover WebSockets, and a
+bounded drain policy for them is a required implementation concern or an
+explicitly documented open detail.
+
+**Activation sequence.** Retrieve and verify the complete artifact set
+before closing the Gate whenever possible, so downloading and validating
+does not interrupt traffic. Prepare the release without exposing it, then:
+close the Gate, drain, apply Ocelot configuration, apply the exact plan,
+confirm both correspond to the same Snapshot identity, record the new
+active identity, open the Gate, and report the result with structured
+diagnostics. The Gate must be closed before any active state is modified.
+
+**Failure and Last Known-Good.** If activation fails after the Gate has
+closed, requests are not admitted into a partially updated state: the
+previous Ocelot configuration and the exact previous Plugin Execution
+Plan are restored, both are confirmed to belong to the same previous
+Snapshot, and the Gate reopens only after that consistent release is
+confirmed active. If restoration itself fails, the Gate stays closed and
+a critical recovery failure is reported with an operational recovery
+path.
+
+**Consistency is enforced by the Gate, not by a reference swap.**
+Publishing an immutable release reference atomically proves only that
+readers of that reference see a complete value. It does not prove that
+Ocelot and Runtime request processing transition together. The Gate,
+drain, and activation protocol is what protects the actual consumers.
+
+**Shared artifact verification.** The Gateway Node must verify the same
+authoritative Snapshot artifact format as the Control Plane, and the two
+must not maintain divergent artifact interpretation and verification
+implementations. The Gateway Node must not reference Control Plane
+Application or Domain merely to reuse verification. One shared
+implementation is required; its package location and ownership must be
+approved before implementation. Candidate locations are a bounded,
+host-neutral reader and release verifier in `Gateway.Abstractions` (which
+already owns `PluginExecutionPlan` and `IRuntimePluginCatalog`), or a
+dedicated shared Gateway release package. The persisted Snapshot schema
+and the PE-04.06 plan contract do not change either way.
+
+**Implemented Gateway policy (PE-05.05).** The Gate is installed
+immediately before the Ocelot pipeline. Defaults are a queue capacity of
+100 waiting requests, a 30-second wait timeout, and a 60-second drain
+timeout (`Gateway:Activation:QueueCapacity`, `WaitTimeoutSeconds`,
+`DrainTimeoutSeconds`). A request that finds the queue full, or that
+waits past the timeout, receives HTTP 503 with `Retry-After: 1`; no
+request is silently dropped. Long-running, streaming, and WebSocket
+requests keep their lease for the whole connection and are never
+terminated: if they prevent the drain within the drain timeout,
+activation aborts, the Gate reopens, and the previous release is kept.
+
+**Preserved Node role.** The Gateway Node continues to receive
+publication notifications, retrieve the persisted Snapshot artifacts,
+generate or update the standard Ocelot configuration file, and let
+Ocelot reload it through its supported mechanism. The BitWrite Runtime
+consumes the exact Plugin Execution Plan of the same active Snapshot.
+
+**Plugin inventory.** Local Runtime inventory validates availability and
+compatibility only. It never decides which Plugins execute: the published
+plan is the sole authority, and no second plan builder is introduced.
+
+------------------------------------------------------------------------
+
 ## 10. Overall Plugin Lifecycle
 
 The conceptual Plugin lifecycle is:
@@ -1003,6 +1112,43 @@ baseline for subsequent design work.
   Ocelot configuration                `ocelot.json` remains standard and
                                       free of BitWrite-specific Plugin
                                       metadata
+
+  Request-level release consistency   One consistent active release per
+                                      request, enforced by a Request Gate
+                                      in front of the Ocelot pipeline;
+                                      no per-request Ocelot Configuration
+                                      selection
+
+  Ocelot configuration source         Unchanged: the Node writes the
+                                      standard Ocelot file and Ocelot
+                                      reloads it through its supported
+                                      mechanism
+
+  Activation waiting policy           Bounded queue capacity and a defined
+                                      timeout; excess requests receive an
+                                      explicit failure, never a silent drop
+
+  In-flight request draining          Active state changes only after
+                                      previously admitted requests finish;
+                                      WebSocket and streaming lifecycles
+                                      require explicit handling
+
+  Last Known-Good on failure          Restore the previous Ocelot
+                                      configuration and the exact previous
+                                      plan, confirm the same previous
+                                      Snapshot, and reopen the Gate only
+                                      then; failed restoration keeps the
+                                      Gate closed
+
+  Shared artifact verification        One implementation shared by
+                                      Control Plane and Gateway Node; the
+                                      Node does not reference Control Plane
+                                      Application or Domain; the exact
+                                      package location requires approval
+
+  Gateway Plugin inventory            Validates local availability and
+                                      compatibility only; never replaces
+                                      the published plan as authority
   -----------------------------------------------------------------------
 
 ------------------------------------------------------------------------
@@ -1087,6 +1233,11 @@ the stable plan contract rather than redefine its semantics.
 -   Behavior when a Plugin fails to load.
 -   Rollback policy and restoration of the last healthy state.
 -   Whether applying changes requires a Runtime restart.
+-   Request Gate queue capacity, waiting timeout, configuration location,
+    and the failure response policy.
+-   Bounded drain policy for WebSocket and other long-lived connections.
+-   The shared artifact-verification package location and ownership
+    (see §9.10).
 
 ### 13.6 Security and Trust
 

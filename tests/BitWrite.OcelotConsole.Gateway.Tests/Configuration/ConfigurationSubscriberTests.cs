@@ -1,8 +1,13 @@
 using System.Text.Json;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
+using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
+using ocelot.gateway.node1.Activation;
 using ocelot.gateway.node1.Configuration;
 using StackExchange.Redis;
 using Xunit;
@@ -25,29 +30,51 @@ public class ConfigurationSubscriberTests : IDisposable
     private readonly string _directory = Directory.CreateTempSubdirectory("gateway-config-").FullName;
     private readonly Mock<IDatabase> _db = new();
     private readonly ITestOutputHelper _output;
+    private readonly Mock<IConnectionMultiplexer> _multiplexer = new();
+    private readonly ReleaseDispatchCache _cache = new();
+    private readonly ActiveGatewayReleaseHolder _holder;
+    private readonly RequestGate _gate = new();
+    private readonly RuntimeExtensionRegistry _extensions = new();
+    private readonly IServiceProvider _services =
+        new ServiceCollection().BuildServiceProvider();
 
     public ConfigurationSubscriberTests(ITestOutputHelper output)
     {
         _output = output;
+        _holder = new ActiveGatewayReleaseHolder(_cache);
 
-        var stored = new Dictionary<string, RedisValue>(StringComparer.Ordinal);
-
-        var multiplexer = new Mock<IConnectionMultiplexer>();
-        multiplexer.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
+        _multiplexer.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
             .Returns(_db.Object);
 
-        var configuration = new Mock<IConfiguration>();
-        configuration.Setup(c => c["Gateway:NodeName"]).Returns("test-gateway");
-
-        Subscriber = new ConfigurationSubscriber(
-            multiplexer.Object,
-            new OcelotConfigurationWriter(_directory, "Production"),
-            PublishedEnvironment.For("Production"),
-            Mock.Of<ILogger<ConfigurationSubscriber>>(),
-            configuration.Object);
+        Subscriber = CreateSubscriber();
     }
 
     private ConfigurationSubscriber Subscriber { get; }
+
+    private ConfigurationSubscriber CreateSubscriber(
+        IOcelotConfigurationActivation? activation = null) =>
+        new(
+            _multiplexer.Object,
+            new OcelotConfigurationWriter(_directory, "Production"),
+            PublishedEnvironment.For("Production"),
+            Mock.Of<ILogger<ConfigurationSubscriber>>(),
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Gateway:NodeName"] = "test-gateway",
+                })
+                .Build(),
+            new GatewayReleaseVerifier(),
+            _holder,
+            new RequestGateOptions(_gate, RequestGate.DefaultDrainTimeout),
+            _cache,
+            _extensions,
+            activation ?? new CallbackActivation(_ => Task.FromResult(true)),
+            _services);
+
+    private ConfigurationSubscriber CreateSubscriber(
+        Func<global::Ocelot.Configuration.File.FileConfiguration, Task<bool>> acknowledgement) =>
+        CreateSubscriber(new CallbackActivation(acknowledgement));
 
     /// <summary>A notification naming the environment it was published for.</summary>
     private static string NotificationFor(string environment, string version) =>
@@ -62,12 +89,47 @@ public class ConfigurationSubscriberTests : IDisposable
     private static string Notification(string version) =>
         $$"""{"Version":"{{version}}","PublicationId":"0a2732a8-dceb-4da3-878a-f3e8290a06ca"}""";
 
-    /// <summary>A snapshot exactly as CreateSnapshot stores it, captured from the API.</summary>
-    private static string SnapshotDocument(string version, string content) =>
-        $$"""
-        {"version":{{version}},"hash":"fcc16f2f1dd6e0e2ff0361df126677c59d567bf85c87fe619fb1c1db0ee3efc1",
-         "content":{{JsonSerializer.Serialize(content)}}}
-        """;
+    /// <summary>
+    /// A snapshot document with a complete, self-consistent artifact set, in the
+    /// PE-05.01 persisted shape.
+    /// </summary>
+    private static string SnapshotDocument(string version, string content)
+    {
+        const string extensions =
+            """{"kind":"bitwrite.extensions","plan":{"contractVersion":1,"gatewayDeploymentId":"gw","gatewayPlugins":[],"serviceRoutePlans":{}}}""";
+
+        var ocelotDigest = Digest(content);
+        var extensionsDigest = Digest(extensions);
+        var manifest =
+            $$"""
+            {"kind":"bitwrite.manifest","schemaVersion":"1.0","formatVersion":1,"planContractVersion":1,
+             "gatewayDeploymentId":"gw","sourceRevision":"1",
+             "artifacts":[
+               {"fileName":"ocelot.json","sha256":"{{ocelotDigest}}","byteLength":{{System.Text.Encoding.UTF8.GetByteCount(content)}}},
+               {"fileName":"bitwrite.extensions.json","sha256":"{{extensionsDigest}}","byteLength":{{System.Text.Encoding.UTF8.GetByteCount(extensions)}}}],
+             "plugins":[]}
+            """;
+
+        return JsonSerializer.Serialize(new
+        {
+            version = int.Parse(version),
+            hash = "fcc16f2f1dd6e0e2ff0361df126677c59d567bf85c87fe619fb1c1db0ee3efc1",
+            content,
+            artifacts = new
+            {
+                formatVersion = 1,
+                ocelotJson = content,
+                extensionsJson = extensions,
+                manifestJson = manifest,
+                aggregateHash = new string('a', 64),
+            },
+        });
+    }
+
+    private static string Digest(string content) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(content)))
+            .ToLowerInvariant();
 
     public void Dispose() => Directory.Delete(_directory, true);
 
@@ -249,9 +311,142 @@ public class ConfigurationSubscriberTests : IDisposable
             .Should().Be("http://gw:5000");
     }
 
+    [Fact]
+    public async Task PublishesTheCompleteExecutionAsOneImmutableUnit()
+    {
+        // B: the release, its exact plan and its dispatch chains are one object.
+        _extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
+            GatewayPipelineStage.PreErrorResponder,
+            typeof(RecordingMiddleware)));
+        StoredSnapshot("2", VersionedContent("v2"));
+
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+
+        var execution = _cache.Current;
+        execution.Should().NotBeNull();
+        execution!.Release.SnapshotVersion.Should().Be("2");
+        execution.Chains.Release.Should().BeSameAs(execution.Release);
+        execution.Chains.For(GatewayPipelineStage.PreErrorResponder).Should().NotBeNull();
+        _holder.Current.Should().BeSameAs(execution.Release);
+    }
+
+    [Fact]
+    public async Task DoesNotPublishOrReopenUntilOcelotConfirmsTheCandidate()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        var calls = 0;
+        var gateClosedDuringAcknowledgement = false;
+        var subscriber = CreateSubscriber(_ =>
+        {
+            calls++;
+            gateClosedDuringAcknowledgement = !_gate.IsOpen;
+            // The candidate is refused; the restored configuration is confirmed.
+            return Task.FromResult(calls != 1);
+        });
+
+        await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        calls.Should().Be(2);
+        gateClosedDuringAcknowledgement.Should().BeTrue();
+        _cache.Current.Should().BeSameAs(previous);
+        _holder.Current.Should().BeSameAs(previous.Release);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RecoveryRestoresTheExactPreviousExecutionAndItsChains()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        var calls = 0;
+        var subscriber = CreateSubscriber(_ => Task.FromResult(++calls != 1));
+
+        await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        // Not a rebuilt execution: the exact instance, with its original chains.
+        _cache.Current.Should().BeSameAs(previous);
+        _cache.Current!.Chains.Should().BeSameAs(previous.Chains);
+        _gate.IsOpen.Should().BeTrue();
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+    }
+
+    [Fact]
+    public async Task FailedRecoveryKeepsTheGateClosedAndReportsCriticalFailure()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        var activationResults = new List<string>();
+        _db.Setup(d => d.StringGetAsync(
+                "ocelot:gateway:registration:production:test-gateway",
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync("gateway-id");
+        _db.Setup(d => d.ListRightPushAsync(
+                It.IsAny<RedisKey>(),
+                It.IsAny<RedisValue>(),
+                It.IsAny<When>(),
+                It.IsAny<CommandFlags>()))
+            .Callback<RedisKey, RedisValue, When, CommandFlags>((_, value, _, _) =>
+                activationResults.Add(value.ToString()!))
+            .ReturnsAsync(0);
+
+        var subscriber = CreateSubscriber(_ => Task.FromResult(false));
+
+        await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _gate.IsOpen.Should().BeFalse();
+        _cache.Current.Should().BeSameAs(previous);
+        activationResults.Should().Contain(result => result.Contains("CRITICAL", StringComparison.Ordinal));
+    }
+
+    private static string VersionedContent(string host) =>
+        $$"""{"globalConfiguration":{"baseUrl":"http://{{host}}:5000","requestIdKey":"X-Request-Id"},"routes":[]}""";
+
     private void StoredSnapshot(string version, string content, string environment = "production")
     {
         _db.Setup(d => d.StringGetAsync($"ocelot:snapshot:{environment}:{version}", It.IsAny<CommandFlags>()))
             .ReturnsAsync(SnapshotDocument(version, content));
+    }
+
+    /// <summary>Stands in for Ocelot's internal-configuration acknowledgement.</summary>
+    private sealed class CallbackActivation : IOcelotConfigurationActivation
+    {
+        private readonly Func<global::Ocelot.Configuration.File.FileConfiguration, Task<bool>> _callback;
+
+        public CallbackActivation(
+            Func<global::Ocelot.Configuration.File.FileConfiguration, Task<bool>> callback) =>
+            _callback = callback;
+
+        public Task<bool> WaitForActiveConfigurationAsync(
+            global::Ocelot.Configuration.File.FileConfiguration expected,
+            TimeSpan timeout,
+            CancellationToken cancellationToken = default) =>
+            _callback(expected);
+    }
+
+    /// <summary>Host-owned middleware used to prove release-specific chains.</summary>
+    public sealed class RecordingMiddleware
+    {
+        public static int Calls;
+
+        public RecordingMiddleware(RequestDelegate next) => Next = next;
+
+        private RequestDelegate Next { get; }
+
+        public Task InvokeAsync(HttpContext context)
+        {
+            Interlocked.Increment(ref Calls);
+            return Next(context);
+        }
     }
 }

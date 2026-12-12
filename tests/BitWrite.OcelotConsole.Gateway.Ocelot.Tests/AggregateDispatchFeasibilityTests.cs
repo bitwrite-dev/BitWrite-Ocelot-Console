@@ -101,10 +101,9 @@ public sealed class AggregateDispatchFeasibilityTests
 
         var response = await gateway.CreateClient().GetAsync("/no-key");
 
-        var observation = recorder.Observations.Should().ContainSingle().Subject;
-        observation.RouteKey.Should().BeNull();
-        observation.PlanSelected.Should().BeFalse();
-        observation.Executed.Should().BeFalse();
+        // Route-aware dispatch refuses to select a plan without a branch-local
+        // Route.Key, so no Plugin middleware executes at all.
+        recorder.Observations.Should().BeEmpty();
         response.IsSuccessStatusCode.Should().BeFalse();
     }
 
@@ -190,6 +189,27 @@ public sealed class AggregateDispatchFeasibilityTests
                 registry.AddMiddleware(new RuntimeMiddlewareRegistration(
                     GatewayPipelineStage.PreAuthentication,
                     typeof(RecordingDispatchMiddleware)));
+
+                // Each request runs under one captured release, as the Request
+                // Gate provides in the deployed Gateway.
+                var plan = PluginExecutionPlan.Create(
+                    PluginExecutionPlan.CurrentContractVersion,
+                    "gateway-deployment-1",
+                    [],
+                    [
+                        new ServiceRoutePluginPlan("route-a", []),
+                        new ServiceRoutePluginPlan("route-b", []),
+                    ]);
+                var release = ActiveGatewayRelease.Create("1", "{}", plan);
+                var execution = new ActiveReleaseExecution(
+                    release,
+                    new PluginDispatchChainFactory(app.ApplicationServices, registry.Middleware).Create(release));
+
+                app.Use((context, next) =>
+                {
+                    context.RequestServices.GetRequiredService<RequestReleaseScope>().Assign(execution);
+                    return next(context);
+                });
 
                 app.UseBitWriteRuntimePipeline().GetAwaiter().GetResult();
             });

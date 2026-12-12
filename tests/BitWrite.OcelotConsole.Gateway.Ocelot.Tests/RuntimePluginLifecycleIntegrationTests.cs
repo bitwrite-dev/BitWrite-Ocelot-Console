@@ -52,7 +52,48 @@ public sealed class RuntimePluginLifecycleIntegrationTests
                     services.AddLogging();
                 });
 
-                web.Configure(app => app.UseBitWriteRuntimePipeline());
+                web.Configure(app =>
+                {
+                    // The real lifecycle runs before the release chains are built;
+                    // the hosted lifecycle repeats it as an idempotent no-op.
+                    app.ApplicationServices.GetRequiredService<RuntimePluginLifecycle>()
+                        .ConfigureAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+                    // One release captured per request, as the Request Gate does.
+                    var registry = app.ApplicationServices.GetRequiredService<RuntimeExtensionRegistry>();
+                    var pluginId = PluginId.Create("com.example.middleware-plugin");
+                    var plan = PluginExecutionPlan.Create(
+                        PluginExecutionPlan.CurrentContractVersion,
+                        "gateway-deployment-1",
+                        [
+                            new PluginExecutionEntry(
+                                pluginId,
+                                SemanticVersion.Parse("1.0.0"),
+                                "sha256:abc",
+                                RuntimeConfiguration.Empty),
+                        ],
+                        [new ServiceRoutePluginPlan("orders", [])]);
+                    registry.Middleware.Select(m => m.OwnerPluginId?.Value).Should()
+                        .Contain("com.example.middleware-plugin", "the lifecycle must have registered it");
+                    registry.Middleware
+                        .Where(m => m.OwnerPluginId is { } owner &&
+                                    owner.Value == "com.example.middleware-plugin" &&
+                                    m.Stage == GatewayPipelineStage.PreErrorResponder)
+                        .Should().ContainSingle();
+
+                    var release = ActiveGatewayRelease.Create("1", "{}", plan);
+                    var execution = new ActiveReleaseExecution(
+                        release,
+                        new PluginDispatchChainFactory(app.ApplicationServices, registry.Middleware).Create(release));
+
+                    app.Use((context, next) =>
+                    {
+                        context.RequestServices.GetRequiredService<RequestReleaseScope>().Assign(execution);
+                        return next(context);
+                    });
+
+                    app.UseBitWriteRuntimePipeline().GetAwaiter().GetResult();
+                });
             })
             .Build();
 
@@ -77,7 +118,7 @@ public sealed class RuntimePluginLifecycleIntegrationTests
             Name = "Middleware Runtime Plugin",
             Version = "1.0.0",
             Publisher = "BitWrite Tests",
-            Group = PluginGroup.ServiceRoute,
+            Group = PluginGroup.Gateway,
             Compatibility = new PluginCompatibility
             {
                 MinimumBitWriteVersion = "1.0.0",
@@ -90,6 +131,8 @@ public sealed class RuntimePluginLifecycleIntegrationTests
             RuntimePluginRegistrationContext context,
             CancellationToken cancellationToken)
         {
+            // PreErrorResponder runs before Ocelot builds the downstream request,
+            // so the header this sets is the one the downstream receives.
             context.Extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
                 GatewayPipelineStage.PreErrorResponder,
                 typeof(PluginHeaderMiddleware)));

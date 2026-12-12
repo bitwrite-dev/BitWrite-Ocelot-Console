@@ -144,32 +144,20 @@ public static class RuntimePipelineCompositionExtensions
 
         ValidateRegistrations(registrations, services);
 
-        var plan = services.GetService<IPluginExecutionPlanProvider>()?.Current;
-        if (plan is not null)
-        {
-            ComposePlanAwarePipeline(builder, registrations, configuration, services, plan);
-            return;
-        }
+        var diagnostics = services.GetRequiredService<IRuntimeDiagnostics>();
 
-        foreach (var stageGroup in registrations
-                     .GroupBy(registration => registration.Stage)
-                     .OrderBy(group => group.Key))
+        // The ASP.NET pipeline is composed once and stays stable across Release
+        // activations. No Plugin Execution Plan is read here: every stage hook
+        // dispatches from the release captured for the request at admission.
+        foreach (var stage in registrations
+                     .Select(registration => registration.Stage)
+                     .Distinct()
+                     .OrderBy(stage => stage))
         {
-            var orderedTypes = stageGroup
-                .OrderBy(registration => registration.Order)
-                .ThenBy(
-                    registration => registration.MiddlewareType.FullName,
-                    StringComparer.Ordinal)
-                .ThenBy(
-                    registration => registration.MiddlewareType.AssemblyQualifiedName,
-                    StringComparer.Ordinal)
-                .Select(registration => registration.MiddlewareType)
-                .ToList();
-
             AssignStageHook(
                 configuration,
-                stageGroup.Key,
-                BuildStageHook(builder, orderedTypes));
+                stage,
+                BuildReleaseScopedStageHook(stage, diagnostics));
         }
     }
 
@@ -651,134 +639,76 @@ public static class RuntimePipelineCompositionExtensions
         }
     }
 
-    private static void ComposePlanAwarePipeline(
-        IApplicationBuilder builder,
-        IReadOnlyList<RuntimeMiddlewareRegistration> registrations,
-        OcelotPipelineConfiguration configuration,
-        IServiceProvider services,
-        PluginExecutionPlan plan)
-    {
-        if (plan.ContractVersion != PluginExecutionPlan.CurrentContractVersion)
-        {
-            throw new RuntimePluginDispatchException(
-                RuntimePluginDispatchException.UnsupportedPlanVersion,
-                $"Execution Plan contract version {plan.ContractVersion} is not supported by this Gateway host.");
-        }
-
-        var diagnostics = services.GetRequiredService<IRuntimeDiagnostics>();
-        var stages = registrations
-            .Select(registration => registration.Stage)
-            .Distinct()
-            .OrderBy(stage => stage);
-
-        foreach (var stage in stages)
-        {
-            var gatewayChain = BuildPluginChain(
-                builder,
-                stage,
-                plan.GatewayPlugins,
-                registrations,
-                includeHostMiddleware: true,
-                GatewayChainTerminal);
-
-            var routeChains = new Dictionary<string, RequestDelegate>(StringComparer.Ordinal);
-            foreach (var routePlan in plan.ServiceRoutePlans)
-            {
-                routeChains[routePlan.Key] = BuildPluginChain(
-                    builder,
-                    stage,
-                    routePlan.Value.Plugins,
-                    registrations,
-                    includeHostMiddleware: false,
-                    ContinuationTerminal);
-            }
-
-            AssignStageHook(
-                configuration,
-                stage,
-                BuildPlanAwareStageHook(stage, gatewayChain, routeChains, diagnostics, plan.GatewayDeploymentId));
-        }
-    }
-
-    private static RequestDelegate GatewayChainTerminal =>
-        context =>
-        {
-            if (context.Items.TryGetValue(SelectedRouteChainItem, out var selected) &&
-                selected is RequestDelegate routeChain)
-            {
-                return routeChain(context);
-            }
-
-            return ((Func<Task>)context.Items[ContinuationKey]!)();
-        };
-
-    private static RequestDelegate ContinuationTerminal =>
-        context => ((Func<Task>)context.Items[ContinuationKey]!)();
-
-    private static Func<HttpContext, Func<Task>, Task> BuildPlanAwareStageHook(
+    /// <summary>
+    /// Builds the hook that dispatches a stage from the request's captured release.
+    /// </summary>
+    private static Func<HttpContext, Func<Task>, Task> BuildReleaseScopedStageHook(
         GatewayPipelineStage stage,
-        RequestDelegate gatewayChain,
-        IReadOnlyDictionary<string, RequestDelegate> routeChains,
-        IRuntimeDiagnostics diagnostics,
-        string gatewayDeploymentId)
+        IRuntimeDiagnostics diagnostics)
     {
         var routeAware = stage != GatewayPipelineStage.PreErrorResponder;
 
         return (context, next) =>
         {
-            context.Items[ContinuationKey] = next;
+            context.Items[PluginDispatchChainFactory.ContinuationItem] = next;
+
+            var scope = context.RequestServices.GetRequiredService<RequestReleaseScope>();
+            var execution = scope.Execution;
+            if (execution is null)
+            {
+                throw FailClosed(
+                    RuntimePluginDispatchException.RouteIdentityMissing,
+                    $"No active release execution is captured for this request at stage '{stage}'.",
+                    diagnostics);
+            }
+
+            var stageChains = execution.Chains.For(stage);
+            if (stageChains is null)
+            {
+                throw FailClosed(
+                    RuntimePluginDispatchException.RouteIdentityMissing,
+                    $"The active release has no dispatch chains for stage '{stage}'.",
+                    diagnostics);
+            }
 
             if (!routeAware)
             {
-                context.Items.Remove(SelectedRouteChainItem);
-                return gatewayChain(context);
+                context.Items.Remove(PluginDispatchChainFactory.SelectedRouteChainItem);
+                return stageChains.GatewayChain(context);
             }
 
-            string? routeKey;
-            if (stage == GatewayPipelineStage.PreAuthentication)
+            // The branch-local Route identity is resolved once per request, at
+            // the first route-aware stage that runs, and reused afterwards. It is
+            // never resolved from the active release or from the parent context.
+            var routeKey = context.Items.TryGetValue(PluginDispatchChainFactory.SelectedRouteKeyItem, out var cached)
+                ? cached as string
+                : null;
+
+            if (string.IsNullOrEmpty(routeKey))
             {
                 routeKey = ResolveBranchRouteKey(context);
                 if (string.IsNullOrEmpty(routeKey))
                 {
-                    throw DispatchFailure(
+                    throw FailClosed(
                         RuntimePluginDispatchException.RouteIdentityMissing,
                         $"No branch-local DownstreamRoute.Key is available for Plugin dispatch " +
-                        $"(Gateway deployment '{gatewayDeploymentId}').",
-                        diagnostics,
-                        gatewayDeploymentId,
-                        routeKey: null);
+                        $"(Gateway deployment '{execution.Release.PluginExecutionPlan.GatewayDeploymentId}').",
+                        diagnostics);
                 }
 
-                context.Items[SelectedRouteKeyItem] = routeKey;
-            }
-            else
-            {
-                routeKey = context.Items.TryGetValue(SelectedRouteKeyItem, out var cached)
-                    ? cached as string
-                    : null;
-                if (string.IsNullOrEmpty(routeKey))
-                {
-                    throw DispatchFailure(
-                        RuntimePluginDispatchException.RouteIdentityMissing,
-                        $"No Route plan was selected at PreAuthentication for stage '{stage}'.",
-                        diagnostics,
-                        gatewayDeploymentId,
-                        routeKey: null);
-                }
+                context.Items[PluginDispatchChainFactory.SelectedRouteKeyItem] = routeKey;
             }
 
-            if (!routeChains.TryGetValue(routeKey, out var routeChain))
+            if (!stageChains.RouteChains.TryGetValue(routeKey, out var routeChain))
             {
-                throw DispatchFailure(
+                throw FailClosed(
                     RuntimePluginDispatchException.RoutePlanMissing,
-                    $"The applied Execution Plan has no entry for Route '{routeKey}'.",
-                    diagnostics,
-                    gatewayDeploymentId,
-                    routeKey);
+                    $"The active Execution Plan has no entry for Route '{routeKey}'.",
+                    diagnostics);
             }
 
-            context.Items[SelectedRouteChainItem] = routeChain;
-            return gatewayChain(context);
+            context.Items[PluginDispatchChainFactory.SelectedRouteChainItem] = routeChain;
+            return stageChains.GatewayChain(context);
         };
     }
 
@@ -793,83 +723,19 @@ public static class RuntimePipelineCompositionExtensions
         return string.IsNullOrWhiteSpace(route?.Key) ? null : route.Key;
     }
 
-    private static RuntimePluginDispatchException DispatchFailure(
+    private static RuntimePluginDispatchException FailClosed(
         string code,
         string message,
-        IRuntimeDiagnostics diagnostics,
-        string gatewayDeploymentId,
-        string? routeKey)
+        IRuntimeDiagnostics diagnostics)
     {
         diagnostics.Report(new PluginDiagnostic(
             code,
             DiagnosticSeverity.Error,
             DiagnosticStage.Runtime,
-            message,
-            path: routeKey is null
-                ? $"Gateway:{gatewayDeploymentId}"
-                : $"Gateway:{gatewayDeploymentId}:Route:{routeKey}"));
+            message));
 
         return new RuntimePluginDispatchException(code, message);
     }
-
-    private static RequestDelegate BuildPluginChain(
-        IApplicationBuilder builder,
-        GatewayPipelineStage stage,
-        IReadOnlyList<PluginExecutionEntry> planEntries,
-        IReadOnlyList<RuntimeMiddlewareRegistration> registrations,
-        bool includeHostMiddleware,
-        RequestDelegate terminal)
-    {
-        var branch = builder.New();
-
-        if (includeHostMiddleware)
-        {
-            foreach (var host in Ordered(registrations.Where(registration =>
-                         registration.Stage == stage && registration.OwnerPluginId is null)))
-            {
-                branch.UseMiddleware(host.MiddlewareType);
-            }
-        }
-
-        foreach (var entry in planEntries)
-        {
-            var executionContext = new RuntimePluginExecutionContext(entry.PluginId, entry.Configuration);
-
-            foreach (var registration in Ordered(registrations.Where(registration =>
-                         registration.Stage == stage &&
-                         registration.OwnerPluginId is not null &&
-                         string.Equals(
-                             registration.OwnerPluginId.Value,
-                             entry.PluginId.Value,
-                             StringComparison.Ordinal))))
-            {
-                if (AcceptsExecutionContext(registration.MiddlewareType))
-                {
-                    branch.UseMiddleware(registration.MiddlewareType, executionContext);
-                }
-                else
-                {
-                    branch.UseMiddleware(registration.MiddlewareType);
-                }
-            }
-        }
-
-        branch.Run(terminal);
-        return branch.Build();
-    }
-
-    private static IEnumerable<RuntimeMiddlewareRegistration> Ordered(
-        IEnumerable<RuntimeMiddlewareRegistration> registrations) =>
-        registrations
-            .OrderBy(registration => registration.Order)
-            .ThenBy(registration => registration.MiddlewareType.FullName, StringComparer.Ordinal)
-            .ThenBy(registration => registration.MiddlewareType.AssemblyQualifiedName, StringComparer.Ordinal);
-
-    private static bool AcceptsExecutionContext(Type middlewareType) =>
-        middlewareType
-            .GetConstructors(BindingFlags.Public | BindingFlags.Instance)
-            .Any(constructor => constructor.GetParameters().Any(parameter =>
-                parameter.ParameterType == typeof(RuntimePluginExecutionContext)));
 
     private static void AssignStageHook(
         OcelotPipelineConfiguration configuration,

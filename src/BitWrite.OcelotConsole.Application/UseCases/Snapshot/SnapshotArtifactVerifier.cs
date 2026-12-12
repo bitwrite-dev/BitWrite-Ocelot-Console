@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 
@@ -87,6 +88,16 @@ public static class SnapshotArtifactVerifier
 
         VerifyManifest(artifacts, errors);
 
+        var shared = GatewayReleaseVerifier.VerifyArtifacts(new GatewayReleaseArtifacts
+        {
+            OcelotJson = artifacts.OcelotJson.Content,
+            ExtensionsJson = artifacts.ExtensionsJson.Content,
+            ManifestJson = artifacts.ManifestJson.Content,
+            AggregateHash = expectedAggregateHash,
+        });
+
+        errors.AddRange(shared.Diagnostics);
+
         return new SnapshotArtifactVerificationResult(errors.Count == 0, errors);
     }
 
@@ -129,13 +140,16 @@ public static class SnapshotArtifactVerifier
             {
                 foreach (var entry in artifactArray.EnumerateArray())
                 {
-                    var fileName = entry.TryGetProperty("fileName", out var name) && name.ValueKind == JsonValueKind.String
+                    var fileName = entry.TryGetProperty("fileName", out var name) &&
+                                   name.ValueKind == JsonValueKind.String
                         ? name.GetString()
                         : null;
-                    var digest = entry.TryGetProperty("sha256", out var hash) && hash.ValueKind == JsonValueKind.String
+                    var digest = entry.TryGetProperty("sha256", out var hash) &&
+                                 hash.ValueKind == JsonValueKind.String
                         ? hash.GetString()
                         : null;
-                    var length = entry.TryGetProperty("byteLength", out var bytes) && bytes.ValueKind == JsonValueKind.Number
+                    var length = entry.TryGetProperty("byteLength", out var bytes) &&
+                                 bytes.ValueKind == JsonValueKind.Number
                         ? bytes.GetInt32()
                         : -1;
 
@@ -178,7 +192,8 @@ public static class SnapshotArtifactVerifier
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var plugin in plugins.EnumerateArray())
                 {
-                    var id = plugin.TryGetProperty("pluginId", out var value) && value.ValueKind == JsonValueKind.String
+                    var id = plugin.TryGetProperty("pluginId", out var value) &&
+                             value.ValueKind == JsonValueKind.String
                         ? value.GetString()
                         : null;
 
