@@ -100,15 +100,20 @@ Pluginها درون فرایند Gateway اجرا می‌شوند و می‌تو
 اختصاصی و ناشناخته وارد `ocelot.json` شوند. این اطلاعات باید در مدل داده
 و محتوای Snapshot، جدا از پیکربندی استاندارد Ocelot، نگهداری شوند.
 
-### 2.5 یکسان بودن وضعیت اجرایی همه Nodeهای یک Gateway
+### 2.5 یکسان بودن وضعیت اجرایی همه Nodeهای یک Environment
 
-تمام Nodeهایی که عضو یک Gateway مدیریت‌شده هستند باید مجموعه Plugin
-یکسانی را با نسخه و محتوای دقیق یکسان اجرا کنند و Configuration مؤثر
-یکسانی داشته باشند.
+تمام Gateway Nodeهای متعلق به یک Environment باید به همان آخرین Release
+منتشرشده همگرا شوند و نسخه و محتوای دقیق Package یکسان و Configuration
+مؤثر یکسانی داشته باشند.
+
+Release یک‌بار برای Environment منتشر می‌شود؛ محدوده Activation با فهرست
+دستی Nodeها محدود نمی‌شود. Gateway Nodeها می‌توانند مستقل افزوده، حذف،
+Restart یا جایگزین شوند، از جمله با Kubernetes Scaling، و باید به
+CurrentVersion همان Environment همگرا شوند.
 
 فعال‌سازی یا انتخاب نسخه Plugin به‌صورت مستقل برای هر Node مجاز نیست.
-تفاوت‌های احتمالی محیطی باید در چارچوبی جداگانه و با قواعد صریح تعریف
-شوند؛ نباید به Override مستقل Plugin در سطح Node منجر شوند.
+تفاوت‌های احتمالی Environment باید در چارچوبی جداگانه و با قواعد صریح
+تعریف شوند؛ نباید به Override مستقل Plugin در سطح Node منجر شوند.
 
 ------------------------------------------------------------------------
 
@@ -142,6 +147,25 @@ Pluginها درون فرایند Gateway اجرا می‌شوند و می‌تو
 
   Snapshot                            تصویر تغییرناپذیر از وضعیت مورد
                                       انتظار برای انتشار و اجرای Gateway
+
+  Environment                         محدودهٔ استقرار جداگانه با یک
+                                      اشاره‌گر معتبر به آخرین Release
+
+  Publication                         ثبت یک Release تغییرناپذیر برای
+                                      دقیقاً یک Snapshot در یک Environment؛
+                                      حداکثر یک Publication برای هر Snapshot
+                                      در هر Environment
+
+  Release                             Configuration اوکلوت یک Snapshot
+                                      به‌همراه Plugin Execution Plan دقیق
+                                      همان Snapshot
+
+  CurrentVersion                      اشاره‌گر معتبری که Publication دقیق
+                                      Environment و در نتیجه Release دقیق آن
+                                      را شناسایی می‌کند
+
+  Activation                          بازیابی، تأیید و اعمال اتمیک Release
+                                      توسط هر Node
 
   Gateway Runtime                     محیط بارگذاری، راه‌اندازی و اجرای
                                       Pluginها در Gateway Node
@@ -386,6 +410,15 @@ Plugin پس از نصب می‌تواند در Configuration مربوط فعال
 اعتبارسنجی و انتشار Snapshot، نسخه فعال آن بخشی از وضعیت مورد انتظار
 Gateway خواهد بود.
 
+**Publication در سطح Environment است.** یک Publication دقیقاً یک Release
+تغییرناپذیر را به‌عنوان آخرین Release منتشرشدهٔ Environment ثبت می‌کند.
+یک Snapshot در هر Environment حداکثر یک‌بار منتشر می‌شود؛ Publication
+جدید برای همان Snapshot نیازمند هویت Snapshot جدید است. خود Publication
+هیچ Gateway Nodeای را فعال نمی‌کند و منتظر Online بودن Nodeها نمی‌ماند.
+هر Gateway Node در آن Environment به‌صورت مستقل از طریق Startup Recovery،
+Notification و Reconciliation دوره‌ای به آن Release همگرا می‌شود. به
+§9.11 مراجعه کنید.
+
 ### 7.4 حذف یا Uninstall
 
 حذف Package نباید باعث شکستن Snapshotهای قابل استفاده یا
@@ -470,8 +503,16 @@ Gateway Node باید Package دریافتی را با Hash ثبت‌شده در
 
 ### 8.6 Rollback
 
-Rollback به معنی بازگرداندن Gateway به وضعیت تعریف‌شده در یک Snapshot
-قبلی است.
+Rollback به معنی بازگرداندن Environment به وضعیت تعریف‌شده در یک Snapshot
+قبلی است. Rollback باید Publication موجود و معتبری برای همان Snapshot و
+همان Environment را هدف بگیرد. Snapshotی که هرگز در آن Environment منتشر
+نشده است هدف معتبر Rollback نیست و Rollback هرگز Publication ایجاد نمی‌کند.
+Rollback مقدار `CurrentVersion` همان Environment را به Publication تاریخی
+انتخاب‌شده تغییر می‌دهد. برای Snapshotی که از قبل در آن Environment
+Publication دارد، Publication تکراری ایجاد نمی‌شود و Nodeهای جداگانه
+انتخاب نمی‌شوند. هر Node همان Release تاریخی را از طریق همان مسیر همگرایی
+سایر Releaseها فعال می‌کند. اگر تاریخچه عملیات Rollback لازم باشد، مستقل
+از رکورد تغییرناپذیر Publication ثبت می‌شود.
 
 برای موفقیت Rollback، Packageهای مورد نیاز Snapshot قبلی باید همچنان در
 Repository یا منبع توزیع قابل بازیابی باشند. بنابراین Retention Snapshot
@@ -790,6 +831,137 @@ Request Gate ورود درخواست‌ها را کنترل می‌کند:
 
 **موجودی Plugin.** موجودی محلی Runtime فقط دسترس‌پذیری و سازگاری را اعتبارسنجی می‌کند. هرگز تعیین نمی‌کند کدام Pluginها اجرا شوند: Plan منتشرشده تنها مرجع است و Plan Builder دومی معرفی نمی‌شود.
 
+### 9.11 Publication در سطح Environment و Reconciliation در Gateway
+
+**تصمیم تأییدشده: Release در سطح Environment.** یک Publication دقیقاً یک
+Release تغییرناپذیر را به‌عنوان آخرین Release منتشرشدهٔ Environment ثبت
+می‌کند. یک Release جفت Configuration اوکلوت و Plugin Execution Plan دقیق
+یک Snapshot است. تمام Gateway Nodeهای آن Environment باید به همان آخرین
+Release همگرا شوند. محدوده Publication خود Environment است، نه مجموعه
+Node انتخاب‌شده دستی. `TargetGatewayIds` نباید محدوده Activation عملیاتی
+را تعریف یا محدود کند. Gateway Nodeها می‌توانند مستقل افزوده، حذف،
+Restart یا جایگزین شوند، از جمله با Kubernetes Scaling. Node
+تازه‌شروع‌شده CurrentVersion همان Environment را بازیابی و فعال می‌کند.
+انتخاب Release در سطح Node و Targeting دستی Rollout معرفی نمی‌شود.
+
+**یک Publication برای هر Snapshot در هر Environment.** هویت Snapshot به
+Environment محدود است. برای هر `(EnvironmentId, SnapshotId)` حداکثر یک
+Publication می‌تواند وجود داشته باشد. این ارتباط دائمی است: همان Snapshot
+را نمی‌توان دوباره در همان Environment منتشر کرد و Publication دوم نیازمند
+هویت Snapshot جدید است. یکتایی به‌صورت اتمیک در مرز Persistence در
+Application/Domain، از جمله در تلاش‌های هم‌زمان Publication، اعمال می‌شود؛
+بررسی خواندن‌پیش‌از‌نوشتن یا بررسی فقط در UI کافی نیست. انتشار Snapshot
+معادل در Environment دیگر مجاز است زیرا کلید یکتایی شامل Environment است.
+این قید یک هویت Release جداگانه معرفی نمی‌کند.
+
+**یکتایی در برابر Retention حفظ می‌شود.** حذف یا انقضای Artifactهای
+Snapshot تاریخی، جزئیات Publication یا داده‌های Rollback نباید اجازه دهد
+همان `(EnvironmentId, SnapshotId)` دوباره در همان Environment منتشر شود.
+پیاده‌سازی باید اطلاعات یکتایی پایدار کافی—مانند یک Uniqueness Record
+نگهداری‌شده یا مکانیزم معادل—را حتی هنگام حذف سایر داده‌های تاریخی تحت
+Retention حفظ کند. نگهداری همهٔ Artifactهای تاریخی برای همیشه لازم نیست؛
+واقعیت پایدار و هویت لازم برای اعمال و Resolve یکتایی باید باقی بماند.
+معماری طراحی Storage مشخصی را برای این اطلاعات یکتایی تجویز نمی‌کند.
+
+**Rollback استثنای یکتایی نیست.** Rollback تاریخی باید Publication موجود و
+معتبری برای همان Environment و Snapshot را هدف بگیرد. Snapshotی که هرگز در
+آن Environment منتشر نشده است هدف معتبر Rollback نیست و Rollback هرگز
+نخستین Publication را ایجاد نمی‌کند. `CurrentVersion` به Publication تاریخی
+انتخاب‌شده ارجاع می‌دهد و Publication تکراری ایجاد نمی‌شود. تاریخچه عملیات
+Rollback در صورت نیاز مستقل از رکورد تغییرناپذیر Publication ثبت می‌شود.
+
+**Publication و Activation دو مسئله جدا هستند.** `Published` یعنی رکورد
+دقیق Publication، Release تغییرناپذیر و ارجاع `CurrentVersion` سطح
+Environment به‌صورت پایدار ثبت شده‌اند. Activation فرایند مستقل هر Node
+برای بازیابی، تأیید و اعمال همان Release است. Offline بودن Node یا شکست
+Activation، یک Publication موفق را به Failed تبدیل نمی‌کند. سلامت و پیشرفت
+Activation مستقل از وضعیت Publication قابل مشاهده است. تکمیل Publication
+به Online یا Healthy بودن همهٔ Gateway Nodeها وابسته نیست.
+
+**مکانیزم‌های همگرایی.** یک Gateway Node از سه مکانیزم مکمل همگرا می‌شود:
+
+1.  **Startup Recovery:** خواندن `CurrentVersion` معتبر Environment،
+    Resolve کردن هویت Publication دقیق و بارگذاری Release همان Publication.
+2.  **Pub/Sub Notification:** یک Wake-up کم‌تأخیر که Node در حال اجرا را
+    وادار می‌کند Publication جاری را نسبت به `CurrentVersion` بررسی کند.
+    این مکانیزم یک اشاره‌گر است، نه منبع پایدار حقیقت.
+3.  **Reconciliation دوره‌ای:** فرایند پس‌زمینه‌ای که Publication و Release
+    فعال را با `CurrentVersion` مقایسه می‌کند و در صورت تفاوت، Activation
+    را آغاز می‌کند.
+
+این قواعد الزامی‌اند:
+
+-   Startup Recovery، پردازش Pub/Sub Notification و Reconciliation
+    دوره‌ای باید همان Publication دقیق، از جمله `PublicationId` آن را، از
+    طریق Resolve مبتنی بر CurrentVersion و محدودهٔ Environment تعریف‌شده
+    در ادامه به دست آورند. هیچ‌کدام نباید هویت Publication را فقط از نسخهٔ
+    Snapshot استنتاج کند.
+-   Notification گم‌شده، تأخیری، تکراری یا با ترتیب نادرست نباید از
+    همگرایی نهایی جلوگیری کند.
+-   Notification نباید باعث شود Node به‌طور دائمی Release منسوخ را اعمال
+    کند؛ Payload Notification هرگز نباید بر `CurrentVersion` معتبر غلبه
+    کند و Reconciliation به اشاره‌گر جاری همگرا می‌شود.
+-   Startup Recovery، پردازش Notification و Reconciliation دوره‌ای تا حد
+    امکان از یک مسیر Activation مشترک و Concurrency-safe استفاده می‌کنند.
+-   Triggerهای هم‌زمان نباید Activationهای هم‌پوشان یا ناایمن ایجاد کنند.
+-   اگر Release مورد نظر از قبل فعال است، Reconciliation یک No-op است.
+-   اگر Redis موقتاً در دسترس نباشد، Node آخرین Release فعالِ
+    Last Known-Good را حفظ و بعداً Retry می‌کند.
+-   اگر Activation شکست بخورد، Node Release فعال قبلی را حفظ می‌کند، شکست
+    را گزارش می‌کند و طبق سیاست Retry تعریف‌شده دوباره تلاش می‌کند.
+-   تضمین‌های Request Gate، Drain، Apply، Acknowledge و Activation اتمیک
+    در §9.10 بدون تغییر باقی می‌مانند.
+-   هیچ معماری Activation دوم یا Pipeline موازی معرفی نمی‌شود.
+
+**عدم وجود Preflight مسدودکنندهٔ Inventory زنده.** اعتبارسنجی Snapshot،
+Package و Configuration در Control Plane و پیش از Publication انجام
+می‌شود. اعتبارسنجی واقعی سازگاری Runtime و Activation در هر Gateway و در
+زمان Activation انجام می‌شود. Inventory زندهٔ Gateway می‌تواند به‌صورت
+Advisory/Observability ارائه شود، اما هرگز فاز مسدودکنندهٔ Publication نیست
+و Publication منتظر Online شدن Nodeها نمی‌ماند.
+
+**هویت و پایداری CurrentVersion.** اشاره‌گر `CurrentVersion` محیط، State
+معتبر است، نه یک ورودی Cache موقت. باید Publication دقیق را شناسایی کند،
+نه صرفاً نسخهٔ Snapshot را. رابطهٔ لازم یک نگاشت یکتای محیطی و پایدار از
+`(EnvironmentId, SnapshotId)` به `PublicationId` است؛ مقدار `CurrentVersion`
+باید `PublicationId` را مستقیماً حمل کند یا از طریق این نگاشت Resolve شود.
+نسخهٔ Snapshot هرگز جایگزین `PublicationId` نمی‌شود. چون پیاده‌سازی فعلی
+فقط نسخهٔ خام Snapshot را ذخیره می‌کند، PE-05.06 باید Metadata یا رابطهٔ
+Lookup لازم برای Resolve بدون ابهام را اضافه کند. اشاره‌گر نباید TTL یا
+Expiration داشته باشد. Retention آن از Retention Snapshotهای تاریخی و
+Retention مربوط به Rollback مستقل است. خود معماری Durability یا رفتار
+Eviction در Redis را تضمین نمی‌کند: استقرار باید مفروضات Persistence،
+Eviction و Backup/Restore لازم برای در دسترس ماندن این اشاره‌گر را صریحاً
+تعیین و مستند کند.
+
+**قابلیت اطمینان و همبستگی نتیجهٔ Activation.** نتیجهٔ Activation یک
+Gateway باید به‌صورت قابل‌اعتماد پردازش شود؛ خواندن یا Claim کردن یک نتیجه
+نباید آن را به‌طور جبران‌ناپذیر از بین ببرد اگر Worker پیش از تکمیل پردازش
+Crash کند، از جمله نتایجی که در یک Batch خوانده می‌شوند. هیچ نتیجه‌ای نباید
+پیش از تکمیل موفق پردازش از State پردازش پایدار حذف شود. پردازش از Retry
+ایمن پشتیبانی می‌کند و Idempotent است. هر نتیجه با Environment، Snapshot،
+Publication و Gateway Node دقیق همبسته می‌شود. `PublicationId` باید در هر
+مسیر Activation منتقل شود یا به‌طور قابل‌اعتماد Resolve شود؛ نسخهٔ Snapshot
+به‌تنهایی کافی نیست. قید یکتایی از انتشار دوبارهٔ یک Snapshot در یک
+Environment جلوگیری می‌کند، اما نسخهٔ Snapshot را به شناسهٔ Publication
+تبدیل نمی‌کند. وضعیت Activation در Gateway از وضعیت Publication جدا
+می‌ماند. ابتدا Semantics تحویل مورد نیاز تعریف می‌شود؛ مکانیزم مشخصی مانند
+Redis Streams تجویز نمی‌شود مگر آنکه پیاده‌سازی و محدودیت‌های معماری آن را
+توجیه کنند.
+
+**یادداشت وضعیت فعلی پیاده‌سازی.** تا `f89da96`، ساخت Publication فقط
+Publication در وضعیت Pending برای همان Snapshot را رد می‌کند و ایندکس
+سراسری Publication را اسکن می‌کند؛ یکتایی یک Publication برای هر
+`(Environment, Snapshot)` را به‌صورت اتمیک اعمال نمی‌کند و رکوردهای
+ذخیره‌شدهٔ Publication شامل Environment نیستند. `ocelot:runtime:current:{env}`
+با TTL هفت‌روزه و فقط نسخهٔ خام Snapshot نوشته می‌شود. Payload مربوط به
+Pub/Sub شامل `PublicationId` است اما Node آن را نادیده می‌گیرد؛ نتایج
+Activation شامل Gateway ID و نسخهٔ Snapshot هستند اما `PublicationId`
+ندارند و پیش از پردازش Trim می‌شوند. شکست Activation یک Gateway می‌تواند
+Publication را Failed کند. این رفتارها با این بخش تناقض دارند و کار
+باقی‌ماندهٔ Backlog PE-05.06 هستند؛ این سند ادعا نمی‌کند که آن‌ها
+پیاده‌سازی شده‌اند.
+
 ------------------------------------------------------------------------
 
 ## 10. جریان کلی چرخه عمر
@@ -807,14 +979,21 @@ Request Gate ورود درخواست‌ها را کنترل می‌کند:
 6.  **Validate:** Schema، سازگاری و قواعد Configuration بررسی می‌شوند.
 7.  **Snapshot:** وضعیت مؤثر و فقط Pluginهای فعال در Snapshot ثبت
     می‌شوند.
-8.  **Publish Snapshot:** Snapshot برای Gateway منتشر می‌شود.
-9.  **Runtime Deployment:** Gateway Node Packageهای دقیق مورد نیاز را
-    دریافت، بررسی و بارگذاری می‌کند.
-10. **Rollback:** در صورت نیاز، Snapshot قبلی و Packageهای دقیق وابسته
-    به آن بازیابی می‌شوند.
+8.  **Publish Snapshot:** Release تغییرناپذیر به‌عنوان آخرین Release
+    منتشرشده و `CurrentVersion` همان Environment ثبت می‌شود.
+9.  **Runtime Deployment:** هر Gateway Node در آن Environment به‌صورت
+    مستقل Packageهای دقیق مورد نیاز آن Release را از طریق Startup
+    Recovery، Notification و Reconciliation دوره‌ای دریافت، بررسی و
+    بارگذاری می‌کند.
+10. **Rollback:** در صورت نیاز، `CurrentVersion` به Publication موجود و
+    معتبر برای Snapshot قبلی ارجاع می‌دهد. Snapshot منتشرنشده هدف معتبر
+    نیست. Publication جدید یا تکراری ایجاد نمی‌شود و هر Gateway Node از
+    طریق همان مسیر Activation همگرا می‌شود.
 
-نصب Package و انتشار Snapshot دو عملیات مستقل‌اند. انتشار یک Package جدید
-به‌تنهایی به معنی فعال شدن آن در Gateway نیست.
+Publication و Activation دو مسئله جدا هستند: Publication وقتی کامل می‌شود
+که Release و `CurrentVersion` به‌صورت پایدار ثبت شوند؛ Gateway Nodeها
+مستقل همگرا می‌شوند. نصب Package و انتشار Snapshot نیز دو عملیات مستقل‌اند.
+انتشار یک Package جدید به‌تنهایی به معنی فعال شدن آن در Gateway نیست.
 
 ------------------------------------------------------------------------
 
@@ -850,17 +1029,17 @@ Package در Plugin Repository منتشر می‌شود.
 مدیر سیستم Plugin را در تنظیمات Gateway فعال و Configuration آن را ثبت
 می‌کند.
 
-پس از اعتبارسنجی، Snapshot جدید منتشر می‌شود. Snapshot شامل شناسه Plugin،
-نسخه `1.0.0`، Hash دقیق Package و Configuration مؤثر است؛ اما فایل DLL
-را در خود نگه نمی‌دارد.
+پس از اعتبارسنجی، Snapshot جدید به‌عنوان آخرین Release همان Environment
+منتشر می‌شود. Snapshot شامل شناسه Plugin، نسخه `1.0.0`، Hash دقیق Package
+و Configuration مؤثر است؛ اما فایل DLL را در خود نگه نمی‌دارد.
 
 ### 11.4 اجرا
 
-Gateway Node Snapshot را دریافت می‌کند، Package را از Repository یا منبع
-توزیع بازیابی می‌کند، Hash را بررسی می‌کند و سپس Plugin را در Runtime Host
-بارگذاری و راه‌اندازی می‌کند.
+هر Gateway Node در Environment به‌صورت مستقل Release را دریافت می‌کند،
+Package را از Repository یا منبع توزیع بازیابی می‌کند، Hash را بررسی
+می‌کند و سپس Plugin را در Runtime Host بارگذاری و راه‌اندازی می‌کند.
 
-تمام Nodeهای همان Gateway باید همان نسخه و Hash را اجرا کنند.
+تمام Nodeهای همان Environment باید همان نسخه و Hash را اجرا کنند.
 
 ### 11.5 غیرفعال‌سازی
 
@@ -951,8 +1130,10 @@ Package قابل حذف است.
   حذف Package                         تا زمانی که Draft یا Snapshot
                                       نگهداری‌شده به آن وابسته است، ممنوع
 
-  Rollback                            نیازمند حفظ Packageهای مورد ارجاع
-                                      Snapshotهای قابل Rollback است
+  Rollback                            Publication موجود و معتبر همان
+                                      Environment و Snapshot را هدف می‌گیرد؛
+                                      نیازمند حفظ Packageهای مورد ارجاع آن
+                                      است
 
   اجزای اجرایی داخلی Plugin           Middleware، Handler و سرویس‌ها تحت
                                       مالکیت و ترکیب داخلی Plugin هستند؛
@@ -1027,6 +1208,40 @@ Package قابل حذف است.
   Gateway Plugin inventory            فقط دسترس‌پذیری و سازگاری محلی را
                                       اعتبارسنجی می‌کند و هرگز جای Plan
                                       منتشرشده را نمی‌گیرد
+
+  Snapshot publication uniqueness     حداکثر یک Publication برای هر
+                                      (Environment, Snapshot)، با اعمال
+                                      اتمیک در Persistence و حفظ آن در برابر
+                                      Retention تاریخی؛ Publication جدید
+                                      نیازمند Snapshot جدید است
+
+  Environment-wide publication        یک Release تغییرناپذیر برای هر
+                                      Environment؛ همه Gateway Nodeها به
+                                      آن همگرا می‌شوند
+
+  Publication vs. activation          Publication رکورد دقیق Publication و
+                                      CurrentVersion را ثبت می‌کند؛
+                                      Activation مستقل هر Node است و
+                                      Publication موفق را Failed نمی‌کند
+
+  Gateway convergence                 Startup Recovery، Pub/Sub
+                                      Notification و Reconciliation
+                                      دوره‌ای یک Publication را Resolve
+                                      می‌کنند و از یک مسیر Activation ایمن
+                                      استفاده می‌کنند
+
+  CurrentVersion persistence          ارجاع معتبر بدون TTL که Publication
+                                      دقیق را شناسایی می‌کند؛ مقدار
+                                      فقط‌نسخه باید از طریق ارتباط یکتای
+                                      Snapshot Resolve شود
+
+  Activation result correlation       Environment، Snapshot، Publication و
+                                      Gateway دقیق؛ پردازش قابل‌اعتماد،
+                                      Retryپذیر و Idempotent هرگز فقط بر
+                                      نسخه تکیه نمی‌کند
+
+  Gateway inventory visibility        فقط Advisory/Observability؛ هرگز
+                                      پیش‌نیاز مسدودکننده Publication نیست
   -----------------------------------------------------------------------
 
 ------------------------------------------------------------------------
@@ -1100,7 +1315,9 @@ Snapshot، نسخه‌بندی Schema، Plugin Lock و نمایش Artifactها،
 و قالب توزیع است. کار PE-05 باید قرارداد پایدار Plan را مصرف کند و معنای
 آن را دوباره تعریف نکند.
 
--   مدل دریافت و تأیید Snapshot توسط Node
+-   تحویل پایدار، Claim، Retry و Idempotency برای نتایج Activation، مشروط
+    به §9.11
+-   بازهٔ Reconciliation دوره‌ای، Backoff و Jitter
 -   رفتار در صورت در دسترس نبودن Repository
 -   Cache و بازیابی Package
 -   رفتار در صورت شکست بارگذاری یک Plugin
@@ -1121,6 +1338,12 @@ Snapshot، نسخه‌بندی Schema، Plugin Lock و نمایش Artifactها،
 -   سیاست نگهداری نسخه‌های Package
 -   حذف نسخه‌های بلااستفاده
 -   تشخیص ارجاع‌های باقی‌مانده از Draftها و Snapshotها
+-   اطلاعات یکتایی پایدار برای `(EnvironmentId, SnapshotId)` که در برابر
+    Retention مربوط به Artifactهای Snapshot، جزئیات Publication و داده‌های
+    Rollback دوام می‌آورد؛ حذف داده‌های تاریخی نباید انتشار دوبارهٔ همان
+    Snapshot در همان Environment را ممکن کند.
+-   مفروضات عملیاتی اشاره‌گر بدون انقضای `CurrentVersion`، مستقل از
+    Retention تاریخی Snapshot و Package
 
 ### 13.8 Request Context و هماهنگی Pluginها
 

@@ -66,10 +66,11 @@ The latest known integration state supplied for this consolidation is:
 - PE-03.02 through PE-03.07 completed through PRs #838–#843.
 - PE-04.01 completed historically through PR #844; its Plugin-first reconciliation was handled by PE-00.05.
 - PE-00.05 (#847) was merged through squash PR #848 at `6299aa85ebbd78d249e181fee8f1f480ec1092c8`. The latest reported check had `develop` synchronized with `origin/develop` and a clean worktree.
+- PE-05.01–PE-05.05 are completed and merged on `develop`; the latest relevant merge is PE-05.05 through PR #857 at `f89da96`.
 - The former `pe-04-02` worktree was reconciled under #847. Its preservation backup/stash remains historical protection, not an authority for restoring deleted documents or superseded architecture files.
 - The Product Owner has manually placed the three current authority documents in `documents/plugins/`: `BitWrite-Plugin-Ecosystem-Architecture-EN.md`, `BitWrite-Plugin-Ecosystem-Architecture-FA.md`, and `BitWrite-Plugin-Ecosystem-Backlog.md`. These three files supersede the earlier Plugin document set.
 
-These are the latest supplied facts, not a live check of current GitHub or repository HEAD after the manual document replacement. Revalidate branch/HEAD and worktree before implementation. Treat all current staged, unstaged, untracked, and newly added files as protected. Never restore deleted documents from backup/stash, and never clean, reset, overwrite, or delete user work as a shortcut.
+This Backlog revision was prepared against `develop` at `f89da96` with a clean worktree. Revalidate branch/HEAD and worktree before implementation. Treat all current staged, unstaged, untracked, and newly added files as protected. Never restore deleted documents from backup/stash, and never clean, reset, overwrite, or delete user work as a shortcut.
 
 ### 3.2 Source priority
 
@@ -115,7 +116,7 @@ Every task must preserve the following:
 | PE-EPIC-02 | Configuration Plugin Pipeline & Validation | P0 | PE-02.04 completed; remaining implementation status must be source-revalidated. |
 | PE-EPIC-03 | In-Process Gateway Runtime & Ocelot Integration | P0 | Completed through PE-03.07. |
 | PE-EPIC-04 | Plugin Composition, Scope-aware Activation & Optional Incoming Request Context | P0/P1 | Architecture decisions closed; PE-00.05 (#847) completed Plugin-first reconciliation; PE-04.06 (#845) Execution Plan implementation remains planned; PE-04.07 (#846) is deferred/optional. |
-| PE-EPIC-05 | Plugin-aware Snapshot, Publication & Gateway Release Activation | P0 | Planned; depends on Configuration, Runtime inventory, and PE-04 runtime contracts. |
+| PE-EPIC-05 | Plugin-aware Snapshot, Publication & Gateway Release Activation | P0 | In progress; PE-05.01–PE-05.05 completed, PE-05.06 re-scoped to Environment-wide Publication, unique Snapshot association, and Reconciliation, PE-05.07/PE-05.08 planned. |
 | PE-EPIC-06 | Plugin Lifecycle, API & Dashboard Experience | P1 | Planned/unverified; must consume actual Plugin and Gateway state. |
 | PE-EPIC-07 | Security, Compatibility, Documentation & Release Readiness | P1 | Planned/unverified; release gate for the ecosystem. |
 
@@ -773,9 +774,9 @@ These items are examples, not architectural foundations. Re-scope them to indepe
 
 **Goal:** Treat Ocelot configuration and BitWrite Runtime requirements as one immutable, verifiable release unit.
 
-**Terminology:** “Release activation” here means applying a published Snapshot atomically to a Gateway. It is distinct from Route/Service Plugin execution selection defined in PE-04.
+**Terminology:** “Release activation” here means each Gateway Node applying a published Environment Release atomically and independently. It is distinct from Route/Service Plugin execution selection defined in PE-04.
 
-**Status:** Planned/unverified from supplied material. Verify current source before starting.
+**Status:** In progress. PE-05.01–PE-05.05 are completed and merged on `develop` (latest PE-05.05 through PR #857). PE-05.06 is re-scoped below; PE-05.07 and PE-05.08 remain planned.
 
 ## PE-05.01 — Define immutable multi-artifact Snapshot format
 
@@ -853,11 +854,11 @@ These items are examples, not architectural foundations. Re-scope them to indepe
 
 ## PE-05.05 — Implement Gateway artifact retrieval, verification and atomic release activation
 
-- **GitHub:** #801.
+- **GitHub:** #801. **Status:** Completed through PR #857.
 - **Type / Priority:** Feature / P0
 - **Dependencies:** PE-03.07, PE-05.01, PE-05.03, PE-05.04.
 
-**Ownership boundary:** PE-05.05 owns activation of a newly published release and recovery to the current Last Known-Good release when that activation fails. PE-05.06 owns Publication preflight (target-Gateway readiness and inventory). PE-05.07 owns the separate historical Snapshot rollback workflow. PE-05.05 is not a general rollback feature.
+**Ownership boundary:** PE-05.05 owns activation of a newly published release and recovery to the current Last Known-Good release when that activation fails. It remains the single shared activation path. PE-05.06 owns Environment-wide Publication semantics, non-expiring CurrentVersion, periodic Reconciliation, and reliable activation-result processing; it must consume this activation path rather than create a second pipeline. PE-05.07 owns the separate historical Snapshot rollback workflow. PE-05.05 is not a general rollback feature.
 
 **Scope:**
 
@@ -894,45 +895,84 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 - Streaming and WebSocket behavior is explicitly tested or has a documented, bounded operational policy.
 - Gateway reports the active Snapshot and structured diagnostics.
 
-## PE-05.06 — Implement Publication preflight against target Gateway Node inventories
+## PE-05.06 — Implement Environment-wide Publication, unique Snapshot association, Gateway Reconciliation and reliable activation results
 
+- **GitHub:** #802 (re-scope; do not create a duplicate replacement issue).
 - **Type / Priority:** Feature / P0
-- **Dependencies:** PE-03.07, PE-05.04.
+- **Dependencies:** PE-05.04, PE-05.05. PE-03.07 supplies advisory inventory and activation facts; it is not a blocking Publication prerequisite.
 
-**Scope:** Check all target Gateway Node inventories for Plugin package versions/digests, compatibility, health/freshness, Ocelot and .NET policy, artifact format, and ability to activate. Define multi-node all-or-required/partial outcome rules.
+**Ownership boundary:** PE-05.06 owns Environment-wide Publication semantics, the unique Snapshot-to-Publication association, the authoritative non-expiring CurrentVersion reference, periodic Reconciliation, coordination of startup/notification/Reconciliation triggers, and reliable activation-result processing. It consumes the PE-05.05 activation path and must not duplicate it. Snapshot/package/configuration validation remains PE-05.04. Historical rollback remains PE-05.07, which must preserve the same uniqueness invariant.
+
+**Scope:**
+
+- Enforce that a Snapshot may be published at most once in an Environment: `(EnvironmentId, SnapshotId)` is permanently unique. Reject a second Publication atomically at the application/domain persistence boundary, including concurrent attempts; a read-before-write or UI-only check is insufficient. A new Publication for that Snapshot requires a new Snapshot identity. An equivalent Snapshot in another Environment, including one that reuses the same version number, is a distinct Environment-scoped identity and remains publishable. Existing records that violate the invariant require an explicit migration/reconciliation policy rather than silent deletion.
+- Preserve the uniqueness invariant across retention. Deleting or expiring historical Snapshot artifacts, Publication details, or rollback data must not free `(EnvironmentId, SnapshotId)` for re-publication. Retain sufficient durable uniqueness information, such as a retained uniqueness record or equivalent mechanism, without requiring indefinite retention of all historical artifacts and without prescribing a specific storage design.
+- Persist the Environment association required by that invariant and make `CurrentVersion` identify the exact Publication. The required relationship is a durable, Environment-scoped unique `(EnvironmentId, SnapshotId) -> PublicationId` mapping. A bare Snapshot version must be resolved through that mapping and never treated as `PublicationId`. Do not introduce a separate Release identity.
+- A Publication registers one immutable Release as the latest published Release for the Environment. `TargetGatewayIds` must not define or restrict operational activation scope, and no activation path may consult it. Whether it is retained as non-operational audit/API metadata or removed is a separate implementation/API decision for this task; it must not be reported as an activation selector.
+- Every Gateway Node belonging to the Environment converges to the same latest Release, including Nodes added, removed, restarted, or replaced through Kubernetes scaling.
+- Publication and activation are separate. `Published` means the exact Publication record, Release, and Environment CurrentVersion reference are durably registered. Publication completion does not require every Gateway Node to be online or healthy.
+- Gateway activation health/progress is observable independently from Publication status. An offline Node or failed activation must not change an already successful Publication into Failed.
+- Add periodic Gateway Reconciliation against CurrentVersion. Startup recovery, Pub/Sub notification, and periodic Reconciliation resolve the same exact Publication and share one concurrency-safe activation path wherever practical.
+- Remove the CurrentVersion TTL. Treat pointer retention separately from historical Snapshot and rollback retention. Document the operational persistence, eviction, and backup/restore assumptions without claiming Redis durability guarantees that are not established.
+- Make activation results reliable: no result may be removed from durable processing state before successful completion, including results read in a batch; processing must survive a worker crash after read/claim, support safe retry, be idempotent, and correlate to the exact Environment, Snapshot, Publication, and Gateway Node. `PublicationId` must be propagated through or reliably resolved on every activation path; Snapshot version alone is never sufficient.
+- Remove mandatory live Gateway inventory preflight. Snapshot/package/configuration validation stays in the Control Plane before Publication; runtime compatibility and activation validation happen on each Gateway during activation. Inventory may be advisory observability only.
+- Preserve the PE-05.05 Request Gate, drain, apply, acknowledge, and atomic-activation guarantees.
 
 **Acceptance criteria:**
 
-- Publication cannot report full success when a required Gateway cannot activate.
-- Results identify the affected Gateway Node and the precise missing/incompatible requirement.
-- Unverified Ocelot release is rejected.
-- Multi-node inventory divergence and stale/partial reports are tested.
-- The Ocelot `20.0.0` / `net7.0` package asset versus `net10.0` host risk is explicit in the compatibility decision.
+1. A Snapshot can be published at most once per Environment. Duplicate attempts are rejected atomically, including concurrent attempts, while a different Environment remains allowed. The persisted association is permanent, does not introduce a separate Release identity, and remains enforceable after historical Snapshot artifacts, Publication details, or rollback data are deleted or expired under retention.
+2. Every Gateway Node belonging to the Environment converges to the latest Release without target selection. `TargetGatewayIds` and live inventory never restrict activation scope.
+3. `CurrentVersion` never expires and identifies the exact Publication through the Environment-scoped unique Snapshot association. Version-only data is resolved through that association and is never used as `PublicationId`.
+4. Startup recovery, Pub/Sub notification, and periodic Reconciliation all resolve the same exact Publication and use one shared concurrency-safe activation path. Stale, duplicate, or reordered notifications converge, and an already-active desired Release is a no-op.
+5. Concurrent triggers do not overlap or perform unsafe activations. Redis unavailability retains the last known-good active Release and retries later; activation failure retains the previous active Release, reports failure, and retries according to policy.
+6. Activation results are not lost after read/claim/batch processing, are retried and idempotent, and correlate to the exact Environment, Snapshot, Publication, and Gateway Node. `PublicationId` is present or reliably resolved on every activation path.
+7. Publication completion and status remain independent of live inventory and individual Gateway activation health. An offline or activation-failed Gateway does not block Publication completion or turn a successful Publication into Failed.
+8. Focused tests cover the required 13 scenarios in PE-05.08, including retention-safe uniqueness and concurrency, cross-Environment identity, all three convergence triggers, result crash recovery, and exact PublicationId correlation.
 
 ## PE-05.07 — Make rollback restore exact Plugin lock and Runtime configuration
 
 - **Type / Priority:** Feature / P1
 - **Dependencies:** PE-05.05, PE-05.06.
 
-**Scope:** Roll back by reactivating exact immutable historical artifacts and lock, after checking target Gateway compatibility. Never reinterpret old Snapshot using latest Plugin metadata/version.
+**Scope:** Roll back by changing `CurrentVersion` to reference an existing, valid Publication for the exact immutable historical Snapshot and the same Environment. A Snapshot that has never been published to that Environment is not an eligible rollback target, and rollback must not create a Publication. Never create a duplicate Publication for a Snapshot that already has one in that Environment. Every Gateway Node in the Environment then converges through the same activation path. Do not require a live Gateway preflight and do not select individual Nodes. Each Gateway validates actual runtime compatibility during activation. Never reinterpret an old Snapshot using latest Plugin metadata/version. If rollback operation history is required, record it independently from the immutable Publication record.
 
 **Acceptance criteria:**
 
+- Rollback targets an existing, valid Publication for the same Environment and historical Snapshot. An unpublished Snapshot is rejected, and rollback never creates a Publication.
+- `CurrentVersion` references the selected historical Publication, and no duplicate Publication is created for the same Environment and Snapshot.
+- If rollback operation history is required, it is recorded independently from the immutable Publication record.
 - Historical Ocelot and Runtime extension artifacts are restored byte-for-byte according to their immutable identity.
 - Package versions/digests match the historical lock.
-- Incompatible rollback is rejected with clear diagnostics.
-- Upgrade/configuration-change rollback scenarios are tested.
+- Gateway Nodes converge to the restored Publication without manual target selection.
+- An incompatible activation is rejected on the affected Gateway with clear diagnostics without changing an already successful Publication into Failed.
+- Upgrade/configuration-change rollback scenarios are tested, including a missed notification, a late-joining Gateway, an unpublished-Snapshot rejection, and a rejected duplicate Publication attempt.
 
 ## PE-05.08 — Add Snapshot and Publication integration test matrix for Plugins
 
 - **Type / Priority:** Testing / P0
 - **Dependencies:** PE-05.01–PE-05.07.
 
-**Scope:** Test Plugin-only changes, lock generation, missing/incompatible packages, hash mismatch, atomic release activation, last-known-good retention, multi-node preflight, rollback, and non-Plugin Snapshot regression.
+**Scope:** The required test matrix is:
+
+1. Duplicate Publication of the same `(Environment, Snapshot)` is rejected, including concurrent attempts and after historical artifacts or Publication details expire under retention.
+2. An equivalent Snapshot in a different Environment, including one with the same version number, remains publishable with a distinct Publication identity.
+3. Startup/restart/replacement/scaling converges through the authoritative CurrentVersion.
+4. A missed Pub/Sub notification is recovered by periodic Reconciliation.
+5. Stale, duplicate, and reordered notifications converge without applying an obsolete Release.
+6. An already-active desired Release is a no-op.
+7. Activation failure retains Last Known-Good and retries without failing an already successful Publication.
+8. Redis unavailability retains the active Release and retries later.
+9. Concurrent startup, notification, and Reconciliation triggers do not overlap or perform unsafe activations.
+10. A worker crash after result read/claim does not lose the result; retry succeeds.
+11. Duplicate activation-result processing is idempotent.
+12. Results correlate to the exact Environment, Snapshot, Publication, and Gateway, including when Snapshot versions repeat across Environments.
+13. Rollback targets an existing valid Publication, rejects an unpublished Snapshot, never creates a Publication or duplicate, records rollback history independently if required, and converges a late-joining Node; non-Plugin Snapshot regression remains covered.
 
 **Acceptance criteria:**
 
 - Required scenarios run in automated CI.
+- Tests prove that activation failure and offline Nodes do not fail an already published Release.
+- Tests prove exact PublicationId correlation, that startup/notification/Reconciliation share a safe activation path, and that uniqueness rejects duplicates without blocking a different Environment.
 - Legacy Plugin/Snapshot compatibility tests are removed, not preserved through adapters.
 - End-to-end evidence includes actual persisted artifacts and Gateway activation results.
 
@@ -1005,7 +1045,7 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 - **Type / Priority:** Feature / P1
 - **Dependencies:** PE-02.06, PE-04.02, PE-04.06, PE-05.04.
 
-**Scope:** Configure ServiceRoute Plugins by stable Plugin ID and approved activation scopes; show Configuration versus Runtime effect, target Gateway Node package availability, inheritance/override behavior, and effective configuration.
+**Scope:** Configure ServiceRoute Plugins by stable Plugin ID and approved activation scopes; show Configuration versus Runtime effect, Environment Gateway Node package availability as advisory information, inheritance/override behavior, and effective configuration.
 
 **Acceptance criteria:**
 
@@ -1017,15 +1057,16 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 ## PE-06.06 — Add Gateway Plugin inventory and activation status views
 
 - **Type / Priority:** Feature / P1
-- **Dependencies:** PE-03.07, PE-05.05, PE-06.02.
+- **Dependencies:** PE-03.07, PE-05.05, PE-05.06, PE-06.02.
 
-**Scope:** Show Gateway-reported inventory, health/freshness, active Snapshot, effective Plugin activation, and failed activation diagnostics.
+**Scope:** Show Gateway-reported advisory inventory, health/freshness, active Release, effective Plugin activation, and failed activation diagnostics. Activation health and progress are shown independently from Publication status.
 
 **Acceptance criteria:**
 
 - Status comes from Gateway reports and is freshness-aware.
 - Installed, registered, initialized, compatible, healthy, and active are distinct.
-- Multi-node differences and failed releases are clear.
+- Multi-node differences and failed activations are clear without implying that live inventory blocks Publication or that a published Release failed.
+- Inventory remains advisory; it is not presented as a Publication prerequisite.
 
 ## PE-06.07 — Replace existing Plugin records and Route bindings
 
@@ -1184,8 +1225,8 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 
 ### Gate 4 — Immutable release lifecycle
 
-- PE-05.01 through PE-05.06 implement and test the artifact, lock, validation, inventory preflight, and atomic Gateway release activation.
-- PE-05.07/05.08 prove rollback and integration behavior.
+- PE-05.01 through PE-05.06 implement and test the artifact, lock, validation, Environment-wide publication, unique Snapshot association that survives retention, non-expiring CurrentVersion identity, shared convergence path, periodic Reconciliation, reliable activation results, and atomic Gateway release activation.
+- PE-05.07/05.08 prove rollback and integration behavior, including environment-wide convergence, existing-Publication rollback targeting, and uniqueness preservation.
 
 ### Gate 5 — Operator and third-party readiness
 
@@ -1195,11 +1236,11 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 ### Cross-epic dependencies
 
 - PE-02.03 and PE-02.06 precede reliable Snapshot validation.
-- PE-03.07 precedes Publication inventory preflight.
+- PE-03.07 supplies advisory inventory and activation facts; it is not a Publication prerequisite.
 - Completed PE-00.05 (#847) and PE-04.02 decision closure (#793) are prerequisites for PE-04.06 (#845); PE-04.07 (#846) remains optional and deferred.
 - PE-04.06 precedes Plugin samples that depend on scoped execution; PE-04.07 remains optional and must be justified by a concrete use case.
 - PE-05.02 owns unified pending-change tracking and consistent configuration-revision capture; PE-04.06 (#845) consumes that immutable capture contract and defines the stable immutable Execution Plan contract. PE-04.06 (#845) must precede PE-05.01 (#797), which serializes the plan into the Snapshot format. PE-05.01 precedes Snapshot composition.
-- PE-05.03 precedes complete validation/preflight/activation.
+- PE-05.03 precedes complete validation and activation. PE-05.05 precedes PE-05.06 because Reconciliation must consume the shared activation path; PE-05.06 precedes PE-05.07 so environment-wide rollback reuses the same publication/convergence semantics, targets an existing Publication, and preserves the unique Snapshot-to-Publication association across retention.
 - PE-02.08 is the final legacy cleanup gate and may not absorb unfinished owner issue scope.
 - PE-07 release readiness depends on the end-to-end Plugin journey, not only unit tests.
 
@@ -1218,8 +1259,9 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 9. PE-07.08 records that preview packaging validation exists; stable release readiness remains a distinct gate.
 10. All requirements based on the superseded secondary abstraction are removed from the target model. Source removal/replacement is owned by PE-00.05; those requirements are not valid implementation targets.
 11. PE-04.06 (#845) is decomposed into seven ordered implementation tasks under one parent issue; Ocelot Aggregate feasibility is the mandatory first gate. PE-05.02 owns consistent revision capture, while #845 consumes its contract. The compile-time-only Plugin catalog is explicitly recorded as insufficient for the Architecture requirement of installation without Gateway Host rebuild; arbitrary DLL scanning remains prohibited.
+12. PE-05.06 (#802) is re-scoped from mandatory live Gateway inventory preflight to Environment-wide Publication, the unique Snapshot-to-Publication association preserved across retention, Gateway Reconciliation, non-expiring CurrentVersion identity, and reliable activation-result processing. This is the smallest coherent replacement: it retains the existing open issue and does not create a duplicate task. PE-05.07 and PE-05.08 are re-scoped to the same Environment-wide Publication, existing-Publication rollback targeting, retention-safe uniqueness, and convergence model.
 
-The current GitHub mapping is: PE-00.05 #847 (completed through PR #848); PE-04.02 #793; PE-04.06 #845; PE-04.07 #846 (deferred); and PE-05.01 #797. Preserve historical issue/PR references. The required dependency order is PE-04.06 (#845) before PE-05.01 (#797); #797 must not have a hard dependency on deferred #846.
+The current GitHub mapping is: PE-00.05 #847 (completed through PR #848); PE-04.02 #793; PE-04.06 #845; PE-04.07 #846 (deferred); PE-05.01 #797; PE-05.06 #802 (re-scope proposed); PE-05.07 #803; PE-05.08 #804. Preserve historical issue/PR references. The required dependency order is PE-04.06 (#845) before PE-05.01 (#797); #797 must not have a hard dependency on deferred #846. PE-05.05 #801 is completed through PR #857 and precedes the re-scoped PE-05.06.
 
 ## 8. Consolidation inventory — Plugin documents only
 

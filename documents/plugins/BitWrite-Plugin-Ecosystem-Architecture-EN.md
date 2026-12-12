@@ -104,14 +104,19 @@ Plugin-specific settings and Runtime metadata must not be inserted as
 unknown BitWrite-specific fields into `ocelot.json`. They must be
 represented separately in the data model and Snapshot content.
 
-### 2.5 Consistent Runtime State Across Nodes of a Gateway
+### 2.5 Consistent Runtime State Across Nodes of an Environment
 
-All Nodes belonging to the same managed Gateway deployment must run the
-same Plugin set, with identical exact package versions and package
-content, and the same effective Plugin configuration.
+All Gateway Nodes belonging to the same Environment must converge to the
+same latest published Release, with identical exact Package versions and
+Package content, and the same effective Plugin configuration.
+
+A Release is published once for the Environment; activation scope is not
+restricted by a manually selected Node list. Gateway Nodes may be added,
+removed, restarted, or replaced independently, including through
+Kubernetes scaling, and must converge to the Environment CurrentVersion.
 
 Plugin activation or version selection must not be independently
-overridden per Node. Any environment-specific differences must be
+overridden per Node. Any Environment-specific differences must be
 designed explicitly and must not become independent per-Node Plugin
 overrides.
 
@@ -151,6 +156,27 @@ The main concepts in the ecosystem are:
   Snapshot                            An immutable description of the
                                       desired Gateway state for
                                       publication and execution
+
+  Environment                         An isolated deployment scope with
+                                      one authoritative latest Release
+                                      pointer
+
+  Publication                         Registration of one immutable
+                                      Release for exactly one Snapshot in
+                                      one Environment; at most one
+                                      Publication per Snapshot per
+                                      Environment
+
+  Release                             One Snapshot's Ocelot
+                                      configuration plus its exact
+                                      Plugin Execution Plan
+
+  CurrentVersion                      Authoritative pointer that identifies
+                                      the Environment's latest Publication
+                                      and therefore its exact Release
+
+  Activation                          Per-Node retrieval, verification,
+                                      and atomic application of a Release
 
   Gateway Runtime                     The environment responsible for
                                       loading, initializing, and
@@ -402,6 +428,15 @@ configuration scope. Once validated and included in a published
 Snapshot, its exact package becomes part of the desired Gateway Runtime
 state.
 
+**Publication is Environment-wide.** A Publication registers one
+immutable Release as the latest published Release for an Environment.
+A Snapshot can be published at most once per Environment; a new
+Publication for the same Snapshot requires a new Snapshot identity.
+Publication itself does not activate any Gateway Node and does not wait
+for Nodes to be online. Every Gateway Node in the Environment converges
+to that Release independently through startup recovery, notification,
+and periodic Reconciliation. See §9.11.
+
 ### 7.4 Package Removal / Uninstallation
 
 A Package must not be removed if doing so would break existing
@@ -491,8 +526,17 @@ recorded in the Snapshot before executing it.
 
 ### 8.6 Rollback
 
-Rollback restores the Gateway to the state described by a previous
-Snapshot.
+Rollback restores the Environment to the state described by a previous
+Snapshot. It must target an existing, valid Publication for that Snapshot
+and the same Environment. A Snapshot that has never been published to that
+Environment is not an eligible rollback target, and rollback never creates
+a Publication. Rollback changes the Environment `CurrentVersion` to
+reference the selected historical Publication. It does not create a
+duplicate Publication for a Snapshot that already has one in that
+Environment, and it does not select individual Gateway Nodes. Each Node
+activates the historical Release through the same convergence path as any
+other Release. If rollback operation history is needed, it is recorded
+independently from the immutable Publication record.
 
 For rollback to succeed, all Packages required by that Snapshot must
 remain retrievable from the Repository or another distribution source.
@@ -893,7 +937,153 @@ consumes the exact Plugin Execution Plan of the same active Snapshot.
 compatibility only. It never decides which Plugins execute: the published
 plan is the sole authority, and no second plan builder is introduced.
 
-------------------------------------------------------------------------
+### 9.11 Environment-wide Publication and Gateway Reconciliation
+
+**Approved decision: Environment-wide Release.** A Publication registers
+exactly one immutable Release as the latest published Release for an
+Environment. A Release is the Ocelot configuration and exact Plugin
+Execution Plan of one Snapshot. Every Gateway Node in that Environment
+must converge to the same latest Release. Publication scope is the
+Environment, not a manually selected Node set. `TargetGatewayIds` must
+not define or restrict operational activation scope. Gateway Nodes may be
+added, removed, restarted, or replaced independently, including through
+Kubernetes scaling. A newly started Node retrieves and activates the
+Environment CurrentVersion. Per-Node Release selection and manual rollout
+targeting are not introduced.
+
+**One Publication per Snapshot per Environment.** Snapshot identity is
+Environment-scoped. For a given `(EnvironmentId, SnapshotId)`, at most one
+Publication may ever exist. That association is permanent: the same
+Snapshot cannot be published again in that Environment, and a second
+Publication requires a new Snapshot identity. Uniqueness is enforced
+atomically at the application/domain persistence boundary, including
+concurrent publication attempts; a read-before-write or UI-only check is
+insufficient. Publishing an equivalent Snapshot in a different Environment
+is permitted because the uniqueness key includes the Environment. This
+constraint does not introduce a separate Release identity.
+
+**Uniqueness survives retention.** Deleting or expiring historical Snapshot
+artifacts, Publication details, or rollback data must not allow the same
+`(EnvironmentId, SnapshotId)` to be published again. The implementation must
+retain sufficient durable uniqueness information—such as a retained
+uniqueness record or an equivalent mechanism—even when other historical
+data is removed under retention. Historical artifacts need not be retained
+forever; the durable fact and any required identity data needed to enforce
+and resolve uniqueness must survive. The architecture does not prescribe a
+specific storage design for this uniqueness information.
+
+**Rollback is not an exception to uniqueness.** Historical rollback must
+target an existing, valid Publication for the same Environment and
+Snapshot. A Snapshot that has never been published to that Environment is
+not an eligible rollback target, and rollback never creates the first
+Publication. It changes `CurrentVersion` to reference the selected
+historical Publication and does not create a duplicate Publication.
+Rollback operation history, if required, is recorded independently from
+the immutable Publication record.
+
+**Publication and Activation are separate concerns.** `Published` means
+the exact Publication record, immutable Release, and Environment-level
+`CurrentVersion` reference have been durably registered. Activation is the
+independent per-Node process that retrieves, verifies, and applies that
+Release. An offline
+Node or a failed activation does not change an already successful
+Publication into Failed. Activation health and progress are observable
+independently from Publication status. Publication completion does not
+require every Gateway Node to be online or healthy.
+
+**Convergence mechanisms.** A Gateway Node converges through three
+complementary mechanisms:
+
+1.  **Startup recovery:** read the authoritative Environment
+    `CurrentVersion`, resolve the exact Publication identity, and load
+    that Publication's Release.
+2.  **Pub/Sub notification:** a low-latency wake-up that prompts a
+    running Node to resolve the current Publication against
+    `CurrentVersion`. The notification is a hint, not the durable source
+    of truth.
+3.  **Periodic Reconciliation:** a background process that compares the
+    active Publication and Release with `CurrentVersion` and starts
+    activation when they differ.
+
+These rules are mandatory:
+
+-   Startup recovery, Pub/Sub notification, and periodic Reconciliation
+    must resolve the same exact Publication, including its
+    `PublicationId`, through the environment-scoped CurrentVersion
+    resolution defined below. None may infer Publication identity from
+    Snapshot version alone.
+-   A missed, delayed, duplicated, or reordered notification must not
+    prevent eventual convergence.
+-   A notification must not cause a Node to permanently apply an obsolete
+    Release; a notification payload must never override the authoritative
+    `CurrentVersion`, and Reconciliation converges to the current pointer.
+-   Startup recovery, notification handling, and periodic Reconciliation
+    use one shared, concurrency-safe activation path wherever practical.
+-   Concurrent triggers must not cause overlapping or unsafe activations.
+-   If the desired Release is already active, Reconciliation is a no-op.
+-   If Redis is temporarily unavailable, the Node retains its last
+    known-good active Release and retries later.
+-   If activation fails, the Node retains the previous active Release,
+    reports the failure, and retries according to the defined retry
+    policy.
+-   The Request Gate, drain, apply, acknowledge, and atomic-activation
+    guarantees in §9.10 remain unchanged.
+-   No second activation architecture or parallel activation pipeline is
+    introduced.
+
+**No blocking live inventory preflight.** Snapshot, package, and
+configuration validation belongs to the Control Plane before Publication.
+Actual runtime compatibility and activation validation belongs to each
+Gateway during activation. Live Gateway inventory may be exposed as
+advisory/observability information, but it is never a blocking Publication
+phase and Publication does not wait for Nodes to be online.
+
+**CurrentVersion identity and persistence.** The Environment
+`CurrentVersion` pointer is authoritative state, not a temporary cache
+entry. It must identify the exact Publication, not merely a Snapshot
+version. The required relationship is a durable, Environment-scoped
+unique mapping from `(EnvironmentId, SnapshotId)` to `PublicationId`; the
+`CurrentVersion` value must either carry the `PublicationId` directly or
+be resolved through that mapping. Snapshot version must never be used as a
+substitute for `PublicationId`. Because the current implementation stores
+only a bare Snapshot version, PE-05.06 must add the metadata or lookup
+relationship needed for unambiguous resolution. The pointer must not have
+a TTL or expiration. Its retention is independent of historical Snapshot
+retention and rollback retention. The architecture does not itself
+guarantee Redis durability or eviction behavior: deployments must
+explicitly establish and document the persistence, eviction, and
+backup/restore assumptions required to keep this pointer available.
+
+**Activation result reliability and correlation.** A Gateway activation
+result must be processed reliably; reading or claiming a result must not
+irreversibly lose it if a worker crashes before processing completes,
+including results read in a batch. No result may be removed from durable
+processing state until successful processing is complete. Processing
+supports safe retry and is idempotent. Every result is correlated with the
+exact Environment, Snapshot, Publication, and Gateway Node.
+`PublicationId` must be propagated through or reliably resolved for every
+activation path; Snapshot version alone is insufficient. The uniqueness
+invariant prevents the same Snapshot from being published twice in one
+Environment, but it does not turn Snapshot version into a Publication
+identifier. Gateway activation status remains separate from Publication
+status. The required delivery semantics come first; a specific mechanism
+such as Redis Streams is not mandated unless implementation and
+architecture constraints justify it.
+
+**Current implementation note.** As of `f89da96`, Publication creation
+only rejects a Pending Publication for the same Snapshot and scans the
+global Publication index; it does not enforce one Publication per
+`(Environment, Snapshot)` atomically, and persisted Publication records do
+not include Environment. `ocelot:runtime:current:{env}` is written with a
+7-day TTL and stores only a bare Snapshot version. The Pub/Sub payload
+includes `PublicationId`, but the Node ignores it; activation results
+carry Gateway ID and Snapshot version but no `PublicationId`, and are
+trimmed before processing. A Gateway activation failure can mark the
+Publication Failed. These behaviors conflict with this section and are
+remaining work in Backlog PE-05.06; this document does not claim they are
+implemented.
+
+-----------------------------------------------------------------------
 
 ## 10. Overall Plugin Lifecycle
 
@@ -912,15 +1102,23 @@ The conceptual Plugin lifecycle is:
     validated.
 7.  **Snapshot:** The effective state and active Plugins only are
     recorded in a Snapshot.
-8.  **Publish Snapshot:** The Snapshot is published to the Gateway.
-9.  **Runtime Deployment:** Gateway Nodes retrieve, verify, load, and
-    initialize the exact required Packages.
-10. **Rollback:** If necessary, a previous Snapshot and its exact
-    referenced Packages are restored.
+8.  **Publish Snapshot:** The immutable Release is registered as the
+    Environment's latest published Release and `CurrentVersion`.
+9.  **Runtime Deployment:** Each Gateway Node in the Environment
+    independently retrieves, verifies, loads, and initializes the exact
+    required Packages for that Release through startup recovery,
+    notification, and periodic Reconciliation.
+10. **Rollback:** If necessary, `CurrentVersion` is changed to reference an
+    existing, valid Publication for a previous Snapshot. An unpublished
+    Snapshot is not an eligible target. No new or duplicate Publication is
+    created, and every Gateway Node converges through the same activation
+    path.
 
-Package installation and Snapshot publication are independent
-operations. Publishing a new Package does not, by itself, activate it in
-the Gateway.
+Publication and activation are separate: Publication completes when the
+Release and `CurrentVersion` are durably registered; Gateway Nodes
+converge independently. Package installation and Snapshot publication are
+also independent operations. Publishing a new Package does not, by
+itself, activate it in the Gateway.
 
 ------------------------------------------------------------------------
 
@@ -956,17 +1154,18 @@ At this point:
 The administrator enables the Plugin in Gateway settings and provides
 its configuration.
 
-After validation, a new Snapshot is published. The Snapshot contains the
-Plugin ID, version `1.0.0`, exact Package hash, and effective
-configuration. It does not contain the DLL files.
+After validation, a new Snapshot is published as the Environment's latest
+Release. The Snapshot contains the Plugin ID, version `1.0.0`, exact
+Package hash, and effective configuration. It does not contain the DLL
+files.
 
 ### 11.4 Execution
 
-A Gateway Node receives the Snapshot, retrieves the Package from the
-Repository or distribution source, verifies its hash, and then loads and
-initializes the Plugin through the Runtime Host.
+Each Gateway Node in the Environment independently retrieves the Release,
+gets the Package from the Repository or distribution source, verifies its
+hash, and then loads and initializes the Plugin through the Runtime Host.
 
-All Nodes belonging to the same Gateway must run the same version and
+All Nodes belonging to the same Environment must run the same version and
 hash.
 
 ### 11.5 Deactivation
@@ -1059,9 +1258,10 @@ baseline for subsequent design work.
   Package removal                     Blocked while referenced by Drafts
                                       or retained Snapshots
 
-  Rollback                            Requires retaining Packages
-                                      referenced by rollback-capable
-                                      Snapshots
+  Rollback                            Targets an existing, valid
+                                      Publication for the same Environment
+                                      and Snapshot; requires retaining its
+                                      referenced Packages
 
   Plugin internal components          Middleware, Handlers, and services
                                       are owned and composed internally by
@@ -1149,6 +1349,43 @@ baseline for subsequent design work.
   Gateway Plugin inventory            Validates local availability and
                                       compatibility only; never replaces
                                       the published plan as authority
+
+  Snapshot publication uniqueness     At most one Publication per
+                                      (Environment, Snapshot), enforced
+                                      atomically at persistence and
+                                      preserved across historical
+                                      retention; a new Publication requires
+                                      a new Snapshot
+
+  Environment-wide publication        One immutable Release per
+                                      Environment; every Gateway Node
+                                      converges to it
+
+  Publication vs. activation          Publication registers the exact
+                                      Publication and CurrentVersion;
+                                      activation is independent per Node
+                                      and does not fail a successful
+                                      Publication
+
+  Gateway convergence                 Startup recovery, Pub/Sub
+                                      notification, and periodic
+                                      Reconciliation resolve the same
+                                      Publication and share one safe
+                                      activation path
+
+  CurrentVersion persistence          Authoritative reference with no TTL
+                                      that identifies the exact
+                                      Publication; a version-only value
+                                      must resolve through the unique
+                                      Snapshot association
+
+  Activation result correlation       Exact Environment, Snapshot,
+                                      Publication, and Gateway; reliable,
+                                      retryable, idempotent processing
+                                      never relies on version alone
+
+  Gateway inventory visibility        Advisory/observability only; never a
+                                      blocking Publication prerequisite
   -----------------------------------------------------------------------
 
 ------------------------------------------------------------------------
@@ -1227,7 +1464,9 @@ Snapshot schema/versioning, Plugin Lock and artifact representation,
 canonical hashing, and distribution format. Snapshot work must consume
 the stable plan contract rather than redefine its semantics.
 
--   Snapshot delivery and Node acknowledgment model.
+-   Durable delivery, claim, retry, and idempotency for activation
+    results, subject to §9.11.
+-   Periodic Reconciliation interval, backoff, and jitter.
 -   Behavior when the Repository is unavailable.
 -   Package caching and retrieval.
 -   Behavior when a Plugin fails to load.
@@ -1253,6 +1492,13 @@ the stable plan contract rather than redefine its semantics.
 -   Retention policy for Package versions.
 -   Removal of unused versions.
 -   Detection of remaining references from Drafts and Snapshots.
+-   Durable uniqueness information for `(EnvironmentId, SnapshotId)` that
+    survives Snapshot-artifact, Publication-detail, and rollback-data
+    retention; deleting historical data must not permit republishing the
+    same Snapshot in the same Environment.
+-   Operational assumptions for the non-expiring Environment
+    `CurrentVersion` pointer, independent of historical Snapshot and
+    Package retention.
 
 ### 13.8 Request Context and Plugin Coordination
 
