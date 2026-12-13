@@ -46,8 +46,21 @@ public class ConfigurationSubscriberTests : IDisposable
         _multiplexer.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
             .Returns(_db.Object);
 
+        _db.Setup(d => d.ScriptEvaluateAsync(
+                It.IsAny<string>(),
+                It.IsAny<RedisKey[]>(),
+                It.IsAny<RedisValue[]>(),
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync(RedisResult.Create((RedisValue)1));
+
         Subscriber = CreateSubscriber();
     }
+
+    private static string PublicationIdFor(string version) =>
+        $"00000000-0000-0000-0000-{int.Parse(version):D12}";
+
+    private static string SnapshotIdFor(string version) =>
+        $"10000000-0000-0000-0000-{int.Parse(version):D12}";
 
     private ConfigurationSubscriber Subscriber { get; }
 
@@ -178,8 +191,10 @@ public class ConfigurationSubscriberTests : IDisposable
     {
         // A notification for a snapshot nobody can read must not empty a gateway that
         // is serving traffic. The last known-good configuration is better than none.
+        StoredSnapshot("2", VersionedContent("v2"));
         await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
         await File.WriteAllTextAsync(ConfigPath, """{"Routes":[{"Key":"serving"}]}""");
+        StoredPublicationOnly("99");
 
         await Subscriber.HandleAsync(Notification("99"), CancellationToken.None);
 
@@ -189,10 +204,9 @@ public class ConfigurationSubscriberTests : IDisposable
     [Fact]
     public async Task RefusesASnapshotWhoseContentIsNotAConfiguration()
     {
-        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+        StoredSnapshot("2", "not a configuration");
 
-        await Subscriber.HandleAsync("""{"Version":"","PublicationId":""}""",
-            CancellationToken.None);
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
 
         File.Exists(ConfigPath).Should().BeFalse();
     }
@@ -287,28 +301,16 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadsTheBareCurrentVersionTheControlPlaneStores()
+    public async Task DoesNotTreatABareVersionAsAPublication()
     {
-        // PublishSnapshotCommandHandler and RollbackSnapshotCommandHandler both
-        // SET ocelot:runtime:current:{env} to the version number itself. A gateway
-        // that only understood a JSON object there would ignore every normal
-        // publication at startup and keep serving whatever file it already had.
-        var content = """
-        {"globalConfiguration":{"baseUrl":"http://gw:5000","requestIdKey":"X-Request-Id"},
-         "routes":[{"upstreamPathTemplate":"/api/orders","upstreamHttpMethod":["GET"],
-                    "downstreamPathTemplate":"/orders","downstreamScheme":"http",
-                    "downstreamHostAndPorts":[{"host":"orders","port":8080}],"key":"orders"}]}
-        """;
-        StoredSnapshot("2", content);
+        StoredSnapshot("2", VersionedContent("v2"));
         _db.Setup(d => d.StringGetAsync("ocelot:runtime:current:production", It.IsAny<CommandFlags>()))
             .ReturnsAsync("2");
 
         await Subscriber.LoadCurrentAsync(CancellationToken.None);
 
-        var written = JsonDocument.Parse(File.ReadAllText(ConfigPath)).RootElement;
-        written.GetProperty("Routes").GetArrayLength().Should().Be(1);
-        written.GetProperty("GlobalConfiguration").GetProperty("BaseUrl").GetString()
-            .Should().Be("http://gw:5000");
+        File.Exists(ConfigPath).Should().BeFalse(
+            "a version-only pointer must not be guessed into a Publication identity");
     }
 
     [Fact]
@@ -409,13 +411,147 @@ public class ConfigurationSubscriberTests : IDisposable
         activationResults.Should().Contain(result => result.Contains("CRITICAL", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task PeriodicReconciliationUsesTheSameActivationPath()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _cache.Current!.Release.SnapshotVersion.Should().Be("2");
+    }
+
+    [Fact]
+    public async Task ConcurrentTriggersDoNotOverlapAndAnAlreadyActiveReleaseIsANoOp()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        var activations = 0;
+        var subscriber = CreateSubscriber(_ =>
+        {
+            Interlocked.Increment(ref activations);
+            return Task.Delay(100).ContinueWith(task => true);
+        });
+
+        await Task.WhenAll(
+            subscriber.HandleAsync(Notification("2"), CancellationToken.None),
+            subscriber.ReconcileAsync(CancellationToken.None),
+            subscriber.HandleAsync(Notification("2"), CancellationToken.None));
+
+        activations.Should().Be(1);
+        _cache.Current!.Release.SnapshotVersion.Should().Be("2");
+    }
+
+    [Fact]
+    public async Task AStaleNotificationConvergesOnCurrentVersionRatherThanItsPayload()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+
+        _cache.Current!.Release.SnapshotVersion.Should().Be("3");
+        File.ReadAllText(ConfigPath).Should().Contain("http://v3:5000");
+    }
+
+    [Fact]
+    public async Task AFailedActivationIsRetriedByReconciliation()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        var calls = 0;
+        var subscriber = CreateSubscriber(_ => Task.FromResult(++calls > 1));
+
+        await subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+        _cache.Current.Should().BeNull();
+
+        await subscriber.ReconcileAsync(CancellationToken.None);
+
+        calls.Should().Be(2);
+        _cache.Current!.Release.SnapshotVersion.Should().Be("2");
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+    }
+
+    [Fact]
+    public async Task ActivationResultsCarryTheExactEnvironmentSnapshotAndPublication()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        var results = new List<string>();
+        var resultKeys = new List<string>();
+        _db.Setup(d => d.StringGetAsync(
+                "ocelot:gateway:registration:production:test-gateway",
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
+        _db.Setup(d => d.ListRightPushAsync(
+                It.IsAny<RedisKey>(),
+                It.IsAny<RedisValue>(),
+                It.IsAny<When>(),
+                It.IsAny<CommandFlags>()))
+            .Callback<RedisKey, RedisValue, When, CommandFlags>((key, value, _, _) =>
+            {
+                resultKeys.Add(key.ToString());
+                results.Add(value.ToString()!);
+            })
+            .ReturnsAsync(1);
+
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+
+        resultKeys.Should().ContainSingle().Which
+            .Should().Be("ocelot:gateway:activation:results:production");
+        results.Should().ContainSingle();
+        using var result = JsonDocument.Parse(results[0]);
+        var root = result.RootElement;
+        root.GetProperty("EnvironmentId").GetString().Should().Be("production");
+        root.GetProperty("SnapshotId").GetString().Should().Be(SnapshotIdFor("2"));
+        root.GetProperty("PublicationId").GetString().Should().Be(PublicationIdFor("2"));
+        root.GetProperty("Version").GetString().Should().Be("2");
+    }
+
     private static string VersionedContent(string host) =>
         $$"""{"globalConfiguration":{"baseUrl":"http://{{host}}:5000","requestIdKey":"X-Request-Id"},"routes":[]}""";
 
     private void StoredSnapshot(string version, string content, string environment = "production")
     {
+        var publicationId = PublicationIdFor(version);
+
         _db.Setup(d => d.StringGetAsync($"ocelot:snapshot:{environment}:{version}", It.IsAny<CommandFlags>()))
             .ReturnsAsync(SnapshotDocument(version, content));
+        _db.Setup(d => d.StringGetAsync("ocelot:runtime:current:production", It.IsAny<CommandFlags>()))
+            .ReturnsAsync(publicationId);
+        _db.Setup(d => d.HashGetAllAsync($"ocelot:publication:{publicationId}", It.IsAny<CommandFlags>()))
+            .ReturnsAsync(
+            [
+                new HashEntry("Environment", environment),
+                new HashEntry("SnapshotId", SnapshotIdFor(version)),
+                new HashEntry("SnapshotVersion", version),
+            ]);
+        _db.Setup(d => d.SortedSetRangeByScoreAsync(
+                "ocelot:index:publications:production",
+                It.IsAny<double>(),
+                It.IsAny<double>(),
+                It.IsAny<Exclude>(),
+                It.IsAny<Order>(),
+                It.IsAny<long>(),
+                It.IsAny<long>(),
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync([(RedisValue)publicationId]);
+    }
+
+    private void StoredPublicationOnly(string version, string environment = "production")
+    {
+        var publicationId = PublicationIdFor(version);
+
+        _db.Setup(d => d.StringGetAsync("ocelot:runtime:current:production", It.IsAny<CommandFlags>()))
+            .ReturnsAsync(publicationId);
+        _db.Setup(d => d.HashGetAllAsync($"ocelot:publication:{publicationId}", It.IsAny<CommandFlags>()))
+            .ReturnsAsync(
+            [
+                new HashEntry("Environment", environment),
+                new HashEntry("SnapshotId", SnapshotIdFor(version)),
+                new HashEntry("SnapshotVersion", version),
+            ]);
     }
 
     /// <summary>Stands in for Ocelot's internal-configuration acknowledgement.</summary>

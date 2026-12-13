@@ -49,7 +49,11 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
     private const string PublishedChannel = "ocelot:snapshot:published";
     private const string MissingVersion = "9999";
     private const string SnapshotVersion = "9001";
-    private const string ActivationResultsKey = "ocelot:gateway:activation:results";
+    private string ActivationResultsKey => _environment.ActivationResultsKey();
+    private const string PublicationId = "0a2732a8-dceb-4da3-878a-f3e8290a06ca";
+    private const string SnapshotId = "1a2732a8-dceb-4da3-878a-f3e8290a06ca";
+    private const string MissingPublicationId = "2a2732a8-dceb-4da3-878a-f3e8290a06ca";
+    private const string MissingSnapshotId = "3a2732a8-dceb-4da3-878a-f3e8290a06ca";
     private static int _offset = -1;
 
     /// <summary>
@@ -134,6 +138,9 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
 
         await _database.KeyDeleteAsync(SnapshotKey);
         await _database.KeyDeleteAsync(CurrentKey);
+        await _database.KeyDeleteAsync($"ocelot:publication:{PublicationId}");
+        await _database.KeyDeleteAsync($"ocelot:publication:{MissingPublicationId}");
+        await _database.KeyDeleteAsync(_environment.PublicationIndexKey());
 
         // The subscriber reports activation results against the gateway id it finds
         // in this key. Seeding it lets the missing-snapshot test observe that the
@@ -160,6 +167,9 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
         await _database.KeyDeleteAsync(SnapshotKey);
         await _database.KeyDeleteAsync(CurrentKey);
         await _database.KeyDeleteAsync(RegistrationKey);
+        await _database.KeyDeleteAsync($"ocelot:publication:{PublicationId}");
+        await _database.KeyDeleteAsync($"ocelot:publication:{MissingPublicationId}");
+        await _database.KeyDeleteAsync(_environment.PublicationIndexKey());
 
         try { File.Delete(ConfigPath); } catch (IOException) { /* best effort */ }
 
@@ -347,14 +357,15 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
                 $"Redis SET failed for key '{SnapshotKey}'; Redis connection may not be established.");
         }
 
-        // The production handlers store the current version as a bare number.
-        await _database.StringSetAsync(CurrentKey, SnapshotVersion);
+        await StorePublicationAsync(PublicationId, SnapshotId, SnapshotVersion);
+        await _database.StringSetAsync(CurrentKey, PublicationId);
 
         var announcement = JsonSerializer.Serialize(new
         {
             Version = SnapshotVersion,
             Environment = _environment.FileBaseName,
-            PublicationId = "0a2732a8-dceb-4da3-878a-f3e8290a06ca",
+            SnapshotId,
+            PublicationId,
         });
 
         // Pub/Sub keeps nothing for a late arrival, so the announcement is repeated
@@ -386,11 +397,15 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
     /// </summary>
     private async Task PublishMissingAsync()
     {
+        await StorePublicationAsync(MissingPublicationId, MissingSnapshotId, MissingVersion);
+        await _database.StringSetAsync(CurrentKey, MissingPublicationId);
+
         var announcement = JsonSerializer.Serialize(new
         {
             Version = MissingVersion,
             Environment = _environment.FileBaseName,
-            PublicationId = "missing",
+            SnapshotId = MissingSnapshotId,
+            PublicationId = MissingPublicationId,
         });
 
         for (var attempt = 0; attempt < 50; attempt++)
@@ -437,6 +452,23 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
         }
 
         return false;
+    }
+
+    private async Task StorePublicationAsync(string publicationId, string snapshotId, string version)
+    {
+        await _database.HashSetAsync(
+            $"ocelot:publication:{publicationId}",
+            [
+                new HashEntry("Id", publicationId),
+                new HashEntry("Environment", _environment.KeySegment),
+                new HashEntry("SnapshotId", snapshotId),
+                new HashEntry("SnapshotVersion", version),
+                new HashEntry("Status", "Published"),
+            ]);
+        await _database.SortedSetAddAsync(
+            _environment.PublicationIndexKey(),
+            publicationId,
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds());
     }
 
     private async Task<HttpResponseMessage> EventuallyAsync(string path)
