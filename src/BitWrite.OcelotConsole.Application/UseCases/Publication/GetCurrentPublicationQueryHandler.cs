@@ -9,25 +9,36 @@ namespace BitWrite.OcelotConsole.Application.UseCases.Publication;
 public class GetCurrentPublicationQueryHandler
 {
     private readonly IPublicationRepository _publicationRepository;
+    private readonly IRuntimeConfigurationRepository _runtimeConfigurationRepository;
+    private readonly IEnvironmentContext _environmentContext;
 
-    public GetCurrentPublicationQueryHandler(IPublicationRepository publicationRepository)
+    public GetCurrentPublicationQueryHandler(
+        IPublicationRepository publicationRepository,
+        IRuntimeConfigurationRepository runtimeConfigurationRepository,
+        IEnvironmentContext environmentContext)
     {
         _publicationRepository = publicationRepository;
+        _runtimeConfigurationRepository = runtimeConfigurationRepository;
+        _environmentContext = environmentContext;
     }
 
     public async Task<CurrentPublicationResponse> HandleAsync(GetCurrentPublicationQuery query, CancellationToken cancellationToken = default)
     {
-        // Get the latest publication
-        var latestPublication = await _publicationRepository.GetLatestAsync(cancellationToken);
+        // CurrentVersion, not the latest Publication: after Rollback the current
+        // desired state is an older historical Publication.
+        var currentPublicationId = await _runtimeConfigurationRepository
+            .GetCurrentPublicationAsync(_environmentContext.Current.Value, cancellationToken);
+        var currentPublication = currentPublicationId is null
+            ? null
+            : await _publicationRepository.GetAsync(currentPublicationId, cancellationToken);
 
-        // Get all publications for history
         var allPublications = await _publicationRepository.GetAllAsync(cancellationToken);
         var history = allPublications
             .OrderByDescending(p => p.StartedAt)
             .Select(MapToResponse)
             .ToList();
 
-        var current = latestPublication != null ? MapToResponse(latestPublication) : null;
+        var current = currentPublication != null ? MapToResponse(currentPublication) : null;
 
         return new CurrentPublicationResponse(current, history);
     }

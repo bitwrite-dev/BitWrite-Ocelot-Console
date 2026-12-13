@@ -162,7 +162,7 @@ public class SnapshotArtifactIntegrityTests
             Mock.Of<IPublicationRepository>(),
             Mock.Of<IGatewayRepository>(),
             new DomainIntegrityVerifierAdapter(),
-            Mock.Of<IDistributedLock>(),
+            FailedLock(),
             Mock.Of<IRedisPublisher>(),
             Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<StackExchange.Redis.IConnectionMultiplexer>());
@@ -204,7 +204,7 @@ public class SnapshotArtifactIntegrityTests
             Mock.Of<IPublicationRepository>(),
             gateways.Object,
             new DomainIntegrityVerifierAdapter(),
-            Mock.Of<IDistributedLock>(),
+            FailedLock(),
             Mock.Of<IRedisPublisher>(),
             Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<StackExchange.Redis.IConnectionMultiplexer>());
@@ -212,9 +212,9 @@ public class SnapshotArtifactIntegrityTests
         var act = () => handler.HandleAsync(new PublishSnapshotCommand(
             "1", "tester", EnvironmentName.From("development")));
 
-        // The artifact guard accepted it; the flow stops later for lack of gateways.
+        // The artifact guard accepted it; the flow stops at the next step.
         (await act.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should().Contain("gateway");
+            .Which.Message.Should().Contain("lock");
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public class SnapshotArtifactIntegrityTests
             publicationRepository.Object,
             Mock.Of<IGatewayRepository>(),
             new DomainIntegrityVerifierAdapter(),
-            Mock.Of<IDistributedLock>(),
+            FailedLock(),
             Mock.Of<IRedisPublisher>(),
             Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<IPublicationProgressRepository>(),
@@ -278,7 +278,7 @@ public class SnapshotArtifactIntegrityTests
             Mock.Of<IPublicationRepository>(),
             Mock.Of<IGatewayRepository>(),
             new DomainIntegrityVerifierAdapter(),
-            Mock.Of<IDistributedLock>(),
+            FailedLock(),
             Mock.Of<IRedisPublisher>(),
             Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<StackExchange.Redis.IConnectionMultiplexer>());
@@ -306,7 +306,7 @@ public class SnapshotArtifactIntegrityTests
             Mock.Of<IPublicationRepository>(),
             gateways.Object,
             new DomainIntegrityVerifierAdapter(),
-            Mock.Of<IDistributedLock>(),
+            FailedLock(),
             Mock.Of<IRedisPublisher>(),
             Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<StackExchange.Redis.IConnectionMultiplexer>());
@@ -314,9 +314,9 @@ public class SnapshotArtifactIntegrityTests
         var act = () => handler.HandleAsync(new RollbackSnapshotCommand(
             "1", "tester", EnvironmentName.From("development")));
 
-        // The artifact guard accepted it; the flow stops later for lack of gateways.
+        // The artifact guard accepted it; the flow stops at the next step.
         (await act.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should().Contain("gateway");
+            .Which.Message.Should().Contain("lock");
     }
 
     [Fact]
@@ -335,7 +335,7 @@ public class SnapshotArtifactIntegrityTests
             Mock.Of<IPublicationRepository>(),
             gateways.Object,
             new DomainIntegrityVerifierAdapter(),
-            Mock.Of<IDistributedLock>(),
+            FailedLock(),
             Mock.Of<IRedisPublisher>(),
             Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<StackExchange.Redis.IConnectionMultiplexer>());
@@ -343,9 +343,23 @@ public class SnapshotArtifactIntegrityTests
         var act = () => handler.HandleAsync(new PublishSnapshotCommand(
             "1", "tester", EnvironmentName.From("development")));
 
-        // The artifact guard did not reject it; the flow stops later for lack of gateways.
+        // The artifact guard did not reject it; the flow stops at the next step.
         (await act.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should().Contain("gateway");
+            .Which.Message.Should().Contain("lock");
+    }
+
+    private static IDistributedLock FailedLock()
+    {
+        var distributedLock = new Mock<IDistributedLock>();
+        distributedLock
+            .Setup(lockService => lockService.AcquireAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LockResult(false, null, "test lock unavailable"));
+        return distributedLock.Object;
     }
 
     private static SnapshotArtifactSet ValidArtifacts() =>

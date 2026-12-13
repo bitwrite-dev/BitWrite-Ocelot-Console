@@ -295,7 +295,7 @@ public class SnapshotsController : BaseApiController
                 request.InitiatedBy,
                 BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From(request.Environment),
                 CorrelationId: "",
-                request.TargetGatewayIds.ToList());
+                request.TargetGatewayIds?.ToList());
 
             var publicationId = await _publishSnapshotCommandHandler.HandleAsync(command);
 

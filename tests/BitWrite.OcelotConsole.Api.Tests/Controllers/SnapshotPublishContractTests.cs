@@ -170,28 +170,19 @@ public class SnapshotPublishContractTests : IClassFixture<WebApplicationFactory<
     }
 
     [Fact]
-    public async Task RefusesAPublicationThatNamesNoGateways()
+    public void DoesNotRequireAGatewayTargetList()
     {
-        using var client = await CreateClient();
+        var validator = new SnapshotPublishRequestValidator();
 
-        var response = await client.PostAsJsonAsync(
-            "/api/v1/snapshots/4/publish",
-            new
-            {
-                initiatedBy = "test",
-                environment = "development",
-                targetGatewayIds = Array.Empty<string>(),
-            });
+        var result = validator.Validate(
+            new SnapshotPublishRequest("test", "development", TargetGatewayIds: null));
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var errors = await ValidationErrors(response);
-        errors.Should().Contain("TargetGatewayIds",
-            "an empty target list is not 'every gateway': it is a publication that " +
-            "reaches nobody and still reports success");
+        result.IsValid.Should().BeTrue(
+            "activation scope is the Environment; a target list must not restrict it");
     }
 
     [Fact]
-    public void TheValidatorNamesTheEnvironmentAndTheGateways()
+    public void TheValidatorNamesTheEnvironment()
     {
         var validator = new SnapshotPublishRequestValidator();
 
@@ -200,7 +191,7 @@ public class SnapshotPublishContractTests : IClassFixture<WebApplicationFactory<
 
         result.IsValid.Should().BeFalse();
         result.Errors.Select(error => error.PropertyName)
-            .Should().BeEquivalentTo(new[] { "Environment", "TargetGatewayIds" });
+            .Should().BeEquivalentTo(new[] { "Environment" });
     }
 
     [Fact]
