@@ -15,6 +15,12 @@ public class RedisPublicationProgressRepository : IPublicationProgressRepository
     private readonly IDatabase _database;
     private const string KeyPrefix = "ocelot:progress:";
 
+    private const string SetIfLockOwnedScript = """
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+        redis.call('SET', KEYS[2], ARGV[2], 'PX', ARGV[3])
+        return 1
+        """;
+
     public RedisPublicationProgressRepository(IConnectionMultiplexer connectionMultiplexer)
     {
         _database = connectionMultiplexer.GetDatabase();
@@ -28,6 +34,25 @@ public class RedisPublicationProgressRepository : IPublicationProgressRepository
         var key = $"{KeyPrefix}{publicationId.Value}";
         var json = JsonSerializer.Serialize(progress);
         await _database.StringSetAsync(key, json, TimeSpan.FromHours(24));
+    }
+
+    public async Task<bool> SetProgressIfLockOwnedAsync(
+        PublicationId publicationId,
+        PublicationProgressData progress,
+        string lockKey,
+        string lockId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _database.ScriptEvaluateAsync(
+            SetIfLockOwnedScript,
+            [lockKey, $"{KeyPrefix}{publicationId.Value}"],
+            [
+                lockId,
+                JsonSerializer.Serialize(progress),
+                (long)TimeSpan.FromHours(24).TotalMilliseconds,
+            ]);
+
+        return (long)result == 1;
     }
 
     public async Task<PublicationProgressData?> GetProgressAsync(

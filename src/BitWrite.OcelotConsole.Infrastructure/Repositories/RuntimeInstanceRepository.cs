@@ -13,6 +13,13 @@ public class RedisRuntimeInstanceRepository : RedisRepositoryBase, IRuntimeInsta
 {
     private const string RuntimeInstancesIndexKey = "ocelot:index:runtimeinstances";
 
+    private const string UpdateIfLockOwnedScript = """
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+        redis.call('SET', KEYS[2], ARGV[2])
+        redis.call('ZADD', KEYS[3], ARGV[3], ARGV[4])
+        return 1
+        """;
+
     public RedisRuntimeInstanceRepository(IConnectionMultiplexer connectionMultiplexer, IEnvironmentContext environmentContext)
         : base(connectionMultiplexer, environmentContext)
     {
@@ -129,17 +136,7 @@ public class RedisRuntimeInstanceRepository : RedisRepositoryBase, IRuntimeInsta
         // its heartbeat to a different key, so nothing here is overwritten by the
         // next beat.
         var key = RedisKeyHelper.RuntimeInstance(instance.GatewayId);
-        var document = new InstanceDocument(
-            instance.GatewayId.Value.ToString(),
-            instance.Name,
-            instance.CurrentVersion?.Value.ToString(),
-            instance.TargetVersion?.Value.ToString(),
-            instance.Status.Value,
-            instance.LastHeartbeat.ToString("O"),
-            instance.LastSynchronized?.ToString("O"),
-            instance.LastConfigApplied?.ToString("O"));
-
-        await StringSetAsync(key, RedisSerializer.Serialize(document));
+        await StringSetAsync(key, RedisSerializer.Serialize(ToDocument(instance)));
         await Database.SortedSetAddAsync(
             RuntimeInstancesIndexKey,
             instance.GatewayId.Value.ToString(),
@@ -150,6 +147,40 @@ public class RedisRuntimeInstanceRepository : RedisRepositoryBase, IRuntimeInsta
     {
         await AddAsync(instance, cancellationToken);
     }
+
+    public async Task<bool> UpdateIfLockOwnedAsync(
+        RuntimeInstance instance,
+        string lockKey,
+        string lockId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Database.ScriptEvaluateAsync(
+            UpdateIfLockOwnedScript,
+            [
+                lockKey,
+                RedisKeyHelper.RuntimeInstance(instance.GatewayId),
+                RuntimeInstancesIndexKey,
+            ],
+            [
+                lockId,
+                RedisSerializer.Serialize(ToDocument(instance)),
+                ToUnixTimestamp(instance.LastHeartbeat),
+                instance.GatewayId.Value.ToString(),
+            ]);
+
+        return (long)result == 1;
+    }
+
+    private static InstanceDocument ToDocument(RuntimeInstance instance) =>
+        new(
+            instance.GatewayId.Value.ToString(),
+            instance.Name,
+            instance.CurrentVersion?.Value.ToString(),
+            instance.TargetVersion?.Value.ToString(),
+            instance.Status.Value,
+            instance.LastHeartbeat.ToString("O"),
+            instance.LastSynchronized?.ToString("O"),
+            instance.LastConfigApplied?.ToString("O"));
 
     public async Task DeleteAsync(GatewayId gatewayId, CancellationToken cancellationToken = default)
     {
@@ -171,5 +202,10 @@ public interface IRuntimeInstanceRepository
     Task<List<RuntimeInstance>> GetAllAsync(CancellationToken cancellationToken = default);
     Task AddAsync(RuntimeInstance instance, CancellationToken cancellationToken = default);
     Task UpdateAsync(RuntimeInstance instance, CancellationToken cancellationToken = default);
+    Task<bool> UpdateIfLockOwnedAsync(
+        RuntimeInstance instance,
+        string lockKey,
+        string lockId,
+        CancellationToken cancellationToken = default);
     Task DeleteAsync(GatewayId gatewayId, CancellationToken cancellationToken = default);
 }

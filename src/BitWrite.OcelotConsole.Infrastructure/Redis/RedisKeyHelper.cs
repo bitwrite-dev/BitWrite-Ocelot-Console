@@ -38,8 +38,15 @@ public static class RedisKeyHelper
     /// <remarks>
     /// Unbounded, and nothing trimmed it until something read it. It is the only
     /// record of what gateways actually experienced when applying a configuration.
+    /// Scoped by Environment so one Environment's processor can never consume or
+    /// dead-letter another's result.
     /// </remarks>
-    public const string GatewayActivationResults = "ocelot:gateway:activation:results";
+    public static string GatewayActivationResults(EnvironmentName environment) =>
+        $"ocelot:gateway:activation:results:{environment.Value}";
+    public static string GatewayActivationProcessing(EnvironmentName environment) =>
+        $"ocelot:gateway:activation:processing:{environment.Value}";
+    public static string GatewayActivationDeadLetter(EnvironmentName environment) =>
+        $"ocelot:gateway:activation:dead-letter:{environment.Value}";
     public const string LockConfiguration = "ocelot:lock:configuration";
 
     public static string DistributedLock(string resource) => $"lock:{resource}";

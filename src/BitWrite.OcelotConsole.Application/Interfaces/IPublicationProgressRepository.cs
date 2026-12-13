@@ -18,6 +18,13 @@ public interface IPublicationProgressRepository
         PublicationProgressData progress,
         CancellationToken cancellationToken = default);
 
+    Task<bool> SetProgressIfLockOwnedAsync(
+        PublicationId publicationId,
+        PublicationProgressData progress,
+        string lockKey,
+        string lockId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Reads publication progress data from cache.
     /// </summary>

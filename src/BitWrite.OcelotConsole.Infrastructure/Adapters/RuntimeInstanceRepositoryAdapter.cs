@@ -37,6 +37,19 @@ public class RuntimeInstanceRepositoryAdapter : AppIRuntimeInstanceRepository
         return _infraRepository.UpdateAsync(runtimeInstance, cancellationToken);
     }
 
+    public Task<bool> UpdateIfLockOwnedAsync(
+        AppRuntimeInstance runtimeInstance,
+        string lockKey,
+        string lockId,
+        CancellationToken cancellationToken = default)
+    {
+        return _infraRepository.UpdateIfLockOwnedAsync(
+            runtimeInstance,
+            lockKey,
+            lockId,
+            cancellationToken);
+    }
+
     public Task DeleteAsync(AppGatewayId id, CancellationToken cancellationToken = default)
     {
         return _infraRepository.DeleteAsync(id, cancellationToken);
