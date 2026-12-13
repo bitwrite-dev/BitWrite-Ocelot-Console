@@ -91,7 +91,7 @@ public sealed class RuntimePluginInventoryCollectorTests
     {
         var plugin = new HealthPlugin("com.example.plugin")
         {
-            Delay = TimeSpan.FromMilliseconds(500),
+            WaitForCancellation = true,
         };
         var collector = CreateCollector([plugin], out var lifecycle);
 
@@ -276,6 +276,8 @@ public sealed class RuntimePluginInventoryCollectorTests
 
         public TimeSpan Delay { get; init; }
 
+        public bool WaitForCancellation { get; init; }
+
         public int Evaluations { get; private set; }
 
         public ValueTask<RuntimeOperationResult> ConfigureAsync(
@@ -298,7 +300,11 @@ public sealed class RuntimePluginInventoryCollectorTests
             CancellationToken cancellationToken)
         {
             Evaluations++;
-            if (Delay > TimeSpan.Zero)
+            if (WaitForCancellation)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+            else if (Delay > TimeSpan.Zero)
             {
                 await Task.Delay(Delay, cancellationToken);
             }
