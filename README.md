@@ -1,527 +1,768 @@
 # BitWrite Ocelot Console
 
-> **A Control Plane for Ocelot API Gateway.**
-> A centralized management console for designing, validating, versioning, and
-> publishing Ocelot Gateway configurations.
+> **An extensible Control Plane for Ocelot API Gateway.**
+>
+> Design, validate, snapshot, publish, and operate Gateway configuration and trusted Runtime Plugins through one environment-aware control plane.
 
 [![CI](https://github.com/bitwrite-dev/BitWrite-Ocelot-Console/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/bitwrite-dev/BitWrite-Ocelot-Console/actions/workflows/ci-cd.yml)
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/)
-[![React](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/)
-[![Tests](https://img.shields.io/badge/tests-857%20%2B%20494-brightgreen)](#testing)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![By BitWrite](https://img.shields.io/badge/by-BitWrite-1f6feb)](https://github.com/bitwrite-dev)
+[![Ocelot](https://img.shields.io/badge/Ocelot-20.0.0-0A7EA4)](https://github.com/ThreeMammals/Ocelot)
+[![React](https://img.shields.io/badge/React-19-149ECA)](https://react.dev/)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-**A gateway configuration platform that treats your `ocelot.json` as a controlled, auditable, versioned artifact — not a file someone edits on a server.**
-
-Ocelot is an excellent .NET API gateway. But in production it is usually driven by a
-single JSON file, edited by hand, deployed by hand, rolled back from memory. There is
-no record of what was running last Tuesday, no validation before a typo takes down
-every route, and no way to say *"this exact configuration, and only this one, is what
-production serves."*
-
-BitWrite Ocelot Console turns gateway configuration into a **lifecycle**:
-define routes and services as desired state → resolve and validate them into an
-artifact → seal that artifact as an immutable, hash-verified **snapshot** → publish
-the snapshot to a fleet of gateway nodes, to the environments you choose, with a
-per-gateway delivery record and an audit trail for every transition.
+**Project status: Under active development.** The repository contains an evolving implementation of the Control Plane, Gateway Runtime, Plugin SDK foundations, and release lifecycle. Architecture and implementation status are documented separately; this README describes the current product direction and repository structure, not a stable-production release commitment.
 
 ---
 
 ## Table of contents
 
-- [The problem this solves](#the-problem-this-solves)
-- [How it works](#how-it-works)
-- [Architecture](#architecture)
-- [The lifecycle](#the-lifecycle)
-- [What you can rely on](#what-you-can-rely-on)
-- [Quick start](#quick-start)
-- [Usage](#usage)
-  - [Operator walkthrough](#operator-walkthrough)
-  - [Working with environments](#working-with-environments)
-  - [Running a node fleet](#running-a-node-fleet)
-  - [Using the SDK](#using-the-sdk)
-- [HTTP API surface](#http-api-surface)
-- [Testing](#testing)
-- [Repository map](#repository-map)
-- [Design decisions worth knowing](#design-decisions-worth-knowing)
-- [Roadmap](#roadmap)
-- [Contributing and license](#contributing-and-license)
+- [1. Introduction](#1-introduction)
+- [2. Vision and goals](#2-vision-and-goals)
+- [3. Product boundaries](#3-product-boundaries)
+- [4. System architecture](#4-system-architecture)
+  - [4.1 Control Plane and Gateway Data Plane](#41-control-plane-and-gateway-data-plane)
+  - [4.2 Backend architecture](#42-backend-architecture)
+  - [4.3 Repository components](#43-repository-components)
+- [5. Core domain concepts](#5-core-domain-concepts)
+- [6. Configuration and release lifecycle](#6-configuration-and-release-lifecycle)
+  - [6.1 Draft to Snapshot](#61-draft-to-snapshot)
+  - [6.2 Environment-wide Publication](#62-environment-wide-publication)
+  - [6.3 Gateway reconciliation and activation](#63-gateway-reconciliation-and-activation)
+  - [6.4 Rollback](#64-rollback)
+- [7. Plugin Ecosystem](#7-plugin-ecosystem)
+  - [7.1 Plugin package model](#71-plugin-package-model)
+  - [7.2 Plugin groups and activation scopes](#72-plugin-groups-and-activation-scopes)
+  - [7.3 Configuration and execution plans](#73-configuration-and-execution-plans)
+  - [7.4 Plugin installation, activation, and removal](#74-plugin-installation-activation-and-removal)
+- [8. Gateway Runtime and request processing](#8-gateway-runtime-and-request-processing)
+- [9. Architectural guarantees](#9-architectural-guarantees)
+- [10. Technology stack](#10-technology-stack)
+- [11. Repository layout](#11-repository-layout)
+- [12. Getting started](#12-getting-started)
+- [13. Build, test, and quality checks](#13-build-test-and-quality-checks)
+- [14. Documentation and project references](#14-documentation-and-project-references)
+- [15. Development principles and contribution workflow](#15-development-principles-and-contribution-workflow)
+- [16. Roadmap and release readiness](#16-roadmap-and-release-readiness)
+- [17. License](#17-license)
 
 ---
 
-## The problem this solves
+## 1. Introduction
 
-| Without a control plane | With BitWrite |
+Ocelot is a .NET API Gateway that uses configuration to describe routes, downstream services, authentication, rate limiting, quality-of-service behavior, and other Gateway concerns. As a system grows, managing that configuration across environments and multiple Gateway instances becomes an operational and governance challenge.
+
+BitWrite Ocelot Console addresses that challenge by providing a dedicated **Control Plane** for the Ocelot Gateway ecosystem. It gives operators a central place to manage desired configuration, validate changes, create immutable Snapshots, publish Releases to Environments, observe Gateway activation, and restore a previously published state.
+
+The platform also introduces a **Plugin Ecosystem**. Plugins extend the Gateway with independently packaged Runtime behavior and configuration contributions. The Control Plane manages Plugin identity, package versions, activation, configuration, and publication. Gateway Nodes retrieve and execute only the exact Plugin packages and configuration selected by a published Snapshot.
+
+The central separation is:
+
+- The **Control Plane** owns desired state and release orchestration.
+- A **Snapshot** captures an immutable, validated version of that desired state.
+- A **Publication** registers one immutable Release for an Environment.
+- The **Gateway Runtime** applies that Release and serves requests.
+- **Redis** provides the shared coordination and persistence mechanisms used by the current implementation.
+
+A Gateway Node never treats an editable Draft as live configuration. It converges on the exact Publication selected for its Environment.
+
+## 2. Vision and goals
+
+### Product vision
+
+Make Ocelot Gateway configuration and Runtime extension a controlled, reproducible, observable lifecycle rather than a collection of manually edited files and independently managed servers.
+
+### Primary goals
+
+1. **Centralized configuration management** — manage Routes, Services, Gateway settings, and Plugin configuration from a consistent Control Plane.
+2. **Validation before publication** — detect invalid configuration, incompatible Plugin packages, and inconsistent release artifacts before they become a desired Gateway Release.
+3. **Immutable release artifacts** — preserve the exact Ocelot configuration and Plugin execution metadata required to reproduce a published state.
+4. **Environment isolation** — maintain an independent desired Publication for each Environment.
+5. **Fleet-wide convergence** — ensure every Gateway Node in an Environment eventually applies the Environment's authoritative CurrentVersion.
+6. **Extensible Runtime** — allow trusted, independently packaged Plugins to extend Gateway behavior without rebuilding the Gateway Host for every Plugin installation or update.
+7. **Operational safety** — apply a Release atomically from the perspective of request processing and retain the Last Known-Good state when activation fails.
+8. **Traceability** — make configuration changes, Snapshots, Publications, activation outcomes, and rollback operations diagnosable.
+9. **Automation** — expose backend operations through an HTTP API and a .NET SDK so that deployment pipelines and external tools can use the same lifecycle.
+
+### What success looks like
+
+An operator can understand what is configured, what has been published to an Environment, which exact Publication each Gateway Node is expected to run, which Plugin packages and configuration are part of that Release, and whether each Node has activated it successfully.
+
+## 3. Product boundaries
+
+BitWrite Ocelot Console is a purpose-built management and Runtime platform for **Ocelot API Gateway**. It is not a generic control plane for unrelated Gateway products.
+
+| Responsibility | Owned by |
 | --- | --- |
-| `ocelot.json` edited by hand on a host | Routes, services and settings edited through a UI or API, validated on entry |
-| A typo anywhere breaks every route | Five validation layers run **before** anything is sealed |
-| "What changed?" answered from memory | Immutable snapshots, diffable, with SHA-256 content hashes |
-| Rollback = find the old file and hope | One-click rollback to any published version, recorded as a publication |
-| Everything deployed everywhere at once | Environment-scoped configuration; a publication names its target gateways |
-| Staging and production drift silently | Per-environment isolation enforced on both the API and the node |
-| No idea what a gateway is actually serving | Live delivery metrics per gateway, per publication |
+| Desired Routes, Services, Gateway settings, and Plugin configuration | Control Plane |
+| Configuration resolution and validation | Control Plane domain/application services |
+| Immutable Snapshot and Plugin Lock creation | Control Plane |
+| Publication identity and Environment CurrentVersion | Control Plane persistence and publication workflow |
+| Plugin package storage and distribution | Plugin Repository / configured package source |
+| Package verification, loading, initialization, and execution | Gateway Runtime |
+| Ocelot request routing and Gateway pipeline | Ocelot running inside each Gateway Node |
+| Applying the selected Environment Release | Each Gateway Node, through the shared activation flow |
 
-The core idea is one sentence: **the control plane holds desired state; the gateway
-nodes serve published snapshots — and never read the desired state.**
+The following are explicit architectural boundaries:
 
----
+- The standard generated `ocelot.json` remains valid Ocelot configuration. BitWrite-specific Plugin metadata and Runtime configuration are stored in separate Snapshot artifacts.
+- Plugin code executes **in-process** in the Gateway and is treated as trusted code. The platform does not claim that a Plugin is sandboxed.
+- A Sidecar or Agent process is not the Plugin execution model.
+- Installing a Plugin package does not activate it.
+- A Gateway Node's local inventory is useful operational information, but it does not replace the published Plugin Execution Plan or act as a Publication preflight requirement.
+- Plugin Runtime activation is distinct from Snapshot/Publication release activation.
 
-## How it works
+## 4. System architecture
+
+### 4.1 Control Plane and Gateway Data Plane
+
+The platform separates management traffic from application request traffic.
 
 ```mermaid
-flowchart LR
-    subgraph Operators
-        UI[React Dashboard<br/>routes · services · snapshots · publications]
-        SDK[C# SDK<br/>OcelotConsoleClient]
+flowchart TB
+    subgraph Clients["Management clients"]
+        Dashboard["React Dashboard"]
+        SDK[".NET SDK / Automation"]
+        Operator["Platform Operator"]
     end
 
-    subgraph "Control plane (desired state)"
-        API[ASP.NET Core API<br/>validate → seal → publish]
-        R[(Redis<br/>per-environment state)]
-        API --> R
+    subgraph CP["BitWrite Control Plane"]
+        API["ASP.NET Core API"]
+        App["Application Use Cases"]
+        Domain["Domain Model and Validation"]
+        Store[("Redis-backed Persistence")]
+        API --> App
+        App --> Domain
+        App <--> Store
     end
 
-    subgraph "Data plane (served state)"
-        N1[Gateway node 1<br/>Ocelot 18]
-        N2[Gateway node 2<br/>Ocelot 18]
-        N3[Gateway node 3<br/>Ocelot 18]
+    subgraph EnvA["Environment: Production"]
+        G1["Gateway Node A"]
+        G2["Gateway Node B"]
+        G3["Gateway Node C"]
     end
 
-    UI -->|REST + X-Environment| API
-    SDK -->|REST + X-Environment| API
-    API -->|publish notification<br/>ocelot:snapshot:published| R
-    R -->|version only| N1 & N2 & N3
-    N1 & N2 & N3 -->|snapshot content<br/>ocelot:snapshot:env:version| R
-    N1 & N2 & N3 -->|register + heartbeat| API
+    subgraph EnvB["Environment: Staging"]
+        G4["Gateway Node"]
+    end
 
-    style API fill:#1f6feb,color:#fff
-    style R fill:#d97706,color:#fff
-    style N1 fill:#238636,color:#fff
-    style N2 fill:#238636,color:#fff
-    style N3 fill:#238636,color:#fff
+    Repo[("Plugin Package Repository")]
+    Dashboard --> API
+    SDK --> API
+    Operator --> Dashboard
+    G1 <--> Store
+    G2 <--> Store
+    G3 <--> Store
+    G4 <--> Store
+    G1 <--> Repo
+    G2 <--> Repo
+    G3 <--> Repo
+    G4 <--> Repo
+
+    classDef control fill:#1f6feb,color:#fff,stroke:#1f6feb
+    classDef storage fill:#b7791f,color:#fff,stroke:#b7791f
+    classDef gateway fill:#238636,color:#fff,stroke:#238636
+    class API,App,Domain control
+    class Store,Repo storage
+    class G1,G2,G3,G4 gateway
 ```
 
-1. **Operators edit desired state** in the dashboard (routes, services, global
-   configuration, plugins). Every edit is validated on entry and marked *draft* —
-   the route, service or settings that have changed since the last snapshot.
-2. **A snapshot seals the state.** The API resolves the whole management state into
-   an Ocelot configuration document, canonicalises it, computes a SHA-256 hash, runs
-   the validation rules, and stores it as an immutable, versioned artifact.
-   Nothing is served yet.
-3. **A publication delivers a snapshot.** The operator chooses the environment and
-   the target gateways; the API records the publication and announces it on a Redis
-   channel — **carrying the version, never the configuration**.
-4. **Nodes follow only published snapshots.** Each node subscribes to the
-   channel, loads the snapshot from Redis, writes the file Ocelot reads, and reloads
-   its pipeline **without a restart**. A node never reads editable state, and never
-   follows another environment's publication.
+**Management path:** Dashboard or SDK clients call the Control Plane API. Application use cases validate and persist desired state, create Snapshots, and register Publications.
 
----
+**Runtime path:** Gateway Nodes serve application requests through Ocelot. They independently retrieve the Publication selected by their Environment's CurrentVersion, verify its artifacts, and activate it. Management requests are not in the application request path.
 
-## Architecture
+**Coordination path:** Redis is used by the current implementation for shared state and Gateway coordination, including publication/reconciliation signaling and activation-result processing. Notifications are wake-up signals; the authoritative desired state is the Environment's CurrentVersion, not the contents or order of notifications.
 
-Clean Architecture with domain-driven aggregates. The dependency rule is one-way and
-enforced by an architecture test:
+### 4.2 Backend architecture
+
+The backend follows a layered, domain-oriented structure. Dependencies point inward toward the Domain; infrastructure and delivery mechanisms implement application-facing contracts.
+
+```mermaid
+flowchart TB
+    Dashboard["Dashboard"]
+    SDK[".NET SDK"]
+    API["Api<br/>HTTP endpoints and contracts"]
+    App["Application<br/>Use cases and orchestration"]
+    Domain["Domain<br/>Business rules and invariants"]
+    Infra["Infrastructure<br/>Redis and external adapters"]
+    Runtime["Runtime<br/>Control Plane runtime services"]
+    GatewayAbs["Gateway.Abstractions<br/>Gateway-facing contracts"]
+    GatewayOcelot["Gateway.Ocelot<br/>Ocelot 20 integration"]
+    PluginAbs["Plugin.Abstractions<br/>Plugin developer contracts"]
+    PluginConfig["Plugin.Configuration<br/>Configuration contracts"]
+    Node["Gateway Node Host"]
+
+    Dashboard --> API
+    SDK --> API
+    API --> App
+    App --> Domain
+    Infra --> App
+    Runtime --> Infra
+    Node --> GatewayOcelot
+    GatewayOcelot --> GatewayAbs
+    Node --> PluginAbs
+    Node --> PluginConfig
+    GatewayOcelot --> PluginAbs
+
+    classDef core fill:#8250df,color:#fff,stroke:#8250df
+    classDef edge fill:#1f6feb,color:#fff,stroke:#1f6feb
+    class Domain,App core
+    class API,Infra,Runtime,GatewayOcelot,GatewayAbs,PluginAbs,PluginConfig edge
+```
+
+- **Domain** contains business concepts, invariants, and rules. It should not depend on HTTP, Redis, or Dashboard implementation details.
+- **Application** coordinates use cases and defines the workflows that the API exposes.
+- **Infrastructure** implements persistence and external integration concerns.
+- **API** is the HTTP boundary; it translates requests into application operations and returns API contracts.
+- **Gateway abstractions and integration packages** define the contracts and Ocelot-specific integration used by Gateway Hosts.
+- **Plugin abstractions and configuration contracts** provide the public-facing building blocks for Plugin authors.
+- **Runtime** contains Runtime-related services used by the Control Plane implementation; it is not the Gateway request-processing process.
+
+### 4.3 Repository components
+
+| Path | Responsibility |
+| --- | --- |
+| `src/BitWrite.OcelotConsole.Api` | ASP.NET Core API, HTTP endpoints, authentication integration, request/response contracts, and API composition. |
+| `src/BitWrite.OcelotConsole.Application` | Application use cases, orchestration, and application-facing contracts. |
+| `src/BitWrite.OcelotConsole.Domain` | Domain model, business rules, and invariants. |
+| `src/BitWrite.OcelotConsole.Infrastructure` | Redis persistence and infrastructure adapters. |
+| `src/BitWrite.OcelotConsole.Runtime` | Control Plane Runtime services and integration support. |
+| `src/BitWrite.OcelotConsole.Gateway.Abstractions` | Contracts shared with Gateway integration and Runtime components, including the immutable Plugin Execution Plan contract. |
+| `src/BitWrite.OcelotConsole.Gateway.Ocelot` | Integration with the verified Ocelot 20.0.0 API and pipeline. |
+| `src/BitWrite.OcelotConsole.Plugin.Abstractions` | Public Plugin SDK abstractions. |
+| `src/BitWrite.OcelotConsole.Plugin.Configuration` | Plugin configuration contracts and related support. |
+| `src/BitWrite.OcelotConsole.SDK` | .NET client for automating Control Plane operations. |
+| `src/BitWrite.OcelotConsole.Migration` | Explicit migration and maintenance tooling. |
+| `nodes/ocelot.gateway.node-1` | Gateway Node Host used by the current solution and CI container workflow. |
+| `nodes/ocelot.gateway.node-2`, `node-3` | Additional Gateway Node project/fleet locations. |
+| `Plugins/` | First-party Plugin implementation projects. |
+| `dashboard/` | React operator Dashboard. |
+| `samples/` | Third-party Plugin and SDK-oriented sample projects. |
+| `tests/` | Unit, architecture, Gateway, API, SDK, and integration test projects. |
+| `documents/plugins/` | Canonical Plugin Ecosystem architecture and implementation backlog. |
+| `eng/` | Engineering and package validation scripts. |
+| `BitWrite.OcelotConsole.slnx` | .NET solution entry point. |
+
+The repository layout evolves as implementation progresses. This table describes the major current areas, not a guarantee that every listed project has reached stable release.
+
+## 5. Core domain concepts
+
+| Concept | Meaning |
+| --- | --- |
+| **Route** | Defines how an incoming request is matched and routed through Ocelot. |
+| **Service** | Represents downstream service configuration that can be referenced by Routes. |
+| **Gateway configuration** | Shared Ocelot and Gateway-level settings used to build the standard Ocelot artifact. |
+| **Draft** | Mutable desired configuration before it is captured in a Snapshot. |
+| **Snapshot** | Immutable, validated description of the desired Gateway Release. |
+| **Plugin** | Independently manageable package and primary unit of Plugin installation, activation, configuration, and publication. |
+| **Plugin Manifest** | Declares Plugin identity, package metadata, compatibility, configuration, and Runtime requirements/contributions. |
+| **Plugin Lock** | Records exact Plugin package versions and content digests required by a Snapshot. |
+| **Plugin Execution Plan** | Immutable, validated description of the active Plugins and their effective execution configuration/order. |
+| **Environment** | An isolated deployment scope with one authoritative CurrentVersion pointer. |
+| **Publication** | The immutable registration of one Snapshot as a Release for one Environment. |
+| **CurrentVersion** | The authoritative pointer to the exact Publication selected as the Environment's desired Gateway state. |
+| **Latest Publication** | The most recently created Publication in an Environment's history; it is not necessarily CurrentVersion. |
+| **Gateway Node** | A running Ocelot process that retrieves, verifies, activates, and serves the selected Release. |
+| **Activation result** | A Gateway-reported outcome correlated with the Environment, Snapshot, Publication, and Gateway Node. |
+
+A Snapshot contains the desired runtime artifacts, not every package installed in the ecosystem. Only active Plugins are included. Plugin binaries are stored and distributed separately from Snapshot artifacts.
+
+## 6. Configuration and release lifecycle
+
+The lifecycle separates mutable configuration, immutable release creation, Environment-wide Publication, and per-Node activation.
 
 ```mermaid
 flowchart TD
-    API[BitWrite.OcelotConsole.Api<br/>controllers, DTOs, validators]
-    APP[BitWrite.OcelotConsole.Application<br/>use-case handlers, ports]
-    DOM[BitWrite.OcelotConsole.Domain<br/>aggregates, value objects, domain services]
-    INF[BitWrite.OcelotConsole.Infrastructure<br/>Redis repositories, adapters]
-    DASH[dashboard<br/>React SPA]
-    NODES[nodes/*<br/>Ocelot gateway processes]
-    SDK[BitWrite.OcelotConsole.SDK<br/>C# client]
-    MIG[BitWrite.OcelotConsole.Migration<br/>one-off data migrations]
-    RUN[BitWrite.OcelotConsole.Runtime<br/>runtime adapters]
+    Draft["Draft configuration<br/>Routes · Services · Gateway · Plugins"]
+    Validate["Resolve and validate"]
+    Snapshot["Create immutable Snapshot<br/>Ocelot artifact + Plugin artifacts + Lock"]
+    Publish["Register Publication<br/>for one Environment"]
+    Current["Set Environment CurrentVersion<br/>to exact PublicationId"]
+    Signal["Notification / startup recovery / periodic reconciliation"]
+    Activate["Gateway retrieves and verifies exact artifacts"]
+    Gate["Close Request Gate and drain admitted requests"]
+    Apply["Apply Ocelot config + exact Plugin Execution Plan"]
+    Ack["Acknowledge activation and reopen Gate"]
+    Observe["Observe per-Gateway activation results"]
 
-    DASH --> API
-    SDK --> API
-    API --> APP
-    APP --> DOM
-    INF --> APP
-    INF --> DOM
-    RUN --> INF
-    MIG --> DOM
-    NODES -.->|pub/sub + Redis| INF
-
-    style DOM fill:#8250df,color:#fff
-    style APP fill:#1f6feb,color:#fff
-    style API fill:#0969da,color:#fff
-    style INF fill:#bf8700,color:#fff
+    Draft --> Validate
+    Validate -->|valid| Snapshot
+    Validate -->|invalid| Draft
+    Snapshot --> Publish
+    Publish --> Current
+    Current --> Signal
+    Signal --> Activate
+    Activate --> Gate
+    Gate --> Apply
+    Apply --> Ack
+    Ack --> Observe
 ```
 
-### What each project is for
+### 6.1 Draft to Snapshot
 
-| Project | Responsibility |
-| --- | --- |
-| `Api` | HTTP surface: REST controllers, request/response DTOs, FluentValidation, `X-Environment` enforcement. |
-| `Application` | Use cases as handlers: create/validate/publish/rollback snapshots, CRUD routes & services, gateways, publications, runtime metrics. |
-| `Domain` | The model: `Route`, `Service`, `GlobalConfiguration`, `Snapshot`, `Publication`, `Gateway` aggregates; value objects (`UpstreamPath`, `HttpMethod`, `DownstreamTarget`, `EnvironmentName`, …); domain services that build and validate the Ocelot document. |
-| `Infrastructure` | Redis persistence (environment-scoped keys), canonicalisation, integrity hashing, outbox, adapters. |
-| `SDK` | A C# client (`OcelotConsoleClient`) for automating everything the dashboard does. |
-| `Migration` | One-off migrations (e.g. the route-key migrator), run as a tool. |
-| `Runtime` | Runtime-side adapters used by delivery reporting. |
-| `nodes/*` | The data plane: Ocelot 18 processes that consume published snapshots. |
-| `dashboard` | The operator UI: React 19 + TypeScript + Vite + TanStack Query + Tailwind. |
+1. Operators create or update Routes, Services, Gateway settings, and Plugin configuration through the Dashboard or API.
+2. The Control Plane resolves the effective configuration and validates its structure, references, Ocelot compatibility, Plugin configuration, package identity, and execution-plan consistency.
+3. A valid Snapshot captures the exact desired Release as immutable artifacts.
+4. The generated Ocelot document remains standard Ocelot configuration. Plugin-specific Runtime configuration and the Plugin Execution Plan are represented in separate artifacts.
+5. The Plugin Lock identifies the exact package version and content digest required by each active Plugin.
+6. Snapshot artifacts are hashed and retained as immutable release inputs.
 
-### Data model in one paragraph
+A Snapshot is not a live configuration update. Creating it does not, by itself, change what any Gateway Node serves.
 
-Routes reference services; services hold downstream hosts; global configuration
-holds the settings both share. A **snapshot** is the immutable, hashed capture of
-all of it for one environment. A **publication** is the act of delivering one
-snapshot to a set of gateways, with a status, a timestamp, and — when something
-fails — the reason. Gateways are registered endpoints that can be addressed by a
-publication. Draft flags on routes, services and settings record what has changed
-since the last snapshot.
+### 6.2 Environment-wide Publication
 
----
+A Publication registers one immutable Release for one Environment. Publication and Gateway activation are separate operations.
 
-## The lifecycle
+Important identity rules:
+
+- A Snapshot may be published **at most once per Environment**. The pair `(EnvironmentId, SnapshotId)` is permanently unique for publication admission.
+- The same or equivalent Snapshot content may be published in a different Environment as a separate Environment-scoped identity.
+- A Publication retains its Environment and Snapshot association.
+- `CurrentVersion` stores a direct `PublicationId` reference. Snapshot version, Snapshot ID, and Publication ID are distinct identities and must not be substituted for one another.
+- A newly created Publication normally becomes both the Latest Publication and CurrentVersion.
+- CurrentVersion is authoritative and does not expire. Its retention is independent of historical Snapshot retention.
+- Publication completion does not wait for Gateway Nodes to be online or successfully activated.
+- Gateway inventory and manually selected Node lists do not define the operational activation scope.
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Ready: seal<br/>(validate + hash + store)
-    Ready --> Published: publish<br/>(targets named)
-    Ready --> Archived: archive
-    Published --> Archived: archive
-    Published --> Published: rollback<br/>(a publication of an earlier snapshot)
-    Archived --> [*]
-
-    note right of Ready
-        Immutable from here.
-        Content hash fixed.
-    end note
-    note right of Published
-        What gateways serve.
-        Superseded, never edited.
-    end note
+flowchart LR
+    subgraph History["Environment Publication history"]
+        P1["Publication A<br/>Snapshot A"]
+        P2["Publication B<br/>Snapshot B"]
+        P3["Publication C<br/>Snapshot C<br/>(Latest)"]
+    end
+    CV["CurrentVersion<br/>PublicationId"]
+    P3 -. "normal publication" .-> CV
+    P1 -. "may be selected by rollback" .-> CV
+    CV --> Fleet["Every Gateway Node<br/>in the Environment"]
 ```
 
-**Snapshot versioning is append-only.** A rollback is not an undo — it is a new
-publication of an earlier snapshot, so the history always shows what was served and
-when. Nothing is ever mutated in place.
+The diagram illustrates an important distinction: after a rollback, an older Publication can be CurrentVersion while a newer Publication remains the Latest Publication in history. Gateway reconciliation always follows CurrentVersion.
 
----
+### 6.3 Gateway reconciliation and activation
 
-## What you can rely on
+Every Gateway Node in an Environment must converge to the exact Publication referenced by that Environment's CurrentVersion. This applies to existing, restarted, replaced, and newly added Nodes.
 
-These are enforced by construction, not by convention. Each has a test.
+The current architecture uses three convergence triggers:
 
-| Guarantee | How it is enforced |
+1. **Startup recovery** — a Node checks the authoritative CurrentVersion when it starts.
+2. **Publication notification** — a notification wakes the Node to check the desired state.
+3. **Periodic reconciliation** — a Node checks CurrentVersion periodically, recovering from missed notifications or temporary outages.
+
+All triggers resolve the same exact Publication and share one concurrency-safe activation path. A notification is not itself the source of truth; stale, duplicated, or reordered notifications must not cause a Node to apply an obsolete Release.
+
+Gateway activation status is reported independently from Publication status. An offline Node or a failed activation does not retroactively turn a successfully registered Publication into a failed Publication.
+
+### 6.4 Rollback
+
+Rollback selects an **existing, valid historical Publication** for the same Environment and moves CurrentVersion to that Publication.
+
+Rollback rules:
+
+- The target must already have been published to that Environment.
+- A Snapshot that has never been published to that Environment is not an eligible rollback target.
+- Rollback does not create a new Publication or a duplicate Publication.
+- Rollback does not select individual Gateway Nodes; the entire Environment converges through the normal activation path.
+- The historical Snapshot's exact Ocelot artifact, Plugin Execution Plan, Plugin Lock, package versions, and content digests are restored. Historical artifacts must not be reinterpreted using current Plugin metadata or package versions.
+- The selected historical Publication becomes CurrentVersion even if a newer Publication remains Latest.
+- If rollback-operation history is needed, it is recorded separately from the immutable Publication record.
+
+## 7. Plugin Ecosystem
+
+The Plugin Ecosystem extends Ocelot while keeping Plugin management and execution aligned with the Snapshot and Publication lifecycle.
+
+### 7.1 Plugin package model
+
+A Plugin is the primary independently installable and manageable unit. A Plugin package may contain:
+
+- Runtime implementation (Middleware, Handlers, services, and supporting components).
+- Plugin Manifest and package identity.
+- Configuration schema and defaults.
+- Declared Runtime requirements and contributions.
+- Resources and dependencies needed by the Plugin.
+
+A Plugin may internally compose multiple Middleware components, Handlers, or services. These remain implementation details owned by that Plugin; they are not separately installable or activatable product entities.
+
+Plugins execute in-process in the Gateway. The model assumes trusted package sources and trusted Plugin code. Assembly loading is not a security sandbox.
+
+### 7.2 Plugin groups and activation scopes
+
+Each Plugin belongs to exactly one group:
+
+| Group | Purpose | Configuration scope |
+| --- | --- | --- |
+| **Gateway Plugin** | Gateway-wide infrastructure or behavior, such as telemetry or logging. | Global → Gateway |
+| **ServiceRoute Plugin** | Behavior associated with Services and Routes, such as authentication or rate limiting. | Global → Gateway → Service → Route |
+
+Activation and configuration are related but independent:
+
+- Activation decides whether a Plugin is enabled at an applicable scope.
+- Configuration provides the values consumed by an enabled Plugin.
+- The nearest explicit activation decision in the applicable hierarchy wins.
+- For a ServiceRoute Plugin, Route configuration inherits Service configuration when no Route configuration exists. A Route-level configuration fully replaces the Service-level configuration for the same Plugin; it is not a partial merge.
+- A Plugin's installation status does not activate it.
+- Gateway Nodes do not maintain independent Plugin activation overrides.
+
+### 7.3 Configuration and execution plans
+
+The Control Plane validates the selected Plugin order and produces an immutable, versioned **PluginExecutionPlan**.
+
+The plan contains two independent execution sections:
+
+1. An ordered list of active Gateway Plugins.
+2. A Route.Key-keyed map of fully materialized ServiceRoute Plugin plans. Each Route has its own ordered plan; an empty plan means no ServiceRoute Plugins execute for that Route.
+
+The Control Plane resolves activation, effective configuration, and ordering before publication. Gateway request processing does not rebuild plans, merge configuration, or independently sort Plugins.
+
+Plugin Manifest `Provides` and `Requires` declarations describe generic Runtime facts and requirements. They are metadata used to validate an administrator-selected order; they do not create an independent Provider/Consumer graph or hard-code dependencies on other Plugin IDs. Missing or ambiguous providers and invalid ordering prevent a valid plan from being produced.
+
+**Ocelot and Plugin artifacts remain separate:**
+
+```mermaid
+flowchart TB
+    Source["Desired Gateway and Plugin configuration"]
+    Resolve["Control Plane resolution and validation"]
+    Snapshot["Immutable Snapshot"]
+    Ocelot["Standard ocelot.json"]
+    Plan["PluginExecutionPlan<br/>effective Plugin configuration and order"]
+    Lock["Plugin Lock<br/>exact package versions and digests"]
+    Repository[("Plugin Package Repository")]
+    Node["Gateway Runtime"]
+
+    Source --> Resolve --> Snapshot
+    Snapshot --> Ocelot
+    Snapshot --> Plan
+    Snapshot --> Lock
+    Lock -->|identifies exact package bytes| Repository
+    Ocelot --> Node
+    Plan --> Node
+    Repository -->|verified packages| Node
+```
+
+The Snapshot identifies exact package content; it does not embed Plugin binaries. Gateway Nodes retrieve packages from the configured repository or distribution source and verify their content against the immutable lock before loading them.
+
+### 7.4 Plugin installation, activation, and removal
+
+Installation makes a package version available for configuration. It does not activate or execute the Plugin.
+
+A Plugin becomes part of a Snapshot only when it is active in the effective configuration and appears in the validated Plugin Execution Plan. An installed but inactive Plugin must not appear in the Snapshot or be loaded merely because it is installed or cached.
+
+A package cannot be removed while it is referenced by a Draft or by any retained Snapshot that must remain usable for rollback. Package retention and Snapshot retention therefore need to be managed together.
+
+## 8. Gateway Runtime and request processing
+
+The Gateway Runtime is responsible for retrieving, verifying, loading, initializing, and executing the exact Plugin packages selected by a published Snapshot. It also integrates the generated standard Ocelot configuration with the approved Plugin Execution Plan.
+
+### Atomic Release activation
+
+A Release is the immutable pair of:
+
+- The standard Ocelot configuration generated from one Snapshot.
+- The exact Plugin Execution Plan serialized from that same Snapshot.
+
+The Gateway uses a **Request Gate** in front of the Ocelot request-processing pipeline to ensure a request does not observe a mixed Release.
+
+```mermaid
+sequenceDiagram
+    participant Trigger as Startup / Notification / Reconciliation
+    participant Node as Gateway Node
+    participant Gate as Request Gate
+    participant Ocelot as Ocelot + Plugin Runtime
+    participant Store as Redis / Artifact Store
+
+    Trigger->>Node: Reconcile desired CurrentVersion
+    Node->>Store: Retrieve exact Publication and Snapshot artifacts
+    Store-->>Node: Ocelot artifact, Execution Plan, Plugin Lock
+    Node->>Node: Verify artifact hashes and exact package identity
+    Node->>Store: Retrieve and verify required Plugin packages
+    Node->>Gate: Close admission gate
+    Gate->>Gate: Queue new requests within bounded limits
+    Gate->>Gate: Drain admitted in-flight requests
+    Node->>Ocelot: Apply Ocelot configuration and exact Execution Plan
+    Ocelot-->>Node: Apply / consistency acknowledgement
+    alt Activation succeeds
+        Node->>Gate: Reopen gate
+        Gate-->>Node: Resume queued requests
+    else Activation fails
+        Node->>Ocelot: Restore Last Known-Good Ocelot configuration and plan
+        Ocelot-->>Node: Restoration acknowledgement
+        Node->>Gate: Reopen only after confirmed restoration
+    end
+    Node-->>Trigger: Report activation result
+```
+
+The safety sequence is:
+
+1. Retrieve and verify the Snapshot artifacts and required Plugin packages before changing active state whenever possible.
+2. Close the Request Gate before modifying active Ocelot or Plugin Runtime state.
+3. Queue new requests within a bounded capacity and timeout policy.
+4. Drain requests already admitted under the previous Release.
+5. Apply the Ocelot configuration and the matching immutable Plugin Execution Plan.
+6. Verify that both represent the same Snapshot identity.
+7. Reopen the Gate only after successful activation or confirmed restoration of the previous Last Known-Good Release.
+
+If activation fails, the Gateway retains or restores the previous Release. If restoration cannot be confirmed, the Gate remains closed and the Node reports a critical recovery failure. Streaming and WebSocket connections require an explicit bounded operational policy.
+
+For ServiceRoute Plugins, the Runtime uses the matched Ocelot `Route.Key` to select the already materialized plan for that Route. The existing Route key is the stable dispatch identity; Runtime must not invent a replacement from a Route ID, path, or method. Ocelot Aggregate/parallel processing behavior must be handled safely at the dispatch boundary.
+
+## 9. Architectural guarantees
+
+The following are core architectural invariants. Individual implementation details and completion status are tracked in the canonical architecture and backlog documents.
+
+| Guarantee | Expected behavior |
 | --- | --- |
-| **A served configuration is never hand-editable state** | Nodes subscribe to `ocelot:snapshot:published` / `rolled-back`, which carry a **version**. The node then loads the immutable snapshot from Redis. Editable management keys are never read by a node. |
-| **A snapshot cannot be tampered with** | The document is canonicalised before storage and a SHA-256 hash is computed over the exact string stored. Round-trip integrity is tested. |
-| **Nothing unvalidated is sealed** | Every seal runs route-conflict, service-reference and Ocelot-capability checks (hard failures) plus a `HasContent` warning for an empty configuration — which exists so an operator can deliberately clear a gateway. |
-| **Environments cannot leak into each other** | Every request names its environment (`X-Environment`); every Redis key is environment-scoped (`ocelot:snapshot:{env}:{version}`). A node refuses a notification naming another environment, refuses to start if the current published version belongs to another one, and the API refuses a publication whose body names an environment other than the request's. |
-| **A publication names its targets** | `targetGatewayIds` is required and non-empty; the dashboard sends the gateways registered in that environment. A publication that reached nobody would report success while changing nothing. |
-| **A node never goes dark over a bad publication** | Refuse-and-keep: a notification naming an unreadable snapshot, a snapshot with unreadable content, or a configuration the node cannot serve — all leave the last configuration in place and log the reason. Briefly behind is better than not routing. |
-| **A restarting node does not litter the fleet** | The node registers once and remembers its gateway id in Redis under its name; a gateway deleted from the dashboard is recognised (404) and re-registered. |
-| **Nothing is published by accident** | Publishing asks for confirmation that names the environment, the gateways and the composition; the create step pauses when nothing has changed since the last snapshot (with an explicit *continue anyway* for a deliberate re-seal). |
-| **Every transition is recorded** | Lifecycle transitions, registrations, publications and rollbacks are audit-logged with the operator identity. |
-| **You are never told "it worked" when it did not** | Publications report per-gateway delivery outcomes; the runtime page shows what each gateway is actually serving and what failed. |
+| **Draft isolation** | Gateway Nodes never serve mutable Draft configuration. |
+| **Immutable Snapshot** | A Snapshot's artifacts and hashes identify the exact desired Release. |
+| **Ocelot compatibility** | Generated `ocelot.json` contains standard Ocelot configuration, not BitWrite-only Plugin metadata. |
+| **Exact Plugin identity** | Plugin Lock identifies package versions and content digests; a version string alone is insufficient. |
+| **Environment isolation** | Every Gateway Node follows the CurrentVersion of its own Environment. |
+| **Publication uniqueness** | One Snapshot can have at most one Publication in a given Environment, even after historical artifact retention cleanup. |
+| **Authoritative CurrentVersion** | CurrentVersion points directly to a Publication ID and does not expire. |
+| **Latest/current distinction** | A historical Publication can be current after rollback while a newer Publication remains Latest. |
+| **Fleet-wide convergence** | Every Node converges through startup recovery, notification, and periodic reconciliation; no manual target selection is required. |
+| **Shared activation path** | Concurrent triggers do not perform overlapping unsafe activation. |
+| **Atomic request behavior** | A request is processed against one consistent Ocelot/Plugin Release. |
+| **Last Known-Good protection** | A failed activation does not leave a mixed Release or replace the previous active state with an unverified one. |
+| **Independent activation health** | A Gateway activation failure does not retroactively fail a successfully registered Publication. |
+| **Reliable result processing** | Activation results are correlated to Environment, Snapshot, Publication, and Gateway and support retry/idempotent processing. |
+| **Plugin trust boundary** | Plugins are trusted in-process code; the platform does not claim sandbox isolation. |
 
----
+## 10. Technology stack
 
-## Quick start
+The following versions are taken from the current repository configuration and CI workflow. They may change as the project evolves.
+
+| Area | Technology |
+| --- | --- |
+| Backend and Gateway Host | .NET 10 / C# |
+| API | ASP.NET Core |
+| Gateway engine | Ocelot **20.0.0** |
+| Gateway integration | `BitWrite.OcelotConsole.Gateway.Ocelot` |
+| Shared coordination and persistence | Redis 7 / StackExchange.Redis |
+| Dashboard | React 19, TypeScript, Vite |
+| Dashboard data and routing | TanStack Query, React Router |
+| Dashboard styling and UI | Tailwind CSS 4, Radix UI |
+| .NET tests | xUnit-based test projects in the solution |
+| Dashboard tests | Vitest and Testing Library |
+| CI | GitHub Actions |
+| Containers | Docker / GitHub Container Registry workflow |
+
+**Compatibility note:** Ocelot 20.0.0 is the exact Ocelot package version currently referenced by the Gateway integration and node projects. Do not infer support for other Ocelot releases from this README. Consult the compatibility evidence and architecture documentation before changing the version.
+
+## 11. Repository layout
+
+```text
+.
+├── .github/
+│   └── workflows/                 # CI/CD workflows
+├── BitWrite.OcelotConsole.slnx    # .NET solution
+├── Directory.Build.props          # Shared build/package properties
+├── src/
+│   ├── BitWrite.OcelotConsole.Api/
+│   ├── BitWrite.OcelotConsole.Application/
+│   ├── BitWrite.OcelotConsole.Domain/
+│   ├── BitWrite.OcelotConsole.Infrastructure/
+│   ├── BitWrite.OcelotConsole.Runtime/
+│   ├── BitWrite.OcelotConsole.Gateway.Abstractions/
+│   ├── BitWrite.OcelotConsole.Gateway.Ocelot/
+│   ├── BitWrite.OcelotConsole.Plugin.Abstractions/
+│   ├── BitWrite.OcelotConsole.Plugin.Configuration/
+│   ├── BitWrite.OcelotConsole.SDK/
+│   └── BitWrite.OcelotConsole.Migration/
+├── nodes/
+│   ├── ocelot.gateway.node-1/
+│   ├── ocelot.gateway.node-2/
+│   ├── ocelot.gateway.node-3/
+│   └── README.md
+├── Plugins/                       # First-party Plugin projects
+├── dashboard/                     # React operator Dashboard
+├── samples/                        # Plugin and SDK samples
+├── tests/                          # Unit, architecture, and integration tests
+├── documents/
+│   └── plugins/
+│       ├── BitWrite-Plugin-Ecosystem-Architecture-EN.md
+│       ├── BitWrite-Plugin-Ecosystem-Architecture-FA.md
+│       └── BitWrite-Plugin-Ecosystem-Backlog.md
+├── eng/                            # Engineering scripts
+└── LICENSE
+```
+
+## 12. Getting started
 
 ### Prerequisites
 
-- .NET 10 SDK
-- Node.js 22 LTS (for the dashboard — the version CI runs)
-- Redis 7 (the only infrastructure dependency; CI uses `redis:7-alpine`)
+- .NET 10 SDK.
+- Node.js 22 (the version used by the repository CI workflow).
+- npm.
+- Docker, or a locally installed Redis 7 instance.
+- Git.
 
-### 1. Start Redis
+### 12.1 Clone the repository
 
 ```bash
-docker run -p 6379:6379 redis:7-alpine
+git clone https://github.com/bitwrite-dev/BitWrite-Ocelot-Console.git
+cd BitWrite-Ocelot-Console
 ```
 
-### 2. Run the API
+For day-to-day development, use the repository's active development branch and follow the team's feature-branch workflow.
+
+### 12.2 Start Redis
+
+Using Docker:
+
+```bash
+docker run --name bitwrite-redis -p 6379:6379 -d redis:7-alpine
+```
+
+The API and Gateway Node must be configured to use the same Redis deployment. Do not reuse production Redis data for local development or automated tests.
+
+### 12.3 Restore and build the .NET solution
+
+```bash
+dotnet restore BitWrite.OcelotConsole.slnx
+dotnet build BitWrite.OcelotConsole.slnx
+```
+
+### 12.4 Run the Control Plane API
 
 ```bash
 dotnet run --project src/BitWrite.OcelotConsole.Api --launch-profile http
-# → http://localhost:5039  (Swagger at /swagger)
 ```
 
-Set the connection string if Redis is not on localhost:
+The current HTTP launch profile is configured for local development at `http://localhost:5039`. When available in the active environment, the API's Swagger UI can be opened at:
 
-```bash
-dotnet user-secrets set "ConnectionStrings:Redis" "localhost:6379" \
-  --project src/BitWrite.OcelotConsole.Api
+```text
+http://localhost:5039/swagger
 ```
 
-### 3. Run the dashboard
+Configure the Redis connection through the application's supported configuration provider (for local development, .NET User Secrets or environment variables are recommended). Never commit credentials or connection secrets.
+
+### 12.5 Run the Dashboard
+
+In a second terminal:
 
 ```bash
 cd dashboard
-cp .env.example .env.local      # then set VITE_DEV_API_TARGET if needed
-npm install
-npm run dev                     # → http://localhost:5173
+cp .env.example .env.local
+npm ci
+npm run dev
 ```
 
-The dashboard targets the API through a dev proxy; `.env.example` documents the
-settings (`VITE_API_BASE_URL`, `VITE_API_ENVIRONMENT`, `VITE_DEV_API_TARGET`).
+The Vite development server uses the API proxy configuration documented in `dashboard/.env.example`. The current example targets the local API at `http://localhost:5039` and uses `development` as the Dashboard Environment.
 
-### 4. Run a gateway node
+Open the local Vite URL printed by the development server (normally `http://localhost:5173`).
+
+### 12.6 Run a Gateway Node
+
+In another terminal:
 
 ```bash
 dotnet run --project nodes/ocelot.gateway.node-1
 ```
 
-The node registers itself with the control plane, subscribes to the publication
-channels, and serves whatever is published for its environment. It appears on the
-**Gateways** page, which is what makes it a valid publication target.
+The Node must use the same Redis deployment as the Control Plane and be configured for the intended Environment. Review `nodes/README.md` and the Node's appsettings/launch configuration before running multiple local Nodes; each Node needs a unique identity and, when sharing a host, a distinct listening port.
 
-> **First run?** Create a service, then a route pointing at it, then open
-> **Snapshots → New snapshot**. The wizard shows the resolved configuration as JSON
-> before you seal it, runs the validation rules, and tells you exactly what will be
-> published and to whom.
+A Node with no published Release for its Environment may have no active application configuration. Create and validate the desired configuration, create a Snapshot, and publish it to the Environment before expecting the Node to serve the intended routes.
 
----
+## 13. Build, test, and quality checks
 
-## Usage
+### .NET
 
-### Operator walkthrough
-
-Everything below is available in the dashboard; the [SDK](#using-the-sdk) automates
-the same operations.
-
-#### 1. Define the management state
-
-- **Routes** (`/routes`) — create or edit with the wizard: upstream path and method,
-  downstream service or direct targets, authentication, rate limiting, QoS,
-  caching, load balancing, header and claim transformations. Invalid input is
-  rejected at the form.
-- **Services** (`/services`) — downstream hosts with weights and health; referenced
-  by routes.
-- **Global configuration** (`/global-configuration`) — base URL, request id key,
-  timeouts, rate limiting, QoS, HTTP handler options, service discovery.
-- **Settings** (`/settings`) — the Ocelot version a snapshot is built for and the
-  system limits.
-
-Each edit marks the entity *draft*: it has changed since a snapshot last captured
-it. The create page counts what is pending so you know whether there is anything
-new to seal.
-
-#### 2. Create a snapshot
-
-**Snapshots → New snapshot** is three steps, each one a real server transition:
-
-1. **Select source** — the current management state, with the resolved
-   configuration displayed as JSON (GitHub-dark syntax highlighting) so you read
-   what will be captured, not just counts. If nothing has changed since the last
-   snapshot, the step says so and pauses — with an explicit *continue anyway*.
-2. **Validate** — the API resolves and validates the artifact without storing it:
-   conflicts, references, capabilities, and the content warning.
-3. **Review & create** — the resolved document, its hash, the version it will
-   become, optional label and change summary. Sealing stores an immutable snapshot
-   and clears the draft flags on everything it captured.
-
-#### 3. Publish
-
-From the snapshots list, **Publish** opens a confirmation that names the
-environment, the gateways the publication will reach, and the composition. On
-confirmation the API records the publication and announces the version; the
-publications page (`/publications`) shows history, the current publication per
-environment, and delivery outcomes.
-
-**Rollback** publishes an earlier snapshot again — the history keeps both events.
-
-#### 4. Watch the fleet
-
-- **Runtime** (`/runtime`) — live gateway status, what each gateway is serving,
-  delivery metrics per publication (attempts, successes, failures, grouping of
-  identical failures), and reconcile.
-- **Monitoring** (`/monitoring`) — the operational view over the same data.
-- **Audit** (`/audit`) — every lifecycle transition, who initiated it, and the
-  outcome.
-- **Gateways** (`/gateways`) — registered nodes, their status, and deletion
-  eligibility (a gateway that has been a publication target is history and cannot
-  be deleted).
-
-### Working with environments
-
-Every request names its environment, and the sidebar selector persists the choice
-— the same environment drives the API header, the snapshot you read, and the
-publication you send.
+Restore and build:
 
 ```bash
-# The header every client sends
-curl -H "X-Environment: staging" http://localhost:5039/api/v1/snapshots
+dotnet restore BitWrite.OcelotConsole.slnx
+dotnet build BitWrite.OcelotConsole.slnx --configuration Release
 ```
 
-Environments are isolated end to end: state, snapshots and the current published
-version are all scoped by environment on both sides of the wire, so a staging
-snapshot can never be served by a production node. A node is pointed at an
-environment by configuration:
+Run the complete .NET test suite:
 
 ```bash
-GATEWAY_ENVIRONMENT=staging dotnet run --project nodes/ocelot.gateway.node-1
+dotnet test BitWrite.OcelotConsole.slnx --configuration Release
 ```
 
-### Running a node fleet
+The solution includes focused test projects for API, Application, Domain, Infrastructure, Gateway abstractions, Ocelot integration, Gateway behavior, Plugin abstractions/configuration, SDK, architecture rules, and end-to-end integration.
 
-A node is a small Ocelot 18 process; `nodes/README.md` documents the layout in
-full. Three nodes are one layout and one code path:
+### Dashboard
+
+From the `dashboard/` directory:
 
 ```bash
-# node-1 registers as itself with no settings at all
-dotnet run --project nodes/ocelot.gateway.node-1
-
-# node-2 and node-3, once instantiated from node-1 (see their README checklists)
-dotnet run --project nodes/ocelot.gateway.node-2 --ASPNETCORE_URLS=http://localhost:8082
-dotnet run --project nodes/ocelot.gateway.node-3 --ASPNETCORE_URLS=http://localhost:8083
+npm ci
+npm run lint
+npm run test
+npm run build
 ```
 
-| Setting | Variable | Default | Meaning |
-| --- | --- | --- | --- |
-| `Gateway:Environment` | `GATEWAY_ENVIRONMENT` | `Production` | Which environment's configuration this node serves. Names both the Ocelot file and the Redis keys. |
-| `Gateway:NodeName` | `GATEWAY_NODENAME` | the assembly name | The name it registers as. Must be unique per environment. |
-| `Gateway:ControlPlaneUrl` | — | `http://localhost:5039` | Where the control plane is. Without it the node still takes publications but cannot be published to. |
-| `Gateway:HeartbeatSeconds` | — | `30` | How often it reports that it is alive. |
+Or run the combined local check:
 
-What a node guarantees, in short: it serves the last configuration it could read;
-it never follows another environment's publication; it never serves editable state;
-and a registration problem never stops it routing.
-
-### Using the SDK
-
-```csharp
-var client = new OcelotConsoleClient(new OcelotConsoleClientOptions
-{
-    BaseUrl = "http://localhost:5039",
-    Environment = "production",
-});
-
-// What is pending capture?
-var routes = await client.Routes.ListAsync();
-
-// Seal and publish, end to end
-var preview = await client.Snapshots.PreviewAsync();
-var snapshot = await client.Snapshots.CreateAsync(new PublishSnapshotRequest(/* … */));
-await client.Snapshots.PublishAsync(snapshot.Version, new SnapshotPublishRequest
-{
-    InitiatedBy = "ci-bot",
-    Environment = "production",
-    TargetGatewayIds = gatewayIds,
-});
+```bash
+npm run check
 ```
 
-Every call the dashboard makes is available to automation; the publish request
-carries the environment and the target gateways, for the same reasons the UI does.
+### CI pipeline
 
----
+The GitHub Actions workflow currently performs the following categories of checks:
 
-## HTTP API surface
+1. .NET formatting, analyzers, and build checks.
+2. Dashboard linting.
+3. .NET build and automated tests, with Redis available to integration tests.
+4. Dashboard tests and production build.
+5. Security and dependency scanning.
+6. Docker image build/publish on the configured main-branch workflow.
+7. NuGet package validation and publishing on version tags, subject to release workflow requirements.
 
-Base route `/api/v1`. Every request names its environment with the
-`X-Environment` header.
+A documentation-only change does not require inventing a test result. For code changes, run the focused tests first and the relevant full CI-equivalent checks before opening a PR.
 
-| Area | Endpoints |
+## 14. Documentation and project references
+
+The README is an entry point, not the normative source for every detailed design decision.
+
+| Document | Purpose |
 | --- | --- |
-| Routes | `GET/POST /routes`, `GET/PUT/DELETE /routes/{id}`, `POST /routes/validate`, `POST /routes/{id}/validate`, `GET /routes/{id}/preview` |
-| Services | `GET/POST /services`, `GET/PUT/DELETE /services/{id}`, `GET /services/{id}/routes` |
-| Global configuration | `GET /global-configuration`, `PUT /global-configuration` |
-| Snapshots | `GET /snapshots`, `POST /snapshots`, `POST /snapshots/preview`, `POST /snapshots/validate`, `GET /snapshots/{version}`, `GET /snapshots/{version}/compare`, `POST /snapshots/{version}/clone`, `GET /snapshots/{version}/export`, `POST /snapshots/{version}/publish`, `POST /snapshots/{version}/rollback`, `GET /snapshots/{version}/deployment` |
-| Publications | `GET /publications`, `GET /publications/current`, `GET /publications/history` |
-| Gateways | `GET/POST /gateways`, `PUT /gateways/{id}`, `PATCH /gateways/{id}/status`, `DELETE /gateways/{id}`, `GET /gateways/{id}/deletion-eligibility` |
-| Runtime | `GET /runtime/delivery-metrics`, `GET /runtime/status`, `GET /runtime/gateways`, `GET /runtime/gateways/{id}`, `POST /runtime/reconcile` |
-| Settings | system settings, the Ocelot version catalog |
-| Plugins | plugin catalogue and configuration |
-| Licenses | product licensing (activation, renewal) |
-| Audit | the audit log |
+| [Plugin Ecosystem Architecture (English)](documents/plugins/BitWrite-Plugin-Ecosystem-Architecture-EN.md) | Canonical Plugin architecture, lifecycle, activation scopes, Snapshot artifacts, Gateway Runtime, and approved design decisions. |
+| [Plugin Ecosystem Architecture (Persian)](documents/plugins/BitWrite-Plugin-Ecosystem-Architecture-FA.md) | Persian version of the Plugin Ecosystem architecture. |
+| [Plugin Ecosystem Backlog](documents/plugins/BitWrite-Plugin-Ecosystem-Backlog.md) | Implementation epics, task ownership, dependencies, acceptance criteria, and sequencing. |
+| [Gateway Node Fleet Guide](nodes/README.md) | Current Gateway Node project layout and local fleet guidance. |
+| [Dashboard README](dashboard/README.md) | Dashboard-specific setup and development commands. |
+| [Solution](BitWrite.OcelotConsole.slnx) | .NET solution project membership. |
+| [CI/CD Workflow](.github/workflows/ci-cd.yml) | Automated build, test, security, and release workflow. |
 
-Swagger is enabled on the API in development (`/swagger`).
+When implementation details conflict with an older issue description or historical report, use the current canonical architecture/backlog and the accepted implementation decisions. Do not revive superseded abstractions or compatibility paths simply because they appear in older material.
 
----
+## 15. Development principles and contribution workflow
 
-## Testing
+The project uses explicit feature scope and reviewable changes. Contributors should:
 
-The suite is 857 .NET tests and 494 dashboard tests, and it is structured so that
-each layer's guarantees are tested where they live.
+1. Read the relevant architecture section and current Backlog task before implementation.
+2. Verify the associated GitHub issue and its dependencies; use the canonical Backlog when an older issue body has not yet been synchronized.
+3. Create a focused feature or documentation branch from the intended base branch. Do not implement directly on `develop`.
+4. Keep changes within the task's ownership boundary. Reuse completed foundations rather than implementing a parallel lifecycle or activation path.
+5. Add or update tests for behavior and invariants affected by code changes.
+6. Run the relevant formatting, build, and test checks.
+7. Commit with a clear, scoped message and push the branch.
+8. Open a Pull Request targeting `develop`, describing the scope, design decisions, verification, and any known limitations.
 
-| Layer | What is pinned |
-| --- | --- |
-| Domain | aggregate invariants, lifecycle transitions, draft-state lifecycle, value-object normalisation, reconstitution round-trips |
-| Application | use-case handlers with faked ports: seal, clear-on-snapshot, publish gate, rollback, metrics |
-| Infrastructure | repository round-trips against a mocked Redis, environment isolation, migrations |
-| API | response and request **contracts** against the dashboard's expectations (field names, required fields, the publish body), plus the fresh-install walkthrough over the real HTTP surface |
-| Gateway node | the node hosting the real Ocelot pipeline: routing, reload without restart, refuse-and-keep, registration behaviour |
-| Architecture | the dependency rule between layers |
-| Dashboard | every page's behaviour with a mocked API: the wizard's steps, the publish confirmation, the JSON views, the environment selector's effect on requests |
+### Documentation contribution rules
 
-```bash
-dotnet test                                   # all .NET tests
-cd dashboard && npm test                      # dashboard tests
-cd dashboard && npm run check                 # lint + test + build
-dotnet format --verify-no-changes             # formatting gate
-```
+- Keep the English and Persian Plugin architecture documents aligned when an architectural decision changes.
+- Update the canonical Backlog when task scope, ownership, dependencies, or acceptance criteria change.
+- Distinguish approved decisions from open technical design topics.
+- Do not claim a feature is complete solely because its architecture is documented.
+- Avoid adding version compatibility claims, operational guarantees, or performance numbers without implementation/test evidence.
 
----
+## 16. Roadmap and release readiness
 
-## Repository map
+The project is being delivered incrementally. Its current major workstreams include:
 
-```
-BitWrite.OcelotConsole/
-├── src/
-│   ├── BitWrite.OcelotConsole.Api          # REST control plane
-│   ├── BitWrite.OcelotConsole.Application  # use cases
-│   ├── BitWrite.OcelotConsole.Domain       # aggregates, value objects
-│   ├── BitWrite.OcelotConsole.Infrastructure # Redis persistence
-│   ├── BitWrite.OcelotConsole.Migration     # one-off data migrations
-│   ├── BitWrite.OcelotConsole.Runtime       # runtime adapters
-│   └── BitWrite.OcelotConsole.SDK           # C# client
-├── nodes/
-│   ├── README.md                            # the fleet layout
-│   ├── ocelot.gateway.node-1/               # the working node
-│   ├── ocelot.gateway.node-2/               # placeholder + checklist
-│   └── ocelot.gateway.node-3/               # placeholder + checklist
-├── dashboard/                               # React operator UI
-├── tests/                                   # 8 test projects
-├── .github/workflows/                       # CI: lint, test, build, security scan
-└── LICENSE                                  # Apache 2.0
-```
+- Completing the Plugin package, Manifest, configuration, and SDK foundations.
+- Completing Gateway Runtime Plugin loading, lifecycle, execution, and diagnostics.
+- Completing immutable Snapshot artifact and Plugin Lock handling.
+- Completing Environment-wide Publication, CurrentVersion, Gateway reconciliation, activation results, and historical rollback.
+- Expanding integration coverage across failure, retry, retention, multi-Environment, and multi-Node scenarios.
+- Building operator-facing Plugin management and activation observability in the Dashboard.
+- Completing security, package provenance, compatibility documentation, third-party samples, and release automation.
 
----
+The Plugin Ecosystem backlog defines the authoritative sequencing and acceptance criteria. A feature should be described as production-ready only after its implementation, integration tests, security posture, operational behavior, and release evidence have been reviewed.
 
-## Design decisions worth knowing
-
-- **The notification carries a version, not the configuration.** Pub/Sub is a
-  doorbell, not a source of truth; the node reads the immutable snapshot. A node
-  that served whatever a message contained would serve whatever a message
-  contained.
-- **Snapshots are immutable and hash-verified.** A version is a fact about the
-  past, not a pointer that can be changed later.
-- **Validation runs before the seal, not after.** The preview endpoint exists so
-  an operator can resolve and check an artifact without storing it.
-- **Draft flags are per entity, not per environment.** A snapshot captures the
-  whole state, so one seal clears every flag; an edit re-flags exactly what moved.
-- **Registration is remembered in Redis, keyed by node name.** The register
-  endpoint mints a gateway per call; re-registering on restart would fill the
-  dashboard with dead gateways.
-- **Refuse-and-keep everywhere.** The subscriber, the publisher and the node all
-  prefer the last good state over an empty one, and all say why in the logs.
-- **`HasContent` is a warning, not a failure.** Sealing an empty configuration is
-  how an operator deliberately clears a gateway, so the platform allows it and says
-  what it means.
-
----
-
-## Roadmap
-
-- Node-side contract versioning: snapshots carry `contractVersion` and
-  `minGatewayVersion` so an older node refuses a configuration it cannot serve —
-  with its refusal visible in the publication outcome rather than as a silent
-  outage. (Tracked as an issue.)
-- Affected-routes and affected-gateways views on compare.
-- More delivery telemetry on the runtime page.
-
----
-
-## Contributing and license
-
-Contributions are welcome. The gates that must stay green are the ones CI runs:
-lint, tests on both stacks, build, and `dotnet format --verify-no-changes`.
+## 17. License
 
 This project is licensed under the [Apache License 2.0](LICENSE).
