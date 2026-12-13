@@ -151,6 +151,41 @@ public record SnapshotVersion : ValueObject, IComparable<SnapshotVersion>
     public static implicit operator int(SnapshotVersion v) => v.Value;
 }
 
+public record SnapshotId : ValueObject
+{
+    public Guid Value { get; init; }
+
+    private SnapshotId(Guid value)
+    {
+        Value = value;
+    }
+
+    public static SnapshotId New() => new(Guid.NewGuid());
+
+    public static SnapshotId From(Guid value)
+    {
+        if (value == Guid.Empty)
+            throw new DomainException("SnapshotId cannot be empty", "INVALID_SNAPSHOT_ID");
+        return new SnapshotId(value);
+    }
+
+    public static SnapshotId From(string value)
+    {
+        if (!Guid.TryParse(value, out var guid))
+            throw new DomainException($"Invalid SnapshotId format: {value}", "INVALID_SNAPSHOT_ID_FORMAT");
+        return From(guid);
+    }
+
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        yield return Value;
+    }
+
+    public override string ToString() => Value.ToString();
+
+    public static implicit operator Guid(SnapshotId id) => id.Value;
+}
+
 public record PublicationId : ValueObject
 {
     public Guid Value { get; init; }

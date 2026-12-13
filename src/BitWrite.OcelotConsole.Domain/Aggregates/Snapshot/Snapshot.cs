@@ -15,6 +15,7 @@ public class Snapshot
     private readonly List<DomainEvent> _domainEvents = new();
     private readonly List<ValidationResult> _validationResults = new();
 
+    public SnapshotId Id { get; private set; } = null!;
     public SnapshotVersion Version { get; private set; } = null!;
     public SnapshotStatus Status { get; private set; } = SnapshotStatus.Ready;
     public ConfigurationHash Hash { get; private set; } = default!;
@@ -57,6 +58,7 @@ public class Snapshot
 
         var snapshot = new Snapshot
         {
+            Id = SnapshotId.New(),
             Version = version,
             Status = SnapshotStatus.Ready,
             Hash = hash,
@@ -100,7 +102,8 @@ public class Snapshot
         DateTimeOffset? publishedAt = null,
         DateTimeOffset? archivedAt = null,
         IReadOnlyList<ValidationResult>? validationResults = null,
-        SnapshotArtifactSet? artifacts = null)
+        SnapshotArtifactSet? artifacts = null,
+        SnapshotId? id = null)
     {
         if (string.IsNullOrWhiteSpace(content))
             throw new DomainException("Snapshot content cannot be empty", "EMPTY_SNAPSHOT_CONTENT");
@@ -112,6 +115,7 @@ public class Snapshot
 
         var instance = new Snapshot
         {
+            Id = id ?? SnapshotId.New(),
             Version = version,
             Status = status,
             Hash = hash,
