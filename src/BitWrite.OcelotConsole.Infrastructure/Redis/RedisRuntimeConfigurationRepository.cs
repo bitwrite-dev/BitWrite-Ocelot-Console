@@ -13,6 +13,18 @@ public class RedisRuntimeConfigurationRepository : IRuntimeConfigurationReposito
 {
     private readonly IDatabase _database;
 
+    private const string SelectCurrentScript = """
+        local current = redis.call('GET', KEYS[1])
+        local desired = ARGV[1]
+        local expected = ARGV[2]
+        if current == desired then return 2 end
+        if (not current and expected == '') or current == expected then
+          redis.call('SET', KEYS[1], desired)
+          return 1
+        end
+        return 0
+        """;
+
     public RedisRuntimeConfigurationRepository(IConnectionMultiplexer connectionMultiplexer)
     {
         _database = connectionMultiplexer.GetDatabase();
@@ -62,5 +74,28 @@ public class RedisRuntimeConfigurationRepository : IRuntimeConfigurationReposito
     {
         var value = await GetCurrentVersionAsync(environment, cancellationToken);
         return Guid.TryParse(value, out var id) ? PublicationId.From(id) : null;
+    }
+
+    public async Task<CurrentPublicationSelection> TrySelectCurrentPublicationAsync(
+        string environment,
+        PublicationId? expected,
+        PublicationId desired,
+        CancellationToken cancellationToken = default)
+    {
+        var env = EnvironmentName.From(environment);
+        var result = await _database.ScriptEvaluateAsync(
+            SelectCurrentScript,
+            [RedisKeyHelper.RuntimeCurrent(env)],
+            [
+                desired.Value.ToString(),
+                expected?.Value.ToString() ?? string.Empty,
+            ]);
+
+        return (long)result switch
+        {
+            1 => CurrentPublicationSelection.Selected,
+            2 => CurrentPublicationSelection.AlreadyCurrent,
+            _ => CurrentPublicationSelection.Conflict,
+        };
     }
 }
