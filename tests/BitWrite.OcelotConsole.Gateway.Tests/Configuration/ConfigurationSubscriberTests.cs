@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -65,7 +66,8 @@ public class ConfigurationSubscriberTests : IDisposable
     private ConfigurationSubscriber Subscriber { get; }
 
     private ConfigurationSubscriber CreateSubscriber(
-        IOcelotConfigurationActivation? activation = null) =>
+        IOcelotConfigurationActivation? activation = null,
+        GatewayReleaseVerifier? releaseVerifier = null) =>
         new(
             _multiplexer.Object,
             new OcelotConfigurationWriter(_directory, "Production"),
@@ -77,7 +79,7 @@ public class ConfigurationSubscriberTests : IDisposable
                     ["Gateway:NodeName"] = "test-gateway",
                 })
                 .Build(),
-            new GatewayReleaseVerifier(),
+            releaseVerifier ?? new GatewayReleaseVerifier(),
             _holder,
             new RequestGateOptions(_gate, RequestGate.DefaultDrainTimeout),
             _cache,
@@ -106,9 +108,13 @@ public class ConfigurationSubscriberTests : IDisposable
     /// A snapshot document with a complete, self-consistent artifact set, in the
     /// PE-05.01 persisted shape.
     /// </summary>
-    private static string SnapshotDocument(string version, string content)
+    private static string SnapshotDocument(
+        string version,
+        string content,
+        string? extensionsOverride = null,
+        string? pluginLock = null)
     {
-        const string extensions =
+        var extensions = extensionsOverride ??
             """{"kind":"bitwrite.extensions","plan":{"contractVersion":1,"gatewayDeploymentId":"gw","gatewayPlugins":[],"serviceRoutePlans":{}}}""";
 
         var ocelotDigest = Digest(content);
@@ -120,7 +126,7 @@ public class ConfigurationSubscriberTests : IDisposable
              "artifacts":[
                {"fileName":"ocelot.json","sha256":"{{ocelotDigest}}","byteLength":{{System.Text.Encoding.UTF8.GetByteCount(content)}}},
                {"fileName":"bitwrite.extensions.json","sha256":"{{extensionsDigest}}","byteLength":{{System.Text.Encoding.UTF8.GetByteCount(extensions)}}}],
-             "plugins":[]}
+             "plugins":{{pluginLock ?? "[]"}}}
             """;
 
         return JsonSerializer.Serialize(new
@@ -412,6 +418,17 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
+    public async Task StartupRecoveryLoadsCurrentVersionForALateJoiningGateway()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+
+        await Subscriber.LoadCurrentAsync(CancellationToken.None);
+
+        _cache.Current!.Release.SnapshotVersion.Should().Be("2");
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+    }
+
+    [Fact]
     public async Task PeriodicReconciliationUsesTheSameActivationPath()
     {
         StoredSnapshot("2", VersionedContent("v2"));
@@ -509,15 +526,96 @@ public class ConfigurationSubscriberTests : IDisposable
         root.GetProperty("Version").GetString().Should().Be("2");
     }
 
+    [Fact]
+    public async Task ReconciliationFollowsARolledBackCurrentVersionOlderThanLatest()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        _db.Setup(d => d.StringGetAsync(
+                "ocelot:runtime:current:production",
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync(PublicationIdFor("2"));
+
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        _cache.Current!.Release.SnapshotVersion.Should().Be("2");
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+    }
+
+    [Fact]
+    public async Task IncompatibleHistoricalReleaseIsRejectedAndThePreviousReleaseRemainsActive()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        const string historicalExtensions =
+            """{"kind":"bitwrite.extensions","schemaVersion":"1.0","plan":{"contractVersion":1,"gatewayDeploymentId":"gw","gatewayPlugins":[{"pluginId":"plugin-a","packageVersion":"1.0.0","contentDigest":"sha256:old","configuration":null}],"serviceRoutePlans":{}}}""";
+        const string historicalLock =
+            """[{"pluginId":"plugin-a","packageVersion":"1.0.0","contentDigest":"sha256:old"}]""";
+        StoredSnapshot("3", VersionedContent("v3"), extensions: historicalExtensions, pluginLock: historicalLock);
+
+        var activationResults = new List<string>();
+        _db.Setup(d => d.StringGetAsync(
+                "ocelot:gateway:registration:production:test-gateway",
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
+        _db.Setup(d => d.ListRightPushAsync(
+                It.IsAny<RedisKey>(),
+                It.IsAny<RedisValue>(),
+                It.IsAny<When>(),
+                It.IsAny<CommandFlags>()))
+            .Callback<RedisKey, RedisValue, When, CommandFlags>((_, value, _, _) =>
+                activationResults.Add(value.ToString()!))
+            .ReturnsAsync(1);
+
+        var catalog = RuntimePluginCatalog.Create(
+        [
+            new TestRuntimePlugin(new PluginManifest
+            {
+                ManifestVersion = "1.0",
+                Id = "plugin-a",
+                Name = "plugin-a",
+                Version = "2.0.0",
+                Publisher = "BitWrite Tests",
+                PackageDigest = "sha256:new",
+                Group = PluginGroup.ServiceRoute,
+                Compatibility = new PluginCompatibility
+                {
+                    MinimumBitWriteVersion = "1.0.0",
+                    SupportedTargetFrameworks = ["net10.0"],
+                    SupportedOcelotVersions = ["20.0.0"],
+                },
+            }),
+        ]);
+        var subscriber = CreateSubscriber(releaseVerifier: new GatewayReleaseVerifier(catalog));
+
+        await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        activationResults.Should().Contain(result =>
+            result.Contains("PLUGIN_VERSION_MISMATCH", StringComparison.Ordinal));
+    }
+
     private static string VersionedContent(string host) =>
         $$"""{"globalConfiguration":{"baseUrl":"http://{{host}}:5000","requestIdKey":"X-Request-Id"},"routes":[]}""";
 
-    private void StoredSnapshot(string version, string content, string environment = "production")
+    private void StoredSnapshot(
+        string version,
+        string content,
+        string environment = "production",
+        string? extensions = null,
+        string? pluginLock = null)
     {
         var publicationId = PublicationIdFor(version);
 
         _db.Setup(d => d.StringGetAsync($"ocelot:snapshot:{environment}:{version}", It.IsAny<CommandFlags>()))
-            .ReturnsAsync(SnapshotDocument(version, content));
+            .ReturnsAsync(SnapshotDocument(version, content, extensions, pluginLock));
         _db.Setup(d => d.StringGetAsync("ocelot:runtime:current:production", It.IsAny<CommandFlags>()))
             .ReturnsAsync(publicationId);
         _db.Setup(d => d.HashGetAllAsync($"ocelot:publication:{publicationId}", It.IsAny<CommandFlags>()))
@@ -568,6 +666,16 @@ public class ConfigurationSubscriberTests : IDisposable
             TimeSpan timeout,
             CancellationToken cancellationToken = default) =>
             _callback(expected);
+    }
+
+    private sealed class TestRuntimePlugin(PluginManifest manifest) : IRuntimePlugin
+    {
+        public PluginManifest Manifest { get; } = manifest;
+
+        public ValueTask<RuntimeOperationResult> ConfigureAsync(
+            RuntimePluginRegistrationContext context,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult(RuntimeOperationResult.NoOp);
     }
 
     /// <summary>Host-owned middleware used to prove release-specific chains.</summary>
