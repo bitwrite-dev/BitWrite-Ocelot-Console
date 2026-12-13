@@ -1,10 +1,12 @@
 using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Publication;
+using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using FluentAssertions;
 using Moq;
 using StackExchange.Redis;
@@ -101,11 +103,20 @@ public class PublishSnapshotCommandHandlerTests
         var environment = EnvironmentName.From("production");
         var verifier = new IntegrityVerifier();
         const string content = """{"GlobalConfiguration":{},"Routes":[]}""";
+        var artifacts = SnapshotArtifactFactory.Create(
+            content,
+            PluginExecutionPlan.Create(
+                PluginExecutionPlan.CurrentContractVersion,
+                "gateway-deployment-1",
+                [],
+                []),
+            new SnapshotManifestContext("1", "dashboard"));
         var target = Snapshot.Create(
             content,
             verifier.ComputeHash(content),
             SnapshotVersion.From(2),
-            "dashboard");
+            "dashboard",
+            artifacts: artifacts);
         var older = DomainPublication.Start(
             environment,
             target.Id,
@@ -121,23 +132,19 @@ public class PublishSnapshotCommandHandlerTests
 
         _snapshots.Setup(repository => repository.GetAsync(target.Version, It.IsAny<CancellationToken>()))
             .ReturnsAsync(target);
-        _snapshots.Setup(repository => repository.UpdateAsync(target, It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
         _publications.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([newer, older]);
-        _publications.Setup(repository => repository.GetLatestAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(newer);
-        _database.Setup(database => database.StringSetAsync(
-                It.IsAny<RedisKey>(),
-                It.IsAny<RedisValue>(),
-                It.IsAny<TimeSpan?>(),
-                It.IsAny<bool>(),
-                It.IsAny<When>(),
-                It.IsAny<CommandFlags>()))
-            .ReturnsAsync(true);
-        var multiplexer = new Mock<IConnectionMultiplexer>();
-        multiplexer.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
-            .Returns(_database.Object);
+        var runtime = new Mock<IRuntimeConfigurationRepository>();
+        runtime.Setup(repository => repository.GetCurrentPublicationAsync(
+                environment.Value,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newer.Id);
+        runtime.Setup(repository => repository.TrySelectCurrentPublicationAsync(
+                environment.Value,
+                newer.Id,
+                older.Id,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CurrentPublicationSelection.Selected);
         var distributedLock = new Mock<IDistributedLock>();
         distributedLock.Setup(lockService => lockService.AcquireAsync(
                 It.IsAny<string>(),
@@ -150,24 +157,24 @@ public class PublishSnapshotCommandHandlerTests
         var handler = new RollbackSnapshotCommandHandler(
             _snapshots.Object,
             _publications.Object,
-            _gateways.Object,
             verifier,
             distributedLock.Object,
             _publisher,
             _dispatcher,
-            multiplexer.Object);
+            runtime.Object);
 
         var selected = await handler.HandleAsync(
             new RollbackSnapshotCommand("2", "dashboard", environment, Reason: "restore"));
 
         selected.Should().Be(older.Id);
-        _database.Verify(database => database.StringSetAsync(
-            "ocelot:runtime:current:production",
-            older.Id.Value.ToString(),
-            It.IsAny<TimeSpan?>(),
-            It.IsAny<bool>(),
-            It.IsAny<When>(),
-            It.IsAny<CommandFlags>()), Times.Once);
+        runtime.Verify(repository => repository.TrySelectCurrentPublicationAsync(
+            environment.Value,
+            newer.Id,
+            older.Id,
+            It.IsAny<CancellationToken>()), Times.Once);
+        _snapshots.Verify(repository => repository.UpdateAsync(
+            It.IsAny<Snapshot>(),
+            It.IsAny<CancellationToken>()), Times.Never);
         _publications.Verify(repository => repository.AddAsync(
             It.IsAny<DomainPublication>(),
             It.IsAny<CancellationToken>()), Times.Never);

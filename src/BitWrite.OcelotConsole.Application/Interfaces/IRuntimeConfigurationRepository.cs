@@ -38,4 +38,21 @@ public interface IRuntimeConfigurationRepository
     Task<PublicationId?> GetCurrentPublicationAsync(
         string environment,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects a Publication only while CurrentVersion still matches the value
+    /// the caller based its decision on.
+    /// </summary>
+    Task<CurrentPublicationSelection> TrySelectCurrentPublicationAsync(
+        string environment,
+        PublicationId? expected,
+        PublicationId desired,
+        CancellationToken cancellationToken = default);
+}
+
+public enum CurrentPublicationSelection
+{
+    Selected,
+    AlreadyCurrent,
+    Conflict,
 }

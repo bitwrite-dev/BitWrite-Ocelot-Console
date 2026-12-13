@@ -276,12 +276,11 @@ public class SnapshotArtifactIntegrityTests
         var handler = new RollbackSnapshotCommandHandler(
             repository.Object,
             Mock.Of<IPublicationRepository>(),
-            Mock.Of<IGatewayRepository>(),
             new DomainIntegrityVerifierAdapter(),
             FailedLock(),
             Mock.Of<IRedisPublisher>(),
             Mock.Of<IDomainEventDispatcher>(),
-            Mock.Of<StackExchange.Redis.IConnectionMultiplexer>());
+            Mock.Of<IRuntimeConfigurationRepository>());
 
         var act = () => handler.HandleAsync(new RollbackSnapshotCommand(
             "1", "tester", EnvironmentName.From("development")));
@@ -304,12 +303,11 @@ public class SnapshotArtifactIntegrityTests
         var handler = new RollbackSnapshotCommandHandler(
             repository.Object,
             Mock.Of<IPublicationRepository>(),
-            gateways.Object,
             new DomainIntegrityVerifierAdapter(),
             FailedLock(),
             Mock.Of<IRedisPublisher>(),
             Mock.Of<IDomainEventDispatcher>(),
-            Mock.Of<StackExchange.Redis.IConnectionMultiplexer>());
+            Mock.Of<IRuntimeConfigurationRepository>());
 
         var act = () => handler.HandleAsync(new RollbackSnapshotCommand(
             "1", "tester", EnvironmentName.From("development")));

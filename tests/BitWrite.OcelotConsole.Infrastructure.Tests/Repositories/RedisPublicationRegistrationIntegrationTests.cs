@@ -254,6 +254,32 @@ public class RedisPublicationRegistrationIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ConcurrentCurrentVersionSelectionsCannotBothCommit()
+    {
+        var runtime = new RedisRuntimeConfigurationRepository(_redis);
+        var original = Track(PublicationId.New());
+        var first = Track(PublicationId.New());
+        var second = Track(PublicationId.New());
+        await runtime.SetCurrentPublicationAsync(_environment.Value, original);
+
+        var results = await Task.WhenAll(
+            runtime.TrySelectCurrentPublicationAsync(_environment.Value, original, first),
+            runtime.TrySelectCurrentPublicationAsync(_environment.Value, original, second));
+
+        results.Should().ContainSingle(result => result == CurrentPublicationSelection.Selected);
+        results.Should().ContainSingle(result => result == CurrentPublicationSelection.Conflict);
+        var current = await runtime.GetCurrentPublicationAsync(_environment.Value);
+        current.Should().BeOneOf(first, second);
+
+        var stale = await runtime.TrySelectCurrentPublicationAsync(
+            _environment.Value,
+            original,
+            current == first ? second : first);
+        stale.Should().Be(CurrentPublicationSelection.Conflict);
+        (await runtime.GetCurrentPublicationAsync(_environment.Value)).Should().Be(current);
+    }
+
+    [Fact]
     public async Task RegisteringCurrentIsAtomicAndRepeatedRegistrationConflicts()
     {
         var snapshotId = Track(SnapshotId.New());
