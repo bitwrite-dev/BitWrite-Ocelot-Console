@@ -84,37 +84,21 @@ public class PublishSnapshotCommandHandler
                 string.Join("; ", artifactVerification.Errors));
         }
 
-        // 4. Get target gateways
-        var targetGatewayIds = command.TargetGatewayIds?.Select(GatewayId.From).ToList()
-            ?? (await _gatewayRepository.GetAllAsync(cancellationToken)).Select(g => g.Id).ToList();
-
-        if (targetGatewayIds.Count == 0)
-        {
-            throw new InvalidOperationException("No target gateways available for publication");
-        }
-
-        // 4.5. Every target gateway has to be in the environment the publication is for.
-        //
-        // A publication is for one environment and is delivered to the gateways that
-        // serve it. Handing a production publication to a development gateway would
-        // put production's routes behind a development name, and neither side would
-        // report it — the gateway would simply start serving the wrong environment.
-        var gateways = await _gatewayRepository.GetAllAsync(cancellationToken);
-        var mismatched = gateways
-            .Where(gateway => targetGatewayIds.Contains(gateway.Id))
-            .Where(gateway => gateway.Environment != command.Environment)
-            .ToList();
-
-        if (mismatched.Count > 0)
+        if (snapshot.Id is null)
         {
             throw new InvalidOperationException(
-                $"Publication is for environment '{command.Environment}' but these gateways serve another: " +
-                string.Join(", ", mismatched.Select(g => g.Id.Value.ToString())));
+                $"Snapshot {snapshotVersion} has no explicit SnapshotId and cannot be published until it is migrated.");
         }
+
+        // 4. TargetGatewayIds is retained only as non-operational audit metadata.
+        // Environment-wide activation follows CurrentVersion and never this list.
+        var targetGatewayIds = command.TargetGatewayIds?
+            .Select(GatewayId.From)
+            .ToList() ?? [];
 
         // 5. Acquire publish lock
         var lockResult = await _distributedLock.AcquireAsync(
-            $"publish:{snapshotVersion}",
+            $"publish:{command.Environment.Value.ToLowerInvariant()}:{snapshot.Id.Value}",
             TimeSpan.FromMinutes(5),
             TimeSpan.FromSeconds(30),
             cancellationToken: cancellationToken);
@@ -126,45 +110,74 @@ public class PublishSnapshotCommandHandler
 
         try
         {
-            // 6. Create Publication aggregate
+            // 6. Create the Environment-wide Publication.
             var publication = DomainPublication.Start(
+                command.Environment,
+                snapshot.Id,
                 snapshotVersion,
                 command.InitiatedBy,
                 targetGatewayIds,
                 command.CorrelationId);
 
-            // 7. Persist Publication
-            await _publicationRepository.AddAsync(publication, cancellationToken);
+            // 7. Atomically claim uniqueness, persist the Publication, and select it
+            // as CurrentVersion. No partial registration is observable.
+            publication.Complete();
+            var registration = await _publicationRepository.RegisterCurrentAsync(
+                publication,
+                cancellationToken);
+            var recovered = false;
+            var registeredPublicationId = publication.Id;
 
-            // 8. Atomic: Set ocelot:runtime:current:{env} = version (via Redis SET key)
-            var db = _connectionMultiplexer.GetDatabase();
-            await db.StringSetAsync(
-                $"ocelot:runtime:current:{command.Environment.Value.ToLowerInvariant()}",
-                snapshotVersion.Value.ToString());
+            if (registration.Outcome == PublicationRegistrationOutcome.Conflict)
+            {
+                if (registration.PublicationId is not { } existing)
+                {
+                    throw new InvalidOperationException(
+                        $"Snapshot {snapshotVersion} could not be registered in environment {command.Environment.Value}: {registration.Reason}");
+                }
 
-            // 9. Redis Pub/Sub: Notify gateways of new version
+                var recovery = await _publicationRepository.RecoverCurrentAsync(
+                    existing,
+                    command.Environment,
+                    snapshot.Id,
+                    cancellationToken);
+
+                if (recovery.Outcome != PublicationRegistrationOutcome.Recovered)
+                {
+                    throw new InvalidOperationException(
+                        $"Snapshot {snapshotVersion} already has publication {existing} in environment {command.Environment.Value}: {recovery.Reason}");
+                }
+
+                recovered = true;
+                registeredPublicationId = existing;
+            }
+
+            // 8. Wake Gateways; the payload is a hint and never overrides CurrentVersion.
             await _redisPublisher.PublishAsync(
                 "ocelot:snapshot:published",
                 new
                 {
                     Version = snapshotVersion.Value.ToString(),
                     Environment = command.Environment.Value,
-                    PublicationId = publication.Id.Value.ToString()
+                    SnapshotId = snapshot.Id.Value.ToString(),
+                    PublicationId = registeredPublicationId.Value.ToString()
                 },
                 cancellationToken);
 
-            // 9.5. Mark publication as completed
-            publication.Complete();
-            await _publicationRepository.UpdateAsync(publication, cancellationToken);
-
-            // 9.6. Mark snapshot as Published
-            snapshot.Publish();
-            await _snapshotRepository.UpdateAsync(snapshot, cancellationToken);
-
-            // 10. Raise domain events
-            foreach (var domainEvent in publication.DomainEvents)
+            // 9. Mark snapshot as Published
+            if (snapshot.Status != SnapshotStatus.Published)
             {
-                await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
+                snapshot.Publish();
+                await _snapshotRepository.UpdateAsync(snapshot, cancellationToken);
+            }
+
+            // 10. Raise domain events only for a registration this call performed.
+            if (!recovered)
+            {
+                foreach (var domainEvent in publication.DomainEvents)
+                {
+                    await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
+                }
             }
 
             // 11. Raise audit event
@@ -172,8 +185,8 @@ public class PublishSnapshotCommandHandler
                 command.InitiatedBy,
                 "PublishSnapshot",
                 "Publication",
-                publication.Id.Value.ToString(),
-                "Started"
+                registeredPublicationId.Value.ToString(),
+                recovered ? "Recovered" : "Started"
             );
             await _eventDispatcher.DispatchAsync(auditEvent, cancellationToken);
 
@@ -181,16 +194,17 @@ public class PublishSnapshotCommandHandler
             var integrationEvent = new SnapshotPublishedIntegrationEvent(snapshotVersion, DateTimeOffset.UtcNow);
             await _eventDispatcher.DispatchAsync(integrationEvent, cancellationToken);
 
-            return publication.Id;
+            return registeredPublicationId;
         }
-        catch
+        finally
         {
-            // Release lock on failure
             if (lockResult.LockId != null)
             {
-                await _distributedLock.ReleaseAsync($"publish:{snapshotVersion}", lockResult.LockId, cancellationToken);
+                await _distributedLock.ReleaseAsync(
+                    $"publish:{command.Environment.Value.ToLowerInvariant()}:{snapshot.Id.Value}",
+                    lockResult.LockId,
+                    cancellationToken);
             }
-            throw;
         }
     }
 }

@@ -42,11 +42,16 @@ public static class RedisKeyHelper
     public const string GatewayActivationResults = "ocelot:gateway:activation:results";
     public const string LockConfiguration = "ocelot:lock:configuration";
 
+    public static string DistributedLock(string resource) => $"lock:{resource}";
+
     public static string Gateway(GatewayId id) => $"ocelot:gateway:{id.Value}";
     public static string Service(ServiceId id, EnvironmentName environment) => $"ocelot:service:{environment.Value}:{id.Value}";
     public static string Route(RouteId id, EnvironmentName environment) => $"ocelot:route:{environment.Value}:{id.Value}";
     public static string Snapshot(SnapshotVersion version, EnvironmentName environment) => $"ocelot:snapshot:{environment.Value}:{version.Value}";
     public static string Publication(PublicationId id) => $"ocelot:publication:{id.Value}";
+    public static string IndexPublications(EnvironmentName environment) => $"ocelot:index:publications:{environment.Value}";
+    public static string PublicationSnapshotUniqueness(EnvironmentName environment, SnapshotId snapshotId) =>
+        $"ocelot:index:publication-snapshot:{environment.Value}:{snapshotId.Value}";
     public static string Plugin(PluginId id) => $"ocelot:plugin:{id.Value}";
     public static string RuntimeInstance(GatewayId id) => $"ocelot:runtime:gateway:{id.Value}";
     /// <summary>

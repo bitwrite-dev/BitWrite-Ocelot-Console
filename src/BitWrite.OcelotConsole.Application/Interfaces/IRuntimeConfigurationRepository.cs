@@ -23,4 +23,19 @@ public interface IRuntimeConfigurationRepository
     Task<string?> GetCurrentVersionAsync(
         string environment,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sets the authoritative CurrentVersion pointer to the exact Publication.
+    /// </summary>
+    Task SetCurrentPublicationAsync(
+        string environment,
+        PublicationId publicationId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the authoritative CurrentVersion Publication id for an environment.
+    /// </summary>
+    Task<PublicationId?> GetCurrentPublicationAsync(
+        string environment,
+        CancellationToken cancellationToken = default);
 }
