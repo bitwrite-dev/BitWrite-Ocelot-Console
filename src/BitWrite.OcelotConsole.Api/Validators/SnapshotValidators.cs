@@ -29,8 +29,6 @@ public class SnapshotPublishRequestValidator : AbstractValidator<SnapshotPublish
             .NotEmpty()
             .MaximumLength(100);
 
-        RuleFor(x => x.TargetGatewayIds)
-            .NotEmpty();
     }
 }
 

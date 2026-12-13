@@ -9,5 +9,10 @@ public interface IRuntimeInstanceRepository
     Task<List<RuntimeInstance>> GetAllAsync(CancellationToken cancellationToken = default);
     Task AddAsync(RuntimeInstance runtimeInstance, CancellationToken cancellationToken = default);
     Task UpdateAsync(RuntimeInstance runtimeInstance, CancellationToken cancellationToken = default);
+    Task<bool> UpdateIfLockOwnedAsync(
+        RuntimeInstance runtimeInstance,
+        string lockKey,
+        string lockId,
+        CancellationToken cancellationToken = default);
     Task DeleteAsync(GatewayId id, CancellationToken cancellationToken = default);
 }

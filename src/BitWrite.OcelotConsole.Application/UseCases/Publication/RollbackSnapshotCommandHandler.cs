@@ -79,35 +79,15 @@ public class RollbackSnapshotCommandHandler
                 string.Join("; ", artifactVerification.Errors));
         }
 
-        // 3. Get target gateways
-        var targetGatewayIds = command.TargetGatewayIds?.Select(GatewayId.From).ToList()
-            ?? (await _gatewayRepository.GetAllAsync(cancellationToken)).Select(g => g.Id).ToList();
-
-        if (targetGatewayIds.Count == 0)
-        {
-            throw new InvalidOperationException("No target gateways available for rollback");
-        }
-
-        // 3.5. Every target gateway has to be in the environment the rollback is for.
-        // A rollback is for one environment and is delivered to the gateways that serve
-        // it; handing it to a gateway in another environment would put one
-        // environment's routes behind another environment's name.
-        var gateways = await _gatewayRepository.GetAllAsync(cancellationToken);
-        var mismatched = gateways
-            .Where(gateway => targetGatewayIds.Contains(gateway.Id))
-            .Where(gateway => gateway.Environment != command.Environment)
-            .ToList();
-
-        if (mismatched.Count > 0)
+        if (targetSnapshot.Id is null)
         {
             throw new InvalidOperationException(
-                $"Rollback is for environment '{command.Environment}' but these gateways serve another: " +
-                string.Join(", ", mismatched.Select(g => g.Id.Value.ToString())));
+                $"Target snapshot {targetVersion} has no explicit SnapshotId and cannot be rolled back until it is migrated.");
         }
 
         // 4. Acquire rollback lock
         var lockResult = await _distributedLock.AcquireAsync(
-            $"rollback:{targetVersion}",
+            $"rollback:{command.Environment.Value.ToLowerInvariant()}:{targetSnapshot.Id.Value}",
             TimeSpan.FromMinutes(5),
             TimeSpan.FromSeconds(30),
             cancellationToken: cancellationToken);
@@ -119,38 +99,51 @@ public class RollbackSnapshotCommandHandler
 
         try
         {
-            // 5. Get current active publication (if any)
+            // 5. A rollback selects an existing Publication; it never creates one.
+            var publications = await _publicationRepository.GetAllAsync(cancellationToken);
+            var matching = publications
+                .Where(publication => publication.Environment == command.Environment)
+                .Where(publication => publication.SnapshotId == targetSnapshot.Id)
+                .ToList();
+
+            if (matching.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"Snapshot {targetVersion} has never been published in environment {command.Environment.Value}; rollback cannot create a Publication.");
+            }
+
+            if (matching.Count > 1)
+            {
+                throw new InvalidOperationException(
+                    $"Snapshot {targetVersion} has more than one Publication in environment {command.Environment.Value}; operator resolution is required.");
+            }
+
+            var publication = matching[0];
             var currentPublication = await _publicationRepository.GetLatestAsync(cancellationToken);
 
-            // 6. Create Publication aggregate for rollback
-            var publication = DomainPublication.Start(
-                targetVersion,
-                command.InitiatedBy,
-                targetGatewayIds,
-                command.CorrelationId);
-
-            // Mark as rollback context
-            publication.Rollback(targetVersion, command.Reason);
-
             // Also mark target snapshot as rolled back
-            targetSnapshot.Rollback(currentPublication != null ? currentPublication.SnapshotVersion : targetVersion, command.CorrelationId);
+            targetSnapshot.Rollback(currentPublication?.SnapshotVersion ?? targetVersion, command.CorrelationId);
 
             // Persist snapshot with rollback event
             await _snapshotRepository.UpdateAsync(targetSnapshot, cancellationToken);
 
-            // 7. Persist Publication
-            await _publicationRepository.AddAsync(publication, cancellationToken);
-
-            // 8. Atomic: Set ocelot:runtime:current:{env} = targetVersion (via Redis SET key)
+            // 6. Select the existing Publication as CurrentVersion.
             var db = _connectionMultiplexer.GetDatabase();
             await db.StringSetAsync(
                 $"ocelot:runtime:current:{command.Environment.Value.ToLowerInvariant()}",
-                targetVersion.Value.ToString());
+                publication.Id.Value.ToString());
 
-            // 9. Redis Pub/Sub: Notify gateways of rollback
+            // 7. Redis Pub/Sub: Notify gateways of rollback
             await _redisPublisher.PublishAsync(
                 "ocelot:snapshot:rolled-back",
-                new { Version = targetVersion.Value.ToString(), PublicationId = publication.Id.Value.ToString(), Reason = command.Reason, Environment = command.Environment.Value },
+                new
+                {
+                    Version = targetVersion.Value.ToString(),
+                    SnapshotId = publication.SnapshotId.Value.ToString(),
+                    PublicationId = publication.Id.Value.ToString(),
+                    Reason = command.Reason,
+                    Environment = command.Environment.Value
+                },
                 cancellationToken);
 
             // 10. Raise domain events
@@ -177,14 +170,15 @@ public class RollbackSnapshotCommandHandler
 
             return publication.Id;
         }
-        catch
+        finally
         {
-            // Release lock on failure
             if (lockResult.LockId != null)
             {
-                await _distributedLock.ReleaseAsync($"rollback:{targetVersion}", lockResult.LockId, cancellationToken);
+                await _distributedLock.ReleaseAsync(
+                    $"rollback:{command.Environment.Value.ToLowerInvariant()}:{targetSnapshot.Id.Value}",
+                    lockResult.LockId,
+                    cancellationToken);
             }
-            throw;
         }
     }
 }

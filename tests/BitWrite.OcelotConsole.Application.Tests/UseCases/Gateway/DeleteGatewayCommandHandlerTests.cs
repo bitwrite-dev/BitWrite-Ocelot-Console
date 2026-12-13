@@ -185,4 +185,28 @@ internal class RecordingPublicationRepository : IPublicationRepository
 
     public Task UpdateAsync(Publication publication, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
+
+    public Task<bool> UpdateIfLockOwnedAsync(
+        Publication publication,
+        string lockKey,
+        string lockId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<PublicationId?> TryAddAsync(
+        Publication publication,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<PublicationRegistrationResult> RegisterCurrentAsync(
+        Publication publication,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<PublicationRegistrationResult> RecoverCurrentAsync(
+        PublicationId publicationId,
+        EnvironmentName environment,
+        SnapshotId snapshotId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
 }

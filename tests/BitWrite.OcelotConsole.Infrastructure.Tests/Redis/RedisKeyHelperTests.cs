@@ -97,6 +97,42 @@ public class RedisKeyHelperTests
     }
 
     [Fact]
+    public void ActivationResultQueues_AreEnvironmentScoped()
+    {
+        var production = EnvironmentName.From("production");
+
+        RedisKeyHelper.GatewayActivationResults(Development)
+            .Should().Be("ocelot:gateway:activation:results:development");
+        RedisKeyHelper.GatewayActivationProcessing(Development)
+            .Should().Be("ocelot:gateway:activation:processing:development");
+        RedisKeyHelper.GatewayActivationDeadLetter(Development)
+            .Should().Be("ocelot:gateway:activation:dead-letter:development");
+
+        RedisKeyHelper.GatewayActivationResults(production)
+            .Should().NotBe(RedisKeyHelper.GatewayActivationResults(Development));
+        RedisKeyHelper.GatewayActivationProcessing(production)
+            .Should().NotBe(RedisKeyHelper.GatewayActivationProcessing(Development));
+        RedisKeyHelper.GatewayActivationDeadLetter(production)
+            .Should().NotBe(RedisKeyHelper.GatewayActivationDeadLetter(Development));
+    }
+
+    [Fact]
+    public void PublicationUniqueness_IsEnvironmentAndSnapshotScopedAndIndependentOfPublicationRetention()
+    {
+        var snapshotId = SnapshotId.New();
+        var production = RedisKeyHelper.PublicationSnapshotUniqueness(
+            EnvironmentName.From("production"), snapshotId);
+        var development = RedisKeyHelper.PublicationSnapshotUniqueness(
+            EnvironmentName.From("development"), snapshotId);
+
+        production.Should().Be($"ocelot:index:publication-snapshot:production:{snapshotId.Value}");
+        development.Should().NotBe(production);
+        production.Should().NotContain(PublicationId.New().Value.ToString());
+        RedisKeyHelper.IndexPublications(EnvironmentName.From("production"))
+            .Should().Be("ocelot:index:publications:production");
+    }
+
+    [Fact]
     public void IndexServiceRoutes_ShouldGenerateCorrectKey()
     {
         var serviceId = ServiceId.New();

@@ -30,14 +30,20 @@ public class RedisDeliveryAttemptRepositoryTests
     {
         var mux = new Mock<IConnectionMultiplexer>();
         mux.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(_db.Object);
-        Repository = new RedisDeliveryAttemptRepository(mux.Object);
+        Repository = new RedisDeliveryAttemptRepository(
+            mux.Object,
+            TestEnvironment.Context());
     }
 
     private IDeliveryAttemptRepository Repository { get; }
 
     private void Stored(params string[] documents) =>
         _db.Setup(d => d.ListRangeAsync(
-                RedisKeyHelper.GatewayActivationResults, It.IsAny<long>(), It.IsAny<long>(),
+                RedisKeyHelper.GatewayActivationResults(
+                    BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From(
+                        TestEnvironment.Default)),
+                It.IsAny<long>(),
+                It.IsAny<long>(),
                 It.IsAny<CommandFlags>()))
             .ReturnsAsync(documents.Select(document => (RedisValue)document).ToArray());
 

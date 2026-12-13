@@ -62,6 +62,12 @@ public class ExecutePublicationCommandHandler
             throw new InvalidOperationException($"Publication is not in pending status (current: {publication.Status})");
         }
 
+        if (publication.Environment != command.Environment)
+        {
+            throw new InvalidOperationException(
+                $"Publication belongs to environment '{publication.Environment}' but the command is for '{command.Environment}'.");
+        }
+
         // 2. Get the snapshot
         var snapshotVersion = publication.SnapshotVersion;
         var snapshot = await _snapshotRepository.GetAsync(snapshotVersion, cancellationToken);
@@ -92,7 +98,7 @@ public class ExecutePublicationCommandHandler
 
         // 4. Acquire publish lock
         var lockResult = await _distributedLock.AcquireAsync(
-            $"publish:{snapshot.Version.Value}",
+            $"publish:{command.Environment.Value.ToLowerInvariant()}:{snapshot.Id.Value}",
             TimeSpan.FromMinutes(5),
             TimeSpan.FromSeconds(30),
             cancellationToken: cancellationToken);
@@ -109,10 +115,10 @@ public class ExecutePublicationCommandHandler
             // We just need to ensure it's persisted with gateway states
             await _publicationRepository.UpdateAsync(publication, cancellationToken);
 
-            // 6. Atomic: Set ocelot:runtime:current:{env} = version
-            await _runtimeConfigurationRepository.SetCurrentVersionAsync(
+            // 6. Atomic: point CurrentVersion at this exact Publication.
+            await _runtimeConfigurationRepository.SetCurrentPublicationAsync(
                 command.Environment.Value.ToLowerInvariant(),
-                snapshot.Version.Value.ToString(),
+                publication.Id,
                 cancellationToken);
 
             // 6.5. Redis Pub/Sub: Notify gateways of new version
@@ -122,6 +128,7 @@ public class ExecutePublicationCommandHandler
                 {
                     Version = snapshot.Version.Value.ToString(),
                     Environment = command.Environment.Value,
+                    SnapshotId = publication.SnapshotId.Value.ToString(),
                     PublicationId = publication.Id.Value.ToString()
                 },
                 cancellationToken);
@@ -236,12 +243,17 @@ public class ExecutePublicationCommandHandler
                 // Ignore Redis errors in catch block
             }
 
-            // Release lock on failure
+            throw;
+        }
+        finally
+        {
             if (lockResult.LockId != null)
             {
-                await _distributedLock.ReleaseAsync($"publish:{snapshot.Version.Value}", lockResult.LockId, cancellationToken);
+                await _distributedLock.ReleaseAsync(
+                    $"publish:{command.Environment.Value.ToLowerInvariant()}:{snapshot.Id.Value}",
+                    lockResult.LockId,
+                    cancellationToken);
             }
-            throw;
         }
     }
 }

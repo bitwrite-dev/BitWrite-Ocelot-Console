@@ -23,7 +23,7 @@ public class RedisDistributedLock : IDistributedLock
         CancellationToken cancellationToken = default)
     {
         var db = _connectionMultiplexer.GetDatabase();
-        var lockKey = $"lock:{resource}";
+        var lockKey = RedisKeyHelper.DistributedLock(resource);
         var lockId = Guid.NewGuid().ToString();
         var timeout = waitTimeout ?? TimeSpan.FromSeconds(30);
         var interval = retryInterval ?? TimeSpan.FromMilliseconds(100);
@@ -50,7 +50,7 @@ public class RedisDistributedLock : IDistributedLock
     public async Task ReleaseAsync(string resource, string lockId, CancellationToken cancellationToken = default)
     {
         var db = _connectionMultiplexer.GetDatabase();
-        var lockKey = $"lock:{resource}";
+        var lockKey = RedisKeyHelper.DistributedLock(resource);
 
         // Use Lua script to ensure atomic check-and-delete
         var script = @"

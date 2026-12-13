@@ -47,14 +47,12 @@ public class CreatePublicationCommandHandler
             throw new InvalidOperationException($"Snapshot {snapshotVersion} not found");
         }
 
-        // 1.5. Check for existing pending publication for the same snapshot (dedupe)
-        var existingPublications = await _publicationRepository.GetAllAsync(cancellationToken);
-        var pendingForSameSnapshot = existingPublications
-            .FirstOrDefault(p => p.SnapshotVersion == snapshotVersion && p.Status == PublicationStatus.Pending);
-        if (pendingForSameSnapshot != null)
+        if (snapshot.Id is null)
         {
-            throw new InvalidOperationException($"A publication for snapshot {snapshotVersion} is already pending (publication {pendingForSameSnapshot.Id}). Cancel it first or wait for it to complete.");
+            throw new InvalidOperationException(
+                $"Snapshot {snapshotVersion} has no explicit SnapshotId and cannot be published until it is migrated.");
         }
+
         // 2. Verify status allows publishing (Ready or Published)
         if (snapshot.Status != SnapshotStatus.Ready && snapshot.Status != SnapshotStatus.Published)
         {
@@ -81,43 +79,30 @@ public class CreatePublicationCommandHandler
                 string.Join("; ", artifactVerification.Errors));
         }
 
-        // 4. Get target gateways
-        var targetGatewayIds = command.TargetGatewayIds?.Select(GatewayId.From).ToList()
-            ?? (await _gatewayRepository.GetAllAsync(cancellationToken)).Select(g => g.Id).ToList();
+        // 4. TargetGatewayIds is audit metadata only; activation is Environment-wide.
+        var targetGatewayIds = command.TargetGatewayIds?.Select(GatewayId.From).ToList() ?? [];
 
-        if (targetGatewayIds.Count == 0)
-        {
-            throw new InvalidOperationException("No target gateways available for publication");
-        }
-
-        // 5. Verify gateway environment matches publication environment
-        var gateways = await _gatewayRepository.GetAllAsync(cancellationToken);
-        var mismatched = gateways
-            .Where(gateway => targetGatewayIds.Contains(gateway.Id))
-            .Where(gateway => gateway.Environment != command.Environment)
-            .ToList();
-
-        if (mismatched.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Publication is for environment '{command.Environment}' but these gateways serve another: " +
-                string.Join(", ", mismatched.Select(g => g.Id.Value.ToString())));
-        }
-
-        // 6. Create Publication aggregate (but don't execute yet)
+        // 5. Create Publication aggregate (but don't execute yet)
         var publication = DomainPublication.Start(
+            command.Environment,
+            snapshot.Id,
             snapshotVersion,
             command.InitiatedBy,
             targetGatewayIds,
             command.CorrelationId);
 
-        // 7. Persist Publication (status = Pending)
-        await _publicationRepository.AddAsync(publication, cancellationToken);
+        // 6. Atomically claim the permanent (Environment, Snapshot) association.
+        var existing = await _publicationRepository.TryAddAsync(publication, cancellationToken);
+        if (existing is not null)
+        {
+            throw new InvalidOperationException(
+                $"Snapshot {snapshotVersion} already has publication {existing} in environment {command.Environment.Value}.");
+        }
 
-        // 8. Return response for review
+        // 7. Return response for review
         var gatewayProgress = targetGatewayIds.Select(id => new GatewayProgressResponse(
             GatewayId: id.Value.ToString(),
-            GatewayName: gateways.First(g => g.Id == id).Name,
+            GatewayName: id.Value.ToString(),
             Status: "Pending",
             ReceivedAt: null,
             ValidatedAt: null,

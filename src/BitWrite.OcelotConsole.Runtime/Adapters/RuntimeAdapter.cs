@@ -29,6 +29,9 @@ public class RuntimeAdapter : BackgroundService
     private SnapshotVersion? _currentVersion;
     private SnapshotVersion? _lastKnownGoodVersion;
     private string? _lastKnownGoodConfig;
+    private string? _currentPublicationId;
+    private readonly SemaphoreSlim _activationLock = new(1, 1);
+
 
     public RuntimeAdapter(
         IConnectionMultiplexer connectionMultiplexer,
@@ -112,12 +115,7 @@ public class RuntimeAdapter : BackgroundService
     {
         try
         {
-            var notification = System.Text.Json.JsonSerializer.Deserialize<VersionNotification>(message);
-            if (notification != null && int.TryParse(notification.Version, out var versionInt))
-            {
-                var version = SnapshotVersion.From(versionInt);
-                await ApplySnapshotAsync(version, cancellationToken);
-            }
+            await ConvergeAsync(cancellationToken);
         }
         catch (Exception ex)
         {
@@ -129,12 +127,7 @@ public class RuntimeAdapter : BackgroundService
     {
         try
         {
-            var notification = System.Text.Json.JsonSerializer.Deserialize<RollbackNotification>(message);
-            if (notification != null && int.TryParse(notification.Version, out var versionInt))
-            {
-                var version = SnapshotVersion.From(versionInt);
-                await ApplySnapshotAsync(version, cancellationToken);
-            }
+            await ConvergeAsync(cancellationToken);
         }
         catch (Exception ex)
         {
@@ -144,31 +137,108 @@ public class RuntimeAdapter : BackgroundService
 
     private async Task ReconcileAsync(CancellationToken cancellationToken)
     {
-        // Poll current version from Redis
-        var db = _connectionMultiplexer.GetDatabase();
-        // Spelled as a string rather than left implicit: .NET 10 added the UTF8
-        // TryParse overloads, and a RedisValue converts to both a string and a
-        // ReadOnlySpan&lt;byte&gt;, so the call became ambiguous.
-        var currentVersionStr = await db.StringGetAsync(RedisKeyHelper.RuntimeCurrent(BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From(_environment)));
-        var currentVersion = currentVersionStr.IsNullOrEmpty ? null : (string?)currentVersionStr;
-
-        if (currentVersion != null && int.TryParse(currentVersion, out var versionInt))
-        {
-            var version = SnapshotVersion.From(versionInt);
-
-            if (_currentVersion != version)
-            {
-                _logger.LogInformation("Version change detected: {CurrentVersion} -> {NewVersion}", _currentVersion, version);
-                await ApplySnapshotAsync(version, cancellationToken);
-            }
-        }
-
-        // Update heartbeat
+        await ConvergeAsync(cancellationToken);
         await UpdateHeartbeatAsync(cancellationToken);
     }
 
-    private async Task ApplySnapshotAsync(SnapshotVersion version, CancellationToken cancellationToken)
+    private async Task ConvergeAsync(CancellationToken cancellationToken)
     {
+        await _activationLock.WaitAsync(cancellationToken);
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var publicationRepository =
+                scope.ServiceProvider.GetRequiredService<IPublicationRepository>();
+            var desired = await ResolveCurrentPublicationAsync(
+                publicationRepository,
+                cancellationToken);
+
+            if (desired is null)
+                return;
+
+            if (string.Equals(_currentPublicationId, desired.PublicationId, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            _logger.LogInformation(
+                "Converging on Publication {PublicationId} for Snapshot {Version}",
+                desired.PublicationId,
+                desired.Version);
+
+            await ApplySnapshotAsync(desired, cancellationToken);
+        }
+        finally
+        {
+            _activationLock.Release();
+        }
+    }
+
+    private async Task<DesiredPublication?> ResolveCurrentPublicationAsync(
+        IPublicationRepository publicationRepository,
+        CancellationToken cancellationToken)
+    {
+        var db = _connectionMultiplexer.GetDatabase();
+        var environment = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From(_environment);
+        var currentKey = RedisKeyHelper.RuntimeCurrent(environment);
+        var stored = await db.StringGetAsync(currentKey);
+
+        if (stored.IsNullOrEmpty)
+            return null;
+
+        var raw = stored.ToString();
+        await db.KeyPersistAsync(currentKey);
+
+        if (Guid.TryParse(raw, out var directId))
+        {
+            return await ReadPublicationAsync(
+                publicationRepository,
+                BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PublicationId.From(directId),
+                environment,
+                cancellationToken);
+        }
+
+        _logger.LogWarning(
+            "CurrentVersion {Value} is not a direct PublicationId; version-only pointers are not migrated in this development line",
+            raw);
+        return null;
+    }
+
+    private async Task<DesiredPublication?> ReadPublicationAsync(
+        IPublicationRepository publicationRepository,
+        BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PublicationId publicationId,
+        BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName environment,
+        CancellationToken cancellationToken)
+    {
+        var publication = await publicationRepository.GetAsync(publicationId, cancellationToken);
+        if (publication is null)
+        {
+            _logger.LogWarning("CurrentVersion references Publication {PublicationId}, which is not readable", publicationId);
+            return null;
+        }
+
+        if (publication.Environment != environment)
+        {
+            _logger.LogError(
+                "Publication {PublicationId} belongs to environment {PublicationEnvironment} but this runtime serves {Environment}",
+                publicationId,
+                publication.Environment,
+                environment);
+            return null;
+        }
+
+        return ToDesired(publication);
+    }
+
+    private static DesiredPublication ToDesired(
+        BitWrite.OcelotConsole.Domain.Aggregates.Publication.Publication publication) =>
+        new(
+            publication.Id.Value.ToString(),
+            publication.SnapshotId.Value.ToString(),
+            publication.Environment.Value,
+            publication.SnapshotVersion.Value);
+
+    private async Task ApplySnapshotAsync(DesiredPublication desired, CancellationToken cancellationToken)
+    {
+        var version = SnapshotVersion.From(desired.Version);
         var retryCount = 0;
         const int maxRetries = 3;
 
@@ -269,6 +339,7 @@ public class RuntimeAdapter : BackgroundService
 
                 // 6. Update current version
                 _currentVersion = version;
+                _currentPublicationId = desired.PublicationId;
 
                 // 7. Update RuntimeInstance state
                 using var scope2 = _scopeFactory.CreateScope();
@@ -285,7 +356,7 @@ public class RuntimeAdapter : BackgroundService
                 await runtimeInstanceRepository.UpdateAsync(runtimeInstance, cancellationToken);
 
                 // 8. Report activation result
-                await ReportActivationResultAsync(version, true, null, cancellationToken);
+                await ReportActivationResultAsync(desired, true, null, cancellationToken);
 
                 _logger.LogInformation("Successfully applied snapshot version {Version}", version);
                 return;
@@ -300,7 +371,7 @@ public class RuntimeAdapter : BackgroundService
                 {
                     // Rollback to known-good version
                     await RollbackToKnownGoodAsync(cancellationToken);
-                    await ReportActivationResultAsync(version, false, ex.Message, cancellationToken);
+                    await ReportActivationResultAsync(desired, false, ex.Message, cancellationToken);
                     return;
                 }
 
@@ -336,20 +407,26 @@ public class RuntimeAdapter : BackgroundService
         }
     }
 
-    private async Task ReportActivationResultAsync(SnapshotVersion version, bool success, string? error, CancellationToken cancellationToken)
+    private async Task ReportActivationResultAsync(DesiredPublication desired, bool success, string? error, CancellationToken cancellationToken)
     {
         var db = _connectionMultiplexer.GetDatabase();
         var result = new
         {
             GatewayId = _gatewayId.Value.ToString(),
-            Version = version.Value.ToString(),
+            EnvironmentId = desired.Environment,
+            SnapshotId = desired.SnapshotId,
+            PublicationId = desired.PublicationId,
+            Version = desired.Version.ToString(),
             Success = success,
             Error = error,
             Timestamp = DateTimeOffset.UtcNow
         };
 
         var json = System.Text.Json.JsonSerializer.Serialize(result);
-        await db.ListRightPushAsync(RedisKeyHelper.GatewayActivationResults, json);
+        await db.ListRightPushAsync(
+            RedisKeyHelper.GatewayActivationResults(
+                BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From(_environment)),
+            json);
     }
 
     private async Task UpdateHeartbeatAsync(CancellationToken cancellationToken)
@@ -378,6 +455,9 @@ public class RuntimeAdapter : BackgroundService
         return new List<string>();
     }
 
-    private record VersionNotification(string Version, string PublicationId);
-    private record RollbackNotification(string Version, string PublicationId, string Reason);
+    private sealed record DesiredPublication(
+        string PublicationId,
+        string SnapshotId,
+        string Environment,
+        int Version);
 }

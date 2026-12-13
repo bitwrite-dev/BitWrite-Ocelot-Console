@@ -16,10 +16,14 @@ namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 public class RedisDeliveryAttemptRepository : IDeliveryAttemptRepository
 {
     private readonly IDatabase _database;
+    private readonly IEnvironmentContext _environmentContext;
 
-    public RedisDeliveryAttemptRepository(IConnectionMultiplexer connectionMultiplexer)
+    public RedisDeliveryAttemptRepository(
+        IConnectionMultiplexer connectionMultiplexer,
+        IEnvironmentContext environmentContext)
     {
         _database = connectionMultiplexer.GetDatabase();
+        _environmentContext = environmentContext;
     }
 
     public async Task<IReadOnlyList<DeliveryAttempt>> GetRecentAsync(
@@ -30,7 +34,7 @@ public class RedisDeliveryAttemptRepository : IDeliveryAttemptRepository
         // most recent are at the end. Reading all of it would make this endpoint
         // slower every week it is left alone.
         var documents = await _database.ListRangeAsync(
-            RedisKeyHelper.GatewayActivationResults, -limit, -1);
+            RedisKeyHelper.GatewayActivationResults(_environmentContext.Current), -limit, -1);
 
         var attempts = new List<DeliveryAttempt>(documents.Length);
 

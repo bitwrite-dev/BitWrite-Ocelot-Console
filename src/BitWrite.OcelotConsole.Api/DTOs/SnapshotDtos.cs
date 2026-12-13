@@ -131,15 +131,14 @@ public record SnapshotCompareResponse(
 /// so. The controller additionally refuses the request when it disagrees with the
 /// environment the request itself was sent for.
 ///
-/// Gateway ids are GUIDs, so they are strings: the handler resolves each one with
-/// <c>GatewayId.From</c>, which rejects anything that is not a GUID. An empty list
-/// is rejected rather than read as "every gateway", because a publication that
-/// reached nobody would report success while changing nothing.
+/// Gateway ids are GUIDs, so they are strings. They are retained only as
+/// non-operational audit metadata: activation scope is the Environment and is
+/// resolved from CurrentVersion.
 /// </remarks>
 public record SnapshotPublishRequest(
     [Required] string InitiatedBy,
     [Required] string Environment,
-    [Required] string[] TargetGatewayIds
+    string[]? TargetGatewayIds = null
 );
 
 /// <summary>

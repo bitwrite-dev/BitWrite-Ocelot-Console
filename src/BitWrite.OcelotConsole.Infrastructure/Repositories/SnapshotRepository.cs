@@ -53,7 +53,11 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
                 .ToList(),
             document.Artifacts is null
                 ? null
-                : ReadArtifacts(document.Artifacts));
+                : ReadArtifacts(document.Artifacts),
+            string.IsNullOrWhiteSpace(document.Id)
+                ? throw new InvalidOperationException(
+                    $"Snapshot {document.Version} in environment {Environment.Value} has no SnapshotId; data from earlier development versions is not migrated.")
+                : SnapshotId.From(document.Id));
     }
 
     public async Task<Snapshot?> GetLatestAsync(CancellationToken cancellationToken = default)
@@ -92,6 +96,7 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
         var key = RedisKeyHelper.Snapshot(snapshot.Version, Environment);
         var document = new SnapshotDocument
         {
+            Id = snapshot.Id.Value.ToString(),
             Version = snapshot.Version.Value,
             Hash = snapshot.Hash.Value,
             Content = snapshot.Content,
@@ -134,6 +139,7 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
 
     private sealed class SnapshotDocument
     {
+        public string Id { get; set; } = string.Empty;
         public int Version { get; set; }
         public string Hash { get; set; } = string.Empty;
         public string Content { get; set; } = string.Empty;

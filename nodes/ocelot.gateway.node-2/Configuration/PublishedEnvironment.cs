@@ -72,8 +72,17 @@ public sealed class PublishedEnvironment
     /// <summary>Where the published snapshot for this environment is stored.</summary>
     public string SnapshotKey(string version) => $"ocelot:snapshot:{KeySegment}:{version}";
 
-    /// <summary>Where the current published version for this environment is stored.</summary>
+    /// <summary>Where the current desired Publication for this environment is stored.</summary>
     public string RuntimeCurrentKey() => $"ocelot:runtime:current:{KeySegment}";
+
+    /// <summary>Where one immutable Publication record is stored.</summary>
+    public string PublicationKey(string publicationId) => $"ocelot:publication:{publicationId}";
+
+    /// <summary>The Environment's Publication history index.</summary>
+    public string PublicationIndexKey() => $"ocelot:index:publications:{KeySegment}";
+
+    /// <summary>Where this Environment's activation results are reported.</summary>
+    public string ActivationResultsKey() => $"ocelot:gateway:activation:results:{KeySegment}";
 
     /// <summary>
     /// Whether a notification names this node's environment.

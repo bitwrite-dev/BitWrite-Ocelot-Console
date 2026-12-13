@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 
@@ -15,6 +16,8 @@ public class Publication
     private readonly Dictionary<GatewayId, GatewayDeploymentState> _gatewayStates = new();
 
     public PublicationId Id { get; private set; } = null!;
+    public EnvironmentName Environment { get; private set; } = null!;
+    public SnapshotId SnapshotId { get; private set; } = null!;
     public SnapshotVersion SnapshotVersion { get; private set; } = null!;
     public SnapshotVersion? RolledBackToVersion { get; private set; }
     public PublicationStatus Status { get; private set; } = PublicationStatus.Pending;
@@ -29,30 +32,31 @@ public class Publication
     private Publication() { }
 
     /// <summary>
-    /// Factory method to start a new publication.
+    /// Factory method to start a new Environment-wide publication.
     /// </summary>
     public static Publication Start(
+        EnvironmentName environment,
+        SnapshotId snapshotId,
         SnapshotVersion snapshotVersion,
         string initiatedBy,
-        IReadOnlyList<GatewayId> targetGateways,
+        IReadOnlyList<GatewayId>? targetGateways = null,
         string correlationId = "")
     {
         if (string.IsNullOrWhiteSpace(initiatedBy))
             throw new DomainException("Initiated by cannot be empty", "INVALID_INITIATED_BY");
 
-        if (targetGateways == null || targetGateways.Count == 0)
-            throw new DomainException("Publication must have at least one target gateway", "NO_TARGET_GATEWAYS");
-
         var publication = new Publication
         {
             Id = PublicationId.New(),
+            Environment = environment,
+            SnapshotId = snapshotId,
             SnapshotVersion = snapshotVersion,
             Status = PublicationStatus.Pending,
             InitiatedBy = initiatedBy.Trim(),
             StartedAt = DateTimeOffset.UtcNow
         };
 
-        foreach (var gatewayId in targetGateways)
+        foreach (var gatewayId in targetGateways ?? [])
         {
             publication._gatewayStates[gatewayId] = new GatewayDeploymentState
             {
@@ -63,6 +67,24 @@ public class Publication
 
         publication.AddDomainEvent(new PublicationStarted(publication.Id, snapshotVersion));
         return publication;
+    }
+
+    public static Publication Start(
+        SnapshotVersion snapshotVersion,
+        string initiatedBy,
+        IReadOnlyList<GatewayId> targetGateways,
+        string correlationId = "")
+    {
+        if (targetGateways == null || targetGateways.Count == 0)
+            throw new DomainException("Publication must have at least one target gateway", "NO_TARGET_GATEWAYS");
+
+        return Start(
+            EnvironmentName.From("development"),
+            SnapshotId.New(),
+            snapshotVersion,
+            initiatedBy,
+            targetGateways,
+            correlationId);
     }
 
     /// <summary>
@@ -162,7 +184,13 @@ public class Publication
         SnapshotVersion snapshotVersion,
         string initiatedBy,
         DateTimeOffset startedAt,
-        string correlationId = "")
+        string correlationId = "",
+        EnvironmentName? environment = null,
+        SnapshotId? snapshotId = null,
+        PublicationStatus? status = null,
+        DateTimeOffset? completedAt = null,
+        string? failureReason = null,
+        SnapshotVersion? rolledBackToVersion = null)
     {
         if (id is null)
             throw new DomainException("Publication id is required", "INVALID_PUBLICATION_ID");
@@ -173,10 +201,15 @@ public class Publication
         return new Publication
         {
             Id = id,
+            Environment = environment ?? EnvironmentName.From("development"),
+            SnapshotId = snapshotId ?? SnapshotId.New(),
             SnapshotVersion = snapshotVersion,
-            Status = PublicationStatus.Pending,
+            Status = status ?? PublicationStatus.Pending,
             InitiatedBy = initiatedBy.Trim(),
             StartedAt = startedAt,
+            CompletedAt = completedAt,
+            FailureReason = failureReason,
+            RolledBackToVersion = rolledBackToVersion,
         };
     }
 
@@ -217,6 +250,56 @@ public class Publication
         CompletedAt = DateTimeOffset.UtcNow;
 
         AddDomainEvent(new PublicationCompleted(Id));
+    }
+
+    /// <summary>
+    /// Records a Gateway Node's successful activation independently of Publication status.
+    /// </summary>
+    public void RecordGatewayActivationSucceeded(GatewayId gatewayId, string correlationId = "")
+    {
+        if (!_gatewayStates.TryGetValue(gatewayId, out var state))
+        {
+            state = new GatewayDeploymentState { GatewayId = gatewayId };
+            _gatewayStates[gatewayId] = state;
+        }
+
+        if (state.Status == "Healthy")
+            return;
+
+        state.Status = "Healthy";
+        state.ReceivedAt ??= DateTimeOffset.UtcNow;
+        state.ValidatedAt ??= DateTimeOffset.UtcNow;
+        state.AppliedAt ??= DateTimeOffset.UtcNow;
+        state.HealthyAt ??= DateTimeOffset.UtcNow;
+        state.IsValid = true;
+
+        if (Status == PublicationStatus.Pending)
+        {
+            CheckCompletion();
+        }
+    }
+
+    /// <summary>
+    /// Records a Gateway Node activation failure without changing Publication status.
+    /// </summary>
+    public void RecordGatewayActivationFailed(
+        GatewayId gatewayId,
+        string reason,
+        string correlationId = "")
+    {
+        if (!_gatewayStates.TryGetValue(gatewayId, out var state))
+        {
+            state = new GatewayDeploymentState { GatewayId = gatewayId };
+            _gatewayStates[gatewayId] = state;
+        }
+
+        if (state.Status == "Healthy")
+            return;
+
+        state.Status = "Failed";
+        state.FailedAt = DateTimeOffset.UtcNow;
+        state.FailureReason = reason;
+        state.IsValid = false;
     }
 
     /// <summary>

@@ -38,15 +38,27 @@ public static class RedisKeyHelper
     /// <remarks>
     /// Unbounded, and nothing trimmed it until something read it. It is the only
     /// record of what gateways actually experienced when applying a configuration.
+    /// Scoped by Environment so one Environment's processor can never consume or
+    /// dead-letter another's result.
     /// </remarks>
-    public const string GatewayActivationResults = "ocelot:gateway:activation:results";
+    public static string GatewayActivationResults(EnvironmentName environment) =>
+        $"ocelot:gateway:activation:results:{environment.Value}";
+    public static string GatewayActivationProcessing(EnvironmentName environment) =>
+        $"ocelot:gateway:activation:processing:{environment.Value}";
+    public static string GatewayActivationDeadLetter(EnvironmentName environment) =>
+        $"ocelot:gateway:activation:dead-letter:{environment.Value}";
     public const string LockConfiguration = "ocelot:lock:configuration";
+
+    public static string DistributedLock(string resource) => $"lock:{resource}";
 
     public static string Gateway(GatewayId id) => $"ocelot:gateway:{id.Value}";
     public static string Service(ServiceId id, EnvironmentName environment) => $"ocelot:service:{environment.Value}:{id.Value}";
     public static string Route(RouteId id, EnvironmentName environment) => $"ocelot:route:{environment.Value}:{id.Value}";
     public static string Snapshot(SnapshotVersion version, EnvironmentName environment) => $"ocelot:snapshot:{environment.Value}:{version.Value}";
     public static string Publication(PublicationId id) => $"ocelot:publication:{id.Value}";
+    public static string IndexPublications(EnvironmentName environment) => $"ocelot:index:publications:{environment.Value}";
+    public static string PublicationSnapshotUniqueness(EnvironmentName environment, SnapshotId snapshotId) =>
+        $"ocelot:index:publication-snapshot:{environment.Value}:{snapshotId.Value}";
     public static string Plugin(PluginId id) => $"ocelot:plugin:{id.Value}";
     public static string RuntimeInstance(GatewayId id) => $"ocelot:runtime:gateway:{id.Value}";
     /// <summary>
