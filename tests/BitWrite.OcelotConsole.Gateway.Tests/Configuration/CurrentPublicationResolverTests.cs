@@ -77,14 +77,14 @@ public class CurrentPublicationResolverTests
         resolved.Version.Should().Be("2");
         _database.Verify(database => database.ScriptEvaluateAsync(
             It.IsAny<string>(),
-            It.Is<RedisKey[]>(keys => keys.SequenceEqual([CurrentKey])),
+            It.Is<RedisKey[]>(keys => keys.Length == 1 && keys[0] == CurrentKey),
             It.Is<RedisValue[]>(values => values.Length == 2 &&
                 values[0] == "2" && values[1] == PublicationId),
             It.IsAny<CommandFlags>()), Times.Once);
     }
 
     [Fact]
-    public async Task VersionOnlyCurrentVersionFailsClosedWhenSnapshotAssociationIsAmbiguous()
+    public async Task VersionOnlyCurrentVersionFailsClosedWhenPublicationAssociationIsMissing()
     {
         Current("2");
         Snapshot("2", SnapshotId);
@@ -93,6 +93,41 @@ public class CurrentPublicationResolverTests
 
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*no unique Publication association*");
+        _database.Verify(database => database.ScriptEvaluateAsync(
+            It.IsAny<string>(),
+            It.IsAny<RedisKey[]>(),
+            It.IsAny<RedisValue[]>(),
+            It.IsAny<CommandFlags>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task VersionOnlyCurrentVersionFailsClosedWhenTheSnapshotRecordIsMissing()
+    {
+        Current("2");
+
+        var act = () => _resolver.ResolveAsync();
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Snapshot record is missing*");
+        _database.Verify(database => database.ScriptEvaluateAsync(
+            It.IsAny<string>(),
+            It.IsAny<RedisKey[]>(),
+            It.IsAny<RedisValue[]>(),
+            It.IsAny<CommandFlags>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task VersionOnlyCurrentVersionRejectsANonSuccessfulPublication()
+    {
+        Current("2");
+        Snapshot("2", SnapshotId);
+        Uniqueness(SnapshotId, PublicationId);
+        Publication(PublicationId, version: "2", status: "Pending");
+
+        var act = () => _resolver.ResolveAsync();
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*does not match the Snapshot*");
         _database.Verify(database => database.ScriptEvaluateAsync(
             It.IsAny<string>(),
             It.IsAny<RedisKey[]>(),
@@ -185,7 +220,7 @@ public class CurrentPublicationResolverTests
     private void Snapshot(string version, string snapshotId) =>
         _database.Setup(database => database.StringGetAsync(
                 $"ocelot:snapshot:production:{version}", It.IsAny<CommandFlags>()))
-            .ReturnsAsync($"""{"id":"{{snapshotId}}","version":{{version}},"content":"{}"}""");
+            .ReturnsAsync($$"""{"id":"{{snapshotId}}","version":{{version}},"content":"{}"}""");
 
     private void Uniqueness(string snapshotId, string publicationId) =>
         _database.Setup(database => database.StringGetAsync(
@@ -196,22 +231,26 @@ public class CurrentPublicationResolverTests
     private void Publication(
         string publicationId,
         string version,
-        string environment = "production") =>
+        string environment = "production",
+        string status = "Published")
+    {
         _database.Setup(database => database.HashGetAllAsync(
                 $"ocelot:publication:{publicationId}",
                 It.IsAny<CommandFlags>()))
             .ReturnsAsync(
             [
+                new HashEntry("Id", publicationId),
                 new HashEntry("Environment", environment),
                 new HashEntry("SnapshotId", SnapshotId),
                 new HashEntry("SnapshotVersion", version),
-                new HashEntry("Status", "Published"),
+                new HashEntry("Status", status),
             ]);
         _database.Setup(database => database.HashGetAsync(
                 $"ocelot:publication:{publicationId}",
                 "Status",
                 It.IsAny<CommandFlags>()))
-            .ReturnsAsync("Published");
+            .ReturnsAsync(status);
+    }
 
     private void Index(params string[] publicationIds) =>
         _database.Setup(database => database.SortedSetRangeByScoreAsync(
