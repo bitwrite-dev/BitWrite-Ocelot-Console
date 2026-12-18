@@ -218,6 +218,97 @@ An installed but inactive Plugin:
 
 ------------------------------------------------------------------------
 
+## 3.1 Control Plane Registration and Gateway Runtime State
+
+Plugin metadata, Control Plane registration, configuration, and Gateway
+Runtime observations are separate dimensions. They must not be collapsed
+into one `Installed`, `Enabled`, or `Available` flag.
+
+### Plugin metadata and catalog discovery
+
+The Plugin Manifest describes the Plugin's stable identity, group, package
+version, compatibility requirements, configuration schema, and descriptive
+metadata. Discovering or reading a Manifest makes metadata available to the
+Control Plane; it does not register the Plugin for management and does not
+prove that any Gateway has its package.
+
+### Control Plane registration
+
+Registration is the Control Plane's explicit management record for a
+stable Plugin identity and its validated metadata. Registration means that
+the Plugin is known to the Control Plane and can participate in the
+applicable management and configuration workflows.
+
+Registration does **not** mean that a package has been downloaded, copied,
+installed, loaded, initialized, or activated on any Gateway Node. The
+Control Plane must not fabricate these facts from registration, Manifest
+discovery, configuration, or Snapshot inclusion.
+
+Plugin Activation remains the separately defined PE-04 configuration
+decision. Do not introduce a competing Plugin-wide `Enabled` lifecycle
+flag that duplicates or overrides the approved Activation hierarchy.
+
+### Gateway-reported package and Runtime inventory
+
+Package deployment and Runtime state are observations reported by each
+Gateway Node. They are not Control Plane registration states and are not
+inferred from desired configuration.
+
+The inventory model must keep these facts distinguishable:
+
+- **Package present:** the exact Plugin package/version is available to
+  the Node.
+- **Runtime registered:** the Gateway Runtime has recognized the package
+  and its Plugin identity.
+- **Initialized:** the Plugin completed its Runtime initialization.
+- **Compatible:** the package satisfies the Node's Runtime/SDK and host
+  compatibility requirements.
+- **Healthy:** the Node currently reports the Plugin as operational.
+- **Active:** the Plugin is part of the exact Release currently applied
+  by that Node and its Runtime activation succeeded.
+
+These are independent observations, not a mandatory linear state machine.
+For example, a package may be present but incompatible, initialized but
+unhealthy, or compatible but not active in the current Release. Active is
+Release-specific and must be correlated with the exact Publication and
+Snapshot identity; it must not be inferred from package presence.
+
+### Per-Node evidence, freshness, and unknown state
+
+Every inventory observation belongs to a specific Gateway Node and must
+be associated with the Node's current reporting session/heartbeat so stale
+or superseded reports cannot overwrite newer state. The model must retain
+observation time/freshness and structured, secret-free diagnostics where
+available.
+
+No report, an expired heartbeat, or a stale report means **Unknown /
+Stale**, not **Not installed**, **Unhealthy**, or **Inactive**. A negative
+fact may be shown only when it is explicitly reported or reliably
+established by the Gateway contract. The Control Plane must expose missing
+or stale evidence rather than silently converting it into a positive or
+negative deployment claim.
+
+### Desired state versus observed state
+
+The Control Plane owns Plugin registration and desired configuration.
+The Environment Publication and immutable Snapshot define the desired
+Release. Each Gateway Node owns the evidence for its observed package and
+Runtime state and independently converges to the Environment's
+`CurrentVersion`.
+
+Gateway inventory is advisory operational observability. It must not
+restrict Environment-wide Publication, act as a mandatory live preflight,
+or change a successful Publication into Failed. Snapshot validation is
+performed by the Control Plane before Publication; package and Runtime
+compatibility are verified by each Gateway during activation.
+
+The Control Plane must not expose package installation/deployment commands
+unless a separately approved package-distribution mechanism actually
+performs those operations. Registration and configuration APIs must be
+named and documented according to what they do.
+
+------------------------------------------------------------------------
+
 ## 4. Plugin Groups
 
 Every Plugin belongs to exactly one of the following two groups. Group
