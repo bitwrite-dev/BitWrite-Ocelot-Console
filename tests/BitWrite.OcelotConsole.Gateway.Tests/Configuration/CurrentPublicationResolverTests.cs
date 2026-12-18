@@ -205,7 +205,13 @@ public class CurrentPublicationResolverTests
                 new HashEntry("Environment", environment),
                 new HashEntry("SnapshotId", SnapshotId),
                 new HashEntry("SnapshotVersion", version),
+                new HashEntry("Status", "Published"),
             ]);
+        _database.Setup(database => database.HashGetAsync(
+                $"ocelot:publication:{publicationId}",
+                "Status",
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync("Published");
 
     private void Index(params string[] publicationIds) =>
         _database.Setup(database => database.SortedSetRangeByScoreAsync(
