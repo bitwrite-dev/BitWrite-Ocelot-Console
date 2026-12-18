@@ -231,6 +231,32 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
+    public async Task SimulatedRedisUnavailabilityRetainsTheActiveReleaseAndARetryConverges()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _db.SetupSequence(d => d.StringGetAsync(
+                "ocelot:runtime:current:production",
+                It.IsAny<CommandFlags>()))
+            .ThrowsAsync(new RedisConnectionException(
+                ConnectionFailureType.UnableToConnect, "temporary"))
+            .ReturnsAsync(PublicationIdFor("3"));
+
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        _cache.Current!.Release.SnapshotVersion.Should().Be("3");
+        File.ReadAllText(ConfigPath).Should().Contain("http://v3:5000");
+    }
+
+    [Fact]
     public async Task LeavesAReadableFileBehind()
     {
         // Whatever else is true of the write, what it leaves is complete JSON — a
@@ -451,6 +477,7 @@ public class ConfigurationSubscriberTests : IDisposable
         });
 
         await Task.WhenAll(
+            subscriber.LoadCurrentAsync(CancellationToken.None),
             subscriber.HandleAsync(Notification("2"), CancellationToken.None),
             subscriber.ReconcileAsync(CancellationToken.None),
             subscriber.HandleAsync(Notification("2"), CancellationToken.None));
@@ -460,17 +487,18 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
-    public async Task AStaleNotificationConvergesOnCurrentVersionRatherThanItsPayload()
+    public async Task AnOutOfOrderNotificationForAnOlderPublicationCannotReactivateIt()
     {
         StoredSnapshot("2", VersionedContent("v2"));
-        await Subscriber.ReconcileAsync(CancellationToken.None);
-
         StoredSnapshot("3", VersionedContent("v3"));
-        await Subscriber.ReconcileAsync(CancellationToken.None);
 
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
         await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
 
-        _cache.Current!.Release.SnapshotVersion.Should().Be("3");
+        var active = _cache.Current!;
+        active.Release.SnapshotVersion.Should().Be("3");
+        active.Chains.Release.Should().BeSameAs(active.Release);
+        _holder.Current.Should().BeSameAs(active.Release);
         File.ReadAllText(ConfigPath).Should().Contain("http://v3:5000");
     }
 
@@ -524,6 +552,22 @@ public class ConfigurationSubscriberTests : IDisposable
         root.GetProperty("SnapshotId").GetString().Should().Be(SnapshotIdFor("2"));
         root.GetProperty("PublicationId").GetString().Should().Be(PublicationIdFor("2"));
         root.GetProperty("Version").GetString().Should().Be("2");
+    }
+
+    [Fact]
+    public async Task StartupRecoveryFollowsCurrentVersionOlderThanLatest()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        StoredSnapshot("3", VersionedContent("v3"));
+        _db.Setup(d => d.StringGetAsync(
+                "ocelot:runtime:current:production",
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync(PublicationIdFor("2"));
+
+        await Subscriber.LoadCurrentAsync(CancellationToken.None);
+
+        _cache.Current!.Release.SnapshotVersion.Should().Be("2");
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
     }
 
     [Fact]
@@ -621,6 +665,7 @@ public class ConfigurationSubscriberTests : IDisposable
         _db.Setup(d => d.HashGetAllAsync($"ocelot:publication:{publicationId}", It.IsAny<CommandFlags>()))
             .ReturnsAsync(
             [
+                new HashEntry("Id", publicationId),
                 new HashEntry("Environment", environment),
                 new HashEntry("SnapshotId", SnapshotIdFor(version)),
                 new HashEntry("SnapshotVersion", version),
@@ -646,6 +691,7 @@ public class ConfigurationSubscriberTests : IDisposable
         _db.Setup(d => d.HashGetAllAsync($"ocelot:publication:{publicationId}", It.IsAny<CommandFlags>()))
             .ReturnsAsync(
             [
+                new HashEntry("Id", publicationId),
                 new HashEntry("Environment", environment),
                 new HashEntry("SnapshotId", SnapshotIdFor(version)),
                 new HashEntry("SnapshotVersion", version),
