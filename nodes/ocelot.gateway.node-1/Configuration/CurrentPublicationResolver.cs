@@ -88,7 +88,11 @@ internal sealed class CurrentPublicationResolver
 
         var publicationId = publicationGuid.ToString();
         var publication = await ReadPublicationAsync(publicationId);
-        if (!string.Equals(publication.SnapshotId, snapshotId, StringComparison.OrdinalIgnoreCase) ||
+        var publicationStatus = await _database.HashGetAsync(
+            _environment.PublicationKey(publicationId),
+            "Status");
+        if (!string.Equals(publicationStatus.ToString(), "Published", StringComparison.Ordinal) ||
+            !string.Equals(publication.SnapshotId, snapshotId, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(publication.Version, legacyVersion, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
