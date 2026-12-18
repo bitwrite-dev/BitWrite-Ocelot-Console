@@ -40,7 +40,10 @@ public sealed class GatewayBootstrapSecretTests
 
         first.Should().Be(second);
         GatewayBootstrapSecret.FingerprintEquals(first, second).Should().BeTrue();
-        GatewayBootstrapSecret.FingerprintEquals(first, "00" + second[2..]).Should().BeFalse();
+
+        var differentFirstHexDigit = second[0] == '0' ? '1' : '0';
+        var differentFingerprint = differentFirstHexDigit + second[1..];
+        GatewayBootstrapSecret.FingerprintEquals(first, differentFingerprint).Should().BeFalse();
         GatewayBootstrapSecret.FingerprintEquals(first, null).Should().BeFalse();
     }
 
