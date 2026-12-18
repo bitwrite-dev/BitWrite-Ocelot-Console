@@ -3,6 +3,7 @@ using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Publication;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using BitWrite.OcelotConsole.Infrastructure.Services;
 using FluentAssertions;
@@ -62,25 +63,35 @@ public sealed class GatewayActivationProcessorRedisIntegrationTests : IAsyncLife
         publication.Complete();
         publication.ClearDomainEvents();
 
-        var updates = 0;
+        var recoveredPublication = Publication.Reconstitute(
+            publication.Id,
+            publication.SnapshotVersion,
+            publication.InitiatedBy,
+            publication.StartedAt,
+            environment: _environment,
+            snapshotId: publication.SnapshotId,
+            status: PublicationStatus.Published);
+        var claimed = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdTerminatedWorker = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
         var publications = new Mock<IPublicationRepository>();
         publications.Setup(repository => repository.GetAsync(
                 publication.Id,
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(publication);
+            .ReturnsAsync(() => reads++ == 0 ? publication : recoveredPublication);
         publications.Setup(repository => repository.UpdateIfLockOwnedAsync(
-                publication,
+                It.IsAny<Publication>(),
                 It.IsAny<string>(),
                 It.IsAny<string>(),
                 It.IsAny<CancellationToken>()))
-            .Returns(() =>
+            .Returns((Publication _, string _, string _, CancellationToken _) =>
             {
-                updates++;
-                if (updates == 1)
+                if (!claimed.Task.IsCompleted)
                 {
-                    throw new RedisConnectionException(
-                        ConnectionFailureType.UnableToConnect,
-                        "temporary");
+                    claimed.TrySetResult(true);
+                    return holdTerminatedWorker.Task;
                 }
 
                 return Task.FromResult(true);
@@ -111,11 +122,16 @@ public sealed class GatewayActivationProcessorRedisIntegrationTests : IAsyncLife
         services.AddSingleton(Mock.Of<IDomainEventDispatcher>());
         services.AddSingleton(progress.Object);
         services.AddSingleton<IEnvironmentContext>(new FixedEnvironmentContext(_environment));
-        services.AddSingleton<IDistributedLock>(
+        var recordingLock = new RecordingLock(
             new RedisDistributedLock(_redis, NullLogger<RedisDistributedLock>.Instance));
+        services.AddSingleton<IDistributedLock>(recordingLock);
 
         using var provider = services.BuildServiceProvider();
-        var processor = new GatewayActivationProcessor(
+        var processorA = new GatewayActivationProcessor(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            _redis,
+            NullLogger<GatewayActivationProcessor>.Instance);
+        var processorB = new GatewayActivationProcessor(
             provider.GetRequiredService<IServiceScopeFactory>(),
             _redis,
             NullLogger<GatewayActivationProcessor>.Instance);
@@ -135,14 +151,18 @@ public sealed class GatewayActivationProcessorRedisIntegrationTests : IAsyncLife
             RedisKeyHelper.GatewayActivationResults(_environment),
             result);
 
-        await processor.ProcessActivationResultsAsync(CancellationToken.None);
+        var terminatedWorker = processorA.ProcessActivationResultsAsync(CancellationToken.None);
+        await claimed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         (await _database.ListRangeAsync(
                 RedisKeyHelper.GatewayActivationProcessing(_environment)))
             .Should()
             .ContainSingle();
 
-        await processor.ProcessActivationResultsAsync(CancellationToken.None);
+        await _database.KeyDeleteAsync(
+            RedisKeyHelper.DistributedLock($"activation-results:{_environment.Value}"));
+
+        await processorB.ProcessActivationResultsAsync(CancellationToken.None);
 
         (await _database.ListRangeAsync(
                 RedisKeyHelper.GatewayActivationProcessing(_environment)))
@@ -152,18 +172,61 @@ public sealed class GatewayActivationProcessorRedisIntegrationTests : IAsyncLife
                 RedisKeyHelper.GatewayActivationDeadLetter(_environment)))
             .Should()
             .BeEmpty();
-        publication.GatewayStates[gatewayId].Status.Should().Be("Healthy");
+        recoveredPublication.GatewayStates[gatewayId].Status.Should().Be("Healthy");
+        recoveredPublication.DomainEvents.Should().BeEmpty();
+
+        terminatedWorker.IsCompleted.Should().BeFalse(
+            "the terminated worker is suspended at its commit boundary and never resumes");
+        recordingLock.Acquisitions.Should().HaveCount(2);
+        recordingLock.Releases.Should().ContainSingle()
+            .Which.Should().Be(recordingLock.Acquisitions[1],
+                "only the new owner releases its lock");
 
         await _database.ListRightPushAsync(
             RedisKeyHelper.GatewayActivationResults(_environment),
             result);
-        await processor.ProcessActivationResultsAsync(CancellationToken.None);
+        await processorB.ProcessActivationResultsAsync(CancellationToken.None);
 
-        publication.GatewayStates[gatewayId].Status.Should().Be("Healthy");
-        publication.DomainEvents.Should().BeEmpty();
-        (await _database.ListRangeAsync(
-                RedisKeyHelper.GatewayActivationProcessing(_environment)))
-            .Should()
-            .BeEmpty();
+        recoveredPublication.GatewayStates[gatewayId].Status.Should().Be("Healthy");
+        recoveredPublication.DomainEvents.Should().BeEmpty(
+            "a duplicate result is idempotent");
+        recordingLock.Releases.Should().HaveCount(2).And.NotContain(
+            recordingLock.Acquisitions[0],
+            "the terminated owner never releases a lock");
+    }
+
+    private sealed class RecordingLock(RedisDistributedLock inner) : IDistributedLock
+    {
+        public List<string> Acquisitions { get; } = [];
+        public List<string> Releases { get; } = [];
+
+        public async Task<LockResult> AcquireAsync(
+            string resource,
+            TimeSpan expiry,
+            TimeSpan? waitTimeout = null,
+            TimeSpan? retryInterval = null,
+            CancellationToken cancellationToken = default)
+        {
+            var result = await inner.AcquireAsync(
+                resource,
+                expiry,
+                waitTimeout,
+                retryInterval,
+                cancellationToken);
+
+            if (result.LockId is not null)
+                Acquisitions.Add(result.LockId);
+
+            return result;
+        }
+
+        public Task ReleaseAsync(
+            string resource,
+            string lockId,
+            CancellationToken cancellationToken = default)
+        {
+            Releases.Add(lockId);
+            return inner.ReleaseAsync(resource, lockId, cancellationToken);
+        }
     }
 }

@@ -231,7 +231,7 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
-    public async Task RedisUnavailabilityRetainsTheActiveReleaseAndARetryConverges()
+    public async Task SimulatedRedisUnavailabilityRetainsTheActiveReleaseAndARetryConverges()
     {
         StoredSnapshot("2", VersionedContent("v2"));
         await Subscriber.ReconcileAsync(CancellationToken.None);
@@ -487,17 +487,18 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
-    public async Task AStaleNotificationConvergesOnCurrentVersionRatherThanItsPayload()
+    public async Task AnOutOfOrderNotificationForAnOlderPublicationCannotReactivateIt()
     {
         StoredSnapshot("2", VersionedContent("v2"));
-        await Subscriber.ReconcileAsync(CancellationToken.None);
-
         StoredSnapshot("3", VersionedContent("v3"));
-        await Subscriber.ReconcileAsync(CancellationToken.None);
 
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
         await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
 
-        _cache.Current!.Release.SnapshotVersion.Should().Be("3");
+        var active = _cache.Current!;
+        active.Release.SnapshotVersion.Should().Be("3");
+        active.Chains.Release.Should().BeSameAs(active.Release);
+        _holder.Current.Should().BeSameAs(active.Release);
         File.ReadAllText(ConfigPath).Should().Contain("http://v3:5000");
     }
 
