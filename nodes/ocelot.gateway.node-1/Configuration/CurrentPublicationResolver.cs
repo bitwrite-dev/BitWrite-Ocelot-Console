@@ -141,11 +141,14 @@ internal sealed class CurrentPublicationResolver
         if (entries.Length == 0)
             return null;
 
+        var storedId = Get(entries, "Id");
         var environment = Get(entries, "Environment");
         var snapshotId = Get(entries, "SnapshotId");
         var version = Get(entries, "SnapshotVersion");
 
-        if (string.IsNullOrWhiteSpace(environment) ||
+        if (!Guid.TryParse(storedId, out var storedGuid) ||
+            !string.Equals(storedGuid.ToString(), publicationId, StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(environment) ||
             string.IsNullOrWhiteSpace(snapshotId) ||
             string.IsNullOrWhiteSpace(version))
         {
