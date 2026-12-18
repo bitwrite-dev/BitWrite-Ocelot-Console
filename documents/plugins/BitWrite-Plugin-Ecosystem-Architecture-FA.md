@@ -204,6 +204,95 @@ Plugin نصب‌شده اما غیرفعال:
 
 ------------------------------------------------------------------------
 
+## ۳.۱ تفکیک ثبت در Control Plane از وضعیت Gateway Runtime
+
+Metadata مربوط به Plugin، ثبت آن در Control Plane، Configuration و
+مشاهدات Gateway Runtime ابعاد مستقلی هستند. این موارد نباید در یک وضعیت
+مبهم مانند `Installed`، `Enabled` یا `Available` ادغام شوند.
+
+### Metadata و کشف Plugin در Catalog
+
+Manifest هویت پایدار Plugin، گروه، نسخه Package، الزامات سازگاری،
+Configuration Schema و اطلاعات توصیفی آن را مشخص می‌کند. کشف یا خواندن
+Manifest فقط به معنی در دسترس بودن Metadata برای Control Plane است؛
+این عمل Plugin را برای مدیریت ثبت نمی‌کند و وجود Package روی هیچ Gateway
+را اثبات نمی‌کند.
+
+### ثبت در Control Plane
+
+Registration یک رکورد مدیریتی صریح در Control Plane برای هویت پایدار
+Plugin و Metadata اعتبارسنجی‌شده آن است. ثبت‌شدن یعنی Plugin برای
+Control Plane شناخته‌شده است و می‌تواند در Workflowهای مدیریتی و
+Configuration مربوط به خود شرکت کند.
+
+Registration به معنی Download، انتقال، نصب، Load، Initialize یا
+Activation شدن Package روی هیچ Gateway Node نیست. Control Plane نباید
+این واقعیت‌ها را از Registration، کشف Manifest، Configuration یا
+قرارگرفتن Plugin در Snapshot استنتاج کند.
+
+Activation مربوط به Plugin همان تصمیم مستقل Configuration در PE-04
+است. نباید یک وضعیت Lifecycle رقیب مانند `Enabled` در سطح Plugin ایجاد
+شود که سلسله‌مراتب تأییدشده Activation را تکرار یا Override کند.
+
+### Inventory گزارش‌شده توسط Gateway
+
+وضعیت Deployment Package و Runtime باید توسط هر Gateway Node گزارش شود.
+این وضعیت‌ها متعلق به Registration در Control Plane نیستند و از
+Configuration مطلوب نیز استنتاج نمی‌شوند.
+
+مدل Inventory باید واقعیت‌های زیر را از هم متمایز نگه دارد:
+
+- **Package present:** نسخه دقیق Package مربوط به Plugin روی Node در
+  دسترس است.
+- **Runtime registered:** Gateway Runtime، Package و هویت Plugin آن را
+  شناسایی کرده است.
+- **Initialized:** Plugin با موفقیت در Runtime راه‌اندازی شده است.
+- **Compatible:** Package با نسخه Runtime/SDK و الزامات Host سازگار است.
+- **Healthy:** Node در حال حاضر Plugin را عملیاتی گزارش می‌کند.
+- **Active:** Plugin در Release دقیقی که روی همان Node اعمال شده حضور
+  دارد و Activation اجرایی آن موفق بوده است.
+
+این موارد مشاهدات مستقل‌اند و یک State Machine خطی و اجباری نیستند.
+برای مثال Package ممکن است موجود اما ناسازگار باشد؛ Plugin ممکن است
+Initialize شده اما ناسالم باشد؛ یا سازگار باشد اما در Release جاری فعال
+نباشد. وضعیت Active وابسته به Release است و باید با هویت دقیق Publication
+و Snapshot مرتبط شود؛ وجود Package به‌تنهایی Active بودن را ثابت نمی‌کند.
+
+### شواهد هر Node، تازگی اطلاعات و وضعیت نامشخص
+
+هر مشاهده Inventory متعلق به یک Gateway Node مشخص است و باید به Session
+یا Heartbeat جاری آن Node مرتبط باشد تا گزارش‌های قدیمی یا منسوخ نتوانند
+وضعیت جدیدتر را بازنویسی کنند. زمان مشاهده، تازگی اطلاعات و Diagnosticهای
+ساختاریافته و فاقد Secret نیز در صورت وجود باید حفظ شوند.
+
+نبود گزارش، منقضی‌شدن Heartbeat یا قدیمی‌بودن گزارش به معنی
+**Unknown / Stale** است؛ نه **Not installed**، نه **Unhealthy** و نه
+**Inactive**. وضعیت منفی فقط زمانی نمایش داده می‌شود که Gateway آن را
+صریحاً گزارش کرده یا قرارداد Gateway آن را به‌طور قابل اتکا اثبات کند.
+Control Plane باید نبود یا کهنگی شواهد را آشکار کند و آن را بی‌صدا به
+ادعای مثبت یا منفی درباره Deployment تبدیل نکند.
+
+### وضعیت مطلوب در برابر وضعیت مشاهده‌شده
+
+Control Plane مالک Registration و Configuration مطلوب Plugin است.
+Environment Publication و Snapshot تغییرناپذیر، Release مطلوب را تعیین
+می‌کنند. هر Gateway Node مالک شواهد مربوط به Package و وضعیت Runtime
+مشاهده‌شده خود است و مستقلاً به `CurrentVersion` همان Environment
+همگرا می‌شود.
+
+Gateway Inventory صرفاً برای مشاهده وضعیت عملیاتی است. این اطلاعات
+نباید محدوده Publication سراسری Environment را محدود کند، به Preflight
+اجباری و زنده تبدیل شود یا Publication موفق را به Failed تغییر دهد.
+اعتبارسنجی Snapshot پیش از Publication در Control Plane انجام می‌شود؛
+سازگاری Package و Runtime هنگام Activation توسط هر Gateway بررسی می‌شود.
+
+Control Plane نباید فرمان نصب یا Deployment Package را ارائه کند؛ مگر
+اینکه یک سازوکار مستقل و تأییدشده توزیع Package واقعاً آن عملیات را انجام
+دهد. نام‌گذاری و مستندسازی APIهای Registration و Configuration باید
+دقیقاً با رفتار واقعی آن‌ها مطابقت داشته باشد.
+
+------------------------------------------------------------------------
+
 ## 4. گروه‌بندی Pluginها
 
 هر Plugin دقیقاً به یکی از دو گروه زیر تعلق دارد. این گروه‌بندی در سطح خود
