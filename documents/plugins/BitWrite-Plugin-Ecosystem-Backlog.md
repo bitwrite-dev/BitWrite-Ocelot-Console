@@ -776,7 +776,7 @@ These items are examples, not architectural foundations. Re-scope them to indepe
 
 **Terminology:** “Release activation” here means each Gateway Node applying a published Environment Release atomically and independently. It is distinct from Route/Service Plugin execution selection defined in PE-04.
 
-**Status:** In progress. PE-05.01–PE-05.05 are completed and merged on `develop` (latest PE-05.05 through PR #857). PE-05.06 is re-scoped below; PE-05.07 and PE-05.08 remain planned.
+**Status:** Completed. PE-05.01–PE-05.08 are implemented and merged on `develop`, including Environment-wide Publication, Gateway reconciliation, rollback, and the PE-05.08 integration-test matrix (PR #864).
 
 ## PE-05.01 — Define immutable multi-artifact Snapshot format
 
@@ -994,21 +994,62 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 
 **Goal:** Make Control Plane registration/configuration, Gateway package deployment, Snapshot inclusion, and active Runtime status distinct and understandable.
 
-**Status:** Planned/unverified from supplied material. Revalidate current API/UI before implementation.
+**Status:** In progress. PE-06.01 is the next implementation item; subsequent API and Dashboard work depends on its lifecycle model.
 
-## PE-06.01 — Separate Control Plane registration from Gateway package deployment state
+## PE-06.01 — Separate Control Plane registration from Gateway package deployment and Runtime state
 
+- **GitHub:** #805
 - **Type / Priority:** Refactor / P1
-- **Dependencies:** PE-03.07, PE-05.03.
+- **Dependencies:** PE-03.07 (Gateway inventory/heartbeat), PE-05.03 (immutable Plugin lock and Snapshot identity), PE-05.06 (Environment Publication and CurrentVersion), and PE-05.08 (integration evidence).
 
-**Scope:** Represent Control Plane registration/enabled/configuration state separately from Gateway installed/registered/initialized/healthy/compatible/active facts.
+**Goal:** Establish a precise Plugin lifecycle model that separates Plugin metadata discovery, Control Plane registration, desired configuration/Activation, and Gateway-reported package/Runtime observations. This is a domain and persistence foundation for PE-06.02 onward, not a Dashboard implementation.
+
+**Architecture authority:** `BitWrite-Plugin-Ecosystem-Architecture-EN.md`, especially §2 (Plugin-first model), §3.1 (registration versus observed Runtime state), §4–5 (Plugin groups and Activation), §8 (Snapshot/Publication), and §9 (Gateway Runtime). Plugin is the only independently managed unit. Do not reintroduce Capability or another independently managed sub-Plugin abstraction.
+
+**Scope:**
+
+1. Inspect the current Plugin Aggregate, Manifest/catalog discovery, registration workflows, Redis persistence, Gateway inventory reports, heartbeat/session fencing, and API DTOs. Map actual fields and transitions before changing the model.
+2. Keep these dimensions distinct:
+   - **Manifest/catalog metadata:** discovered descriptive package metadata; discovery alone is not Control Plane registration or Gateway deployment.
+   - **Control Plane registration:** explicit management record for stable Plugin identity and validated metadata. It does not assert package presence on any Gateway.
+   - **Desired configuration and Activation:** governed by the existing PE-04 configuration/Activation model and Environment Snapshot/Publication lifecycle. Do not add a competing Plugin-wide `Enabled` flag.
+   - **Gateway package/Runtime observations:** per-Node facts reported by the Gateway, including package presence, Runtime registration, initialization, compatibility, health, and active state for an exact Release.
+3. Treat the Gateway inventory dimensions as independent observations, not a forced linear state machine. A package can be present but incompatible; initialized but unhealthy; or compatible but not active in the current Release.
+4. Bind every Gateway observation to the exact Gateway Node and its current reporting session/heartbeat. Prevent stale or superseded reports from overwriting newer observations. Preserve observation time/freshness and structured, secret-free diagnostics.
+5. Distinguish explicit negative evidence from missing evidence. Missing, expired, or stale reports resolve to Unknown/Stale, never automatically to NotInstalled, Unhealthy, or Inactive.
+6. Correlate active Runtime state to exact Publication/Snapshot identity. Do not infer Active from package presence, Control Plane registration, configuration, or Snapshot inclusion.
+7. Keep inventory advisory. It must not become a mandatory live preflight, restrict Environment-wide Publication, or change successful Publication status. Each Gateway performs compatibility and activation checks while applying the desired CurrentVersion through the existing PE-05 activation path.
+8. Do not expose Install/Deploy/Upgrade package commands in Control Plane unless a separately approved distribution mechanism actually performs them. Registration/configuration operations must have truthful names and semantics.
+9. Define the Redis persistence model, indexes/keys, ownership, retention/freshness behavior, concurrency/fencing rules, and a safe transition from current records. Align any legacy cleanup with PE-06.07: no long-lived compatibility adapter; document explicit development reset/manual remediation where required. Never translate a legacy Installed flag into Gateway-reported package presence without evidence.
+10. Keep the work limited to domain/application/persistence/API contract foundations and tests. Do not implement PE-06.02 lifecycle endpoint redesign, PE-06.03 catalog UI, PE-06.04 schema editor, PE-06.05 Route/Service editor, or PE-06.06 inventory dashboard here.
 
 **Acceptance criteria:**
 
-- A Control Plane Plugin registration never implies a Gateway package is installed.
-- Gateway facts are sourced from inventory/heartbeat.
-- Independent lifecycle dimensions are queryable and correctly represented.
-- No misleading single Installed/Enabled state conflates these concepts.
+- Domain and persistence represent Manifest discovery, Control Plane registration, desired configuration/Activation, and Gateway-observed state as distinct concepts.
+- Registration never implies package deployment, initialization, compatibility, health, or active Runtime state.
+- Gateway inventory facts are accepted only from authenticated/validated Gateway reports and are scoped to a specific Node/session.
+- Stale-session reports cannot overwrite current-session observations; heartbeat freshness is explicit and test-covered.
+- Missing/stale evidence is represented as Unknown/Stale; explicit negative observations remain distinguishable.
+- Package presence, Runtime registration, initialization, compatibility, health, and Release-specific Active state can be queried independently.
+- Active state is correlated to exact Publication/Snapshot identity and cannot be inferred from a package inventory record.
+- No parallel Plugin-wide Enabled lifecycle flag or Capability concept is introduced.
+- Inventory remains advisory and does not gate Publication or mutate Publication status.
+- Redis schema and transition strategy are documented; migration/reset behavior is deterministic, idempotent where applicable, and has no legacy compatibility adapter.
+- Unit, persistence/Redis integration, stale-session/fencing, concurrency, and API contract tests cover the state boundaries and invalid transitions.
+- Existing Snapshot, Publication, Gateway activation, reconciliation, and rollback behavior remains unchanged.
+- Architecture and Backlog terminology is consistent in English and Persian.
+
+**Out of scope:**
+
+- Package repository/distribution implementation or remote package installation.
+- New Gateway deployment command workflow.
+- Full Plugin Management API redesign (PE-06.02).
+- Dashboard/catalog/inventory UI (PE-06.03 and PE-06.06).
+- Schema-driven editor (PE-06.04) and Route/Service editor (PE-06.05).
+- Legacy cleanup implementation (PE-06.07 / PE-02.08).
+- Per-Node Plugin activation overrides or a new deployment target selector.
+
+
 
 ## PE-06.02 — Correct Plugin management API lifecycle semantics
 
