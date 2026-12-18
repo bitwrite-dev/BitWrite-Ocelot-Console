@@ -116,7 +116,7 @@ Every task must preserve the following:
 | PE-EPIC-02 | Configuration Plugin Pipeline & Validation | P0 | PE-02.04 completed; remaining implementation status must be source-revalidated. |
 | PE-EPIC-03 | In-Process Gateway Runtime & Ocelot Integration | P0 | Completed through PE-03.07. |
 | PE-EPIC-04 | Plugin Composition, Scope-aware Activation & Optional Incoming Request Context | P0/P1 | Architecture decisions closed; PE-00.05 (#847) completed Plugin-first reconciliation; PE-04.06 (#845) Execution Plan implementation remains planned; PE-04.07 (#846) is deferred/optional. |
-| PE-EPIC-05 | Plugin-aware Snapshot, Publication & Gateway Release Activation | P0 | In progress; PE-05.01–PE-05.05 completed, PE-05.06 re-scoped to Environment-wide Publication, direct `PublicationId` CurrentVersion identity, unique Snapshot association, Latest-versus-current distinction, and Reconciliation, PE-05.07/PE-05.08 planned. |
+| PE-EPIC-05 | Plugin-aware Snapshot, Publication & Gateway Release Activation | P0 | PE-05.01–PE-05.07 completed; PE-05.08 integration-test matrix in progress (#804). |
 | PE-EPIC-06 | Plugin Lifecycle, API & Dashboard Experience | P1 | Planned/unverified; must consume actual Plugin and Gateway state. |
 | PE-EPIC-07 | Security, Compatibility, Documentation & Release Readiness | P1 | Planned/unverified; release gate for the ecosystem. |
 
@@ -952,6 +952,8 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 
 ## PE-05.08 — Add Snapshot and Publication integration test matrix for Plugins
 
+- **GitHub:** #804.
+- **Status:** In progress.
 - **Type / Priority:** Testing / P0
 - **Dependencies:** PE-05.01–PE-05.07.
 
@@ -970,6 +972,13 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 11. Duplicate activation-result processing is idempotent.
 12. Results correlate to the exact Environment, Snapshot, Publication, and Gateway, including when Snapshot versions repeat across Environments.
 13. Rollback targets an existing valid Publication, rejects an unpublished Snapshot, never creates a Publication or duplicate, records rollback history independently if required, and converges a late-joining Node. The selected Publication becomes `CurrentVersion` while a newer Latest Publication remains in history; Reconciliation follows `CurrentVersion`, not the latest Publication. Non-Plugin Snapshot regression remains covered.
+
+**Implementation constraints:**
+
+- Follow the canonical English Architecture and this Backlog; reuse the completed PE-05.05, PE-05.06, and PE-05.07 implementation rather than reimplementing their production paths.
+- Exercise real persistence/Redis behavior and the Gateway activation/Reconciliation boundary where required; mocks alone are insufficient evidence for atomicity, crash recovery, concurrency, or cross-node convergence.
+- Keep this issue focused on integration-test coverage. Make a production change only for a concrete defect exposed by a required scenario, and keep that fix minimal.
+- Do not reintroduce the superseded Capability concept, per-Gateway Publication targeting, mandatory live-inventory preflight, legacy compatibility adapters, or work from PE-02.08, PE-06, or PE-07.
 
 **Acceptance criteria:**
 
