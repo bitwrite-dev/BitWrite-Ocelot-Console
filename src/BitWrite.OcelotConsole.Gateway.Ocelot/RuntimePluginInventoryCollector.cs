@@ -1,6 +1,7 @@
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 
@@ -47,6 +48,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
     private readonly IServiceProvider _services;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _healthTimeout;
+    private readonly IActiveGatewayReleaseProvider? _activeRelease;
 
     /// <summary>
     /// Initializes a collector with framework defaults.
@@ -102,6 +104,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
         _services = services;
         _timeProvider = timeProvider;
         _healthTimeout = healthTimeout;
+        _activeRelease = services.GetService<IActiveGatewayReleaseProvider>();
     }
 
     /// <inheritdoc />
@@ -121,6 +124,11 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                     StringComparer.Ordinal);
 
             var plugins = new List<RuntimePluginInventoryEntry>();
+            var activeRelease = _activeRelease?.Current;
+            var hasExactActiveIdentity = activeRelease is not null &&
+                !string.IsNullOrWhiteSpace(activeRelease.EnvironmentId) &&
+                !string.IsNullOrWhiteSpace(activeRelease.PublicationId) &&
+                !string.IsNullOrWhiteSpace(activeRelease.SnapshotId);
 
             foreach (var manifest in _catalog.Manifests.OrderBy(
                          item => item.Id, StringComparer.Ordinal))
@@ -185,6 +193,29 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
 
                 _catalog.TryGetPackage(pluginId, out var package);
 
+                var active = RuntimeActiveState.Unknown;
+                var activeRouteKeys = new List<string>();
+                if (hasExactActiveIdentity)
+                {
+                    var inGatewayPlan = activeRelease!.PluginExecutionPlan.GatewayPlugins
+                        .Any(entry => string.Equals(
+                            entry.PluginId.Value,
+                            pluginId.Value,
+                            StringComparison.Ordinal));
+                    activeRouteKeys.AddRange(
+                        activeRelease.PluginExecutionPlan.ServiceRoutePlans
+                            .Where(pair => pair.Value.Plugins.Any(entry => string.Equals(
+                                entry.PluginId.Value,
+                                pluginId.Value,
+                                StringComparison.Ordinal)))
+                            .Select(pair => pair.Key));
+
+                    active = (inGatewayPlan || activeRouteKeys.Count > 0) &&
+                             initialization == RuntimeInitializationState.Initialized
+                        ? RuntimeActiveState.Active
+                        : RuntimeActiveState.Inactive;
+                }
+
                 plugins.Add(new RuntimePluginInventoryEntry(
                     pluginId,
                     SemanticVersion.Parse(manifest.Version!),
@@ -199,7 +230,9 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                     RuntimeCompatibilityState.NotEvaluated,
                     initialization,
                     health,
-                    pluginDiagnostics));
+                    pluginDiagnostics,
+                    active,
+                    activeRouteKeys));
 
                 if (incomplete)
                 {
@@ -219,7 +252,11 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                     ? RuntimeCollectionOutcome.Partial
                     : RuntimeCollectionOutcome.Complete,
                 plugins,
-                diagnostics);
+                diagnostics,
+                activeRelease?.EnvironmentId,
+                activeRelease?.PublicationId,
+                activeRelease?.SnapshotId,
+                activeRelease?.SnapshotVersion);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

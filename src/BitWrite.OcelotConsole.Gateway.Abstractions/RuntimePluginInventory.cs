@@ -88,6 +88,21 @@ public enum RuntimeCompatibilityState
 }
 
 /// <summary>
+/// Release-specific Runtime Active evidence.
+/// </summary>
+public enum RuntimeActiveState
+{
+    /// <summary>Exact active Release identity is unavailable.</summary>
+    Unknown = 0,
+
+    /// <summary>The Plugin participates in the exact active Release.</summary>
+    Active = 1,
+
+    /// <summary>The exact active Release does not include the Plugin.</summary>
+    Inactive = 2,
+}
+
+/// <summary>
 /// The completeness of one Gateway inventory collection attempt.
 /// </summary>
 public enum RuntimeCollectionOutcome
@@ -122,6 +137,8 @@ public sealed record RuntimePluginInventoryEntry
     /// <param name="initialization">The observed initialization state.</param>
     /// <param name="health">The observed health state.</param>
     /// <param name="diagnostics">Diagnostics correlated to this Plugin.</param>
+    /// <param name="active">Release-specific Active evidence.</param>
+    /// <param name="activeRouteKeys">Route.Key values for which the Plugin is active.</param>
     /// <exception cref="ArgumentNullException">An identity or version is <see langword="null"/>.</exception>
     public RuntimePluginInventoryEntry(
         PluginId pluginId,
@@ -135,7 +152,9 @@ public sealed record RuntimePluginInventoryEntry
         RuntimeCompatibilityState compatibility,
         RuntimeInitializationState initialization,
         RuntimeHealthStatus health,
-        IReadOnlyList<PluginDiagnostic>? diagnostics)
+        IReadOnlyList<PluginDiagnostic>? diagnostics,
+        RuntimeActiveState active = RuntimeActiveState.Unknown,
+        IReadOnlyList<string>? activeRouteKeys = null)
     {
         ArgumentNullException.ThrowIfNull(pluginId);
         ArgumentNullException.ThrowIfNull(version);
@@ -152,6 +171,8 @@ public sealed record RuntimePluginInventoryEntry
         Initialization = initialization;
         Health = health;
         Diagnostics = Array.AsReadOnly(diagnostics?.ToArray() ?? []);
+        Active = active;
+        ActiveRouteKeys = Array.AsReadOnly(activeRouteKeys?.ToArray() ?? []);
     }
 
     /// <summary>The Plugin identity.</summary>
@@ -189,6 +210,12 @@ public sealed record RuntimePluginInventoryEntry
 
     /// <summary>Diagnostics correlated to this Plugin.</summary>
     public IReadOnlyList<PluginDiagnostic> Diagnostics { get; }
+
+    /// <summary>Whether the Plugin belongs to the exact active Release.</summary>
+    public RuntimeActiveState Active { get; }
+
+    /// <summary>Route.Key values for which a ServiceRoute Plugin is active.</summary>
+    public IReadOnlyList<string> ActiveRouteKeys { get; }
 }
 
 /// <summary>
@@ -207,12 +234,20 @@ public sealed record RuntimePluginInventorySnapshot
     /// <param name="outcome">The collection completeness.</param>
     /// <param name="plugins">The Plugin observations.</param>
     /// <param name="diagnostics">Collection-level diagnostics.</param>
+    /// <param name="environmentId">The Environment of the exact active Release, when known.</param>
+    /// <param name="publicationId">The exact active Publication identity, when known.</param>
+    /// <param name="snapshotId">The exact active Snapshot identity, when known.</param>
+    /// <param name="snapshotVersion">The active Snapshot version, when known.</param>
     /// <exception cref="ArgumentNullException">The plugin collection is <see langword="null"/>.</exception>
     public RuntimePluginInventorySnapshot(
         DateTimeOffset collectedAtUtc,
         RuntimeCollectionOutcome outcome,
         IReadOnlyList<RuntimePluginInventoryEntry> plugins,
-        IReadOnlyList<PluginDiagnostic>? diagnostics)
+        IReadOnlyList<PluginDiagnostic>? diagnostics,
+        string? environmentId = null,
+        string? publicationId = null,
+        string? snapshotId = null,
+        string? snapshotVersion = null)
     {
         ArgumentNullException.ThrowIfNull(plugins);
 
@@ -220,6 +255,10 @@ public sealed record RuntimePluginInventorySnapshot
         Outcome = outcome;
         Plugins = Array.AsReadOnly(plugins.ToArray());
         Diagnostics = Array.AsReadOnly(diagnostics?.ToArray() ?? []);
+        EnvironmentId = environmentId;
+        PublicationId = publicationId;
+        SnapshotId = snapshotId;
+        SnapshotVersion = snapshotVersion;
     }
 
     /// <summary>When the snapshot was collected.</summary>
@@ -233,4 +272,16 @@ public sealed record RuntimePluginInventorySnapshot
 
     /// <summary>Collection-level diagnostics.</summary>
     public IReadOnlyList<PluginDiagnostic> Diagnostics { get; }
+
+    /// <summary>The Environment of the exact active Release, when known.</summary>
+    public string? EnvironmentId { get; }
+
+    /// <summary>The exact active Publication identity, when known.</summary>
+    public string? PublicationId { get; }
+
+    /// <summary>The exact active Snapshot identity, when known.</summary>
+    public string? SnapshotId { get; }
+
+    /// <summary>The active Snapshot version, when known.</summary>
+    public string? SnapshotVersion { get; }
 }

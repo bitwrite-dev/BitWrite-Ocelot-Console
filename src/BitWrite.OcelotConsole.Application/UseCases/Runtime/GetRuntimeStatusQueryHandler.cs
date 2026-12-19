@@ -62,7 +62,7 @@ public class GetRuntimeStatusQueryHandler
             runtimeInstance.LastConfigApplied,
             runtimeInfoDict,
             activeRoutesList,
-            _inventory is null ? null : await _inventory.GetAsync(query.GatewayId, cancellationToken)
+            _inventory is null ? [] : await _inventory.ReadAllAsync(query.GatewayId, cancellationToken)
         );
     }
 }

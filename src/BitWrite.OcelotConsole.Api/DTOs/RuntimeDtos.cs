@@ -14,7 +14,7 @@ public record RuntimeStatusResponse(
     DateTimeOffset? LastConfigApplied,
     Dictionary<string, string> RuntimeInfo,
     List<string> ActiveRoutes,
-    GatewayInventoryResponse? Inventory = null
+    List<GatewayInventoryResponse> Inventories
 );
 
 public record RuntimeGatewaysResponse(
@@ -68,6 +68,8 @@ public record ReconcileResponse(
 /// Gateway-reported inventory with the separately retained CP snapshots.
 /// </summary>
 public record GatewayInventoryResponse(
+    string GatewayNodeId,
+    string SessionId,
     string ProtocolMode,
     string? CollectionOutcome,
     long? Sequence,
@@ -76,8 +78,24 @@ public record GatewayInventoryResponse(
     DateTimeOffset? AcceptedAtUtc,
     DateTimeOffset? LastHeartbeat,
     bool IsStale,
+    string? EnvironmentId,
+    string? PublicationId,
+    string? SnapshotId,
+    string? SnapshotVersion,
+    List<GatewayPluginObservationResponse> Plugins,
     JsonElement? LastAcceptedInventory,
     JsonElement? LastCompleteInventory,
     JsonElement? LastCollectionAttempt,
     List<string> DiagnosticCodes
 );
+
+public record GatewayPluginObservationResponse(
+    string PluginId,
+    string PackagePresence,
+    string Registration,
+    string Initialization,
+    string Compatibility,
+    string Health,
+    string Active,
+    List<string> ActiveRouteKeys,
+    List<string> DiagnosticCodes);
