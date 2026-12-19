@@ -110,7 +110,10 @@ public class GatewaysController : BaseApiController
                 User.Identity?.Name ?? "system",
                 GatewayNodeId: string.IsNullOrWhiteSpace(request.NodeId)
                     ? null
-                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId)
+                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId),
+                GatewayId: string.IsNullOrWhiteSpace(request.GatewayId)
+                    ? null
+                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayId.From(request.GatewayId)
             );
 
             var result = await _registerGatewayCommandHandler.HandleAsync(command);

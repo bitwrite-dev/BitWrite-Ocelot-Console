@@ -9,5 +9,6 @@ public record RegisterGatewayCommand(
     string InitiatedBy,
     string CorrelationId = "",
     GatewayNodeId? GatewayNodeId = null,
-    EnvironmentName? Environment = null
+    EnvironmentName? Environment = null,
+    GatewayId? GatewayId = null
 );

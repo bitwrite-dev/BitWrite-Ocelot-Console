@@ -20,6 +20,7 @@ public interface IControlPlaneClient
     Task<string> RegisterAsync(
         string nodeName,
         string? description,
+        string gatewayId,
         string nodeId,
         CancellationToken cancellationToken);
 
@@ -110,6 +111,7 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
     public async Task<string> RegisterAsync(
         string nodeName,
         string? description,
+        string gatewayId,
         string nodeId,
         CancellationToken cancellationToken)
     {
@@ -119,6 +121,7 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
             {
                 name = nodeName,
                 description,
+                gatewayId,
                 nodeId,
             }),
         };
@@ -140,6 +143,10 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
         if (string.IsNullOrWhiteSpace(id))
             throw new InvalidOperationException(
                 "The control plane answered a registration without a gateway id.");
+
+        if (!string.Equals(id, gatewayId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"The control plane assigned Gateway {id}, not the configured logical Gateway {gatewayId}.");
 
         return id;
     }

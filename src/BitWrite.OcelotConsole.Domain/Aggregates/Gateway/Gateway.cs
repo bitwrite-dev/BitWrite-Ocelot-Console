@@ -46,14 +46,15 @@ public class Gateway
         string name,
         string? description = null,
         EnvironmentName? environment = null,
-        string correlationId = "")
+        string correlationId = "",
+        GatewayId? id = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new DomainException("Gateway name cannot be empty", "INVALID_GATEWAY_NAME");
 
         var gateway = new Gateway
         {
-            Id = GatewayId.New(),
+            Id = id ?? GatewayId.New(),
             Name = name.Trim(),
             Description = description?.Trim(),
             Environment = environment ?? EnvironmentName.From("development"),

@@ -6,7 +6,8 @@ namespace BitWrite.OcelotConsole.Api.DTOs;
 public record CreateGatewayRequest(
     [Required][MaxLength(200)] string Name,
     [MaxLength(1000)] string? Description,
-    string? NodeId = null
+    string? NodeId = null,
+    string? GatewayId = null
 );
 
 public record UpdateGatewayRequest(

@@ -24,6 +24,7 @@ namespace BitWrite.OcelotConsole.Gateway.Tests.Configuration;
 public class GatewayRegistrarTests
 {
     private const string TestNodeId = "11111111-1111-1111-1111-111111111111";
+    private const string TestGatewayId = "0a1b2c3d-0000-4000-8000-000000000001";
     private readonly Dictionary<string, RedisValue> _store = new(StringComparer.Ordinal);
     private readonly Mock<IDatabase> _database = new();
     private readonly FakeControlPlane _controlPlane = new();
@@ -59,20 +60,73 @@ public class GatewayRegistrarTests
     private GatewayRegistrar NewRegistrar(
         PublishedEnvironment? environment = null,
         IRuntimePluginInventoryCollector? collector = null,
+        bool includeIdentityDefaults = true,
         params (string Key, string Value)[] settings)
     {
         var multiplexer = new Mock<IConnectionMultiplexer>();
         multiplexer.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
             .Returns(_database.Object);
 
+        var configured = settings.ToDictionary(pair => pair.Key, pair => pair.Value);
+        if (includeIdentityDefaults)
+        {
+            configured.TryAdd("Gateway:NodeId", TestNodeId);
+            configured.TryAdd("Gateway:GatewayId", TestGatewayId);
+        }
+
         return new GatewayRegistrar(
             _controlPlane,
             multiplexer.Object,
             environment ?? PublishedEnvironment.For("Production"),
-            Configuration(
-                settings.Append(("Gateway:NodeId", TestNodeId)).ToArray()),
+            Configuration(configured.Select(pair =>
+                (pair.Key, pair.Value)).ToArray()),
             NullLogger<GatewayRegistrar>.Instance,
             collector);
+    }
+
+    [Theory]
+    [InlineData("Gateway:NodeId")]
+    [InlineData("Gateway:GatewayId")]
+    public void MissingIdentityConfiguration_IsRejected(string missingKey)
+    {
+        var settings = new Dictionary<string, string>
+        {
+            ["Gateway:NodeId"] = TestNodeId,
+            ["Gateway:GatewayId"] = TestGatewayId,
+        };
+        settings.Remove(missingKey);
+
+        var act = () => NewRegistrar(
+            includeIdentityDefaults: false,
+            settings: settings.Select(pair => (pair.Key, pair.Value)).ToArray());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{missingKey}*");
+    }
+
+    [Theory]
+    [InlineData("Gateway:NodeId", "not-a-guid")]
+    [InlineData("Gateway:GatewayId", "")]
+    public void InvalidIdentityConfiguration_IsRejected(string key, string value)
+    {
+        var act = () => NewRegistrar(settings: [(key, value)]);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{key}*");
+    }
+
+    [Fact]
+    public async Task ExistingGatewayWithADifferentLogicalId_IsRejected()
+    {
+        _controlPlane.RegisterExisting("Production", "0a1b2c3d-0000-4000-8000-000000000099");
+        var registrar = NewRegistrar(settings:
+        [
+            ("Gateway:ControlPlaneUrl", "http://plane.test"),
+            ("Gateway:NodeName", "Production"),
+        ]);
+
+        var act = () => registrar.BeatAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*{TestGatewayId}*");
     }
 
     private static IConfiguration Configuration(params (string Key, string Value)[] settings) =>
@@ -248,7 +302,6 @@ public class GatewayRegistrarTests
     /// <summary>What the control plane hears, recorded rather than stubbed away.</summary>
     private sealed class FakeControlPlane : IControlPlaneClient
     {
-        private int _next = 1;
         private readonly Dictionary<string, string> _registeredByName = new();
 
         public List<string> Registered { get; } = new();
@@ -260,9 +313,13 @@ public class GatewayRegistrarTests
         public Exception? RegistrationFailure { get; set; }
         public bool GatewayDeleted { get; set; }
 
+        public void RegisterExisting(string nodeName, string gatewayId) =>
+            _registeredByName[nodeName] = gatewayId;
+
         public Task<string> RegisterAsync(
             string nodeName,
             string? description,
+            string gatewayId,
             string nodeId,
             CancellationToken cancellationToken)
         {
@@ -270,7 +327,7 @@ public class GatewayRegistrarTests
                 throw RegistrationFailure;
 
             Registered.Add(nodeName);
-            var id = $"gateway-{_next++}";
+            var id = gatewayId;
             _registeredByName[nodeName] = id;
             return Task.FromResult(id);
         }
