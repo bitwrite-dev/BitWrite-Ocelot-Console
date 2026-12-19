@@ -52,7 +52,7 @@ public class GatewayPersistenceTests
             .ReturnsAsync((string _, RedisKey[] keys, RedisValue[] values, CommandFlags _) =>
             {
                 var entries = new List<HashEntry>();
-                for (var index = 1; index < values.Length; index += 2)
+                for (var index = 2; index < values.Length; index += 2)
                 {
                     entries.Add(new HashEntry(values[index].ToString(), values[index + 1].ToString()));
                 }

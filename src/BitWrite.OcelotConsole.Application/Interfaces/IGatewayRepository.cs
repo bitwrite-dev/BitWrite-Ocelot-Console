@@ -11,5 +11,4 @@ public interface IGatewayRepository
     Task<List<GatewayAggregate>> GetAllAsync(CancellationToken cancellationToken = default);
     Task AddAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default);
     Task UpdateAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default);
-    Task DeleteAsync(GatewayId id, CancellationToken cancellationToken = default);
 }

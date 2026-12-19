@@ -81,6 +81,26 @@ public sealed class GatewayNameUniquenessIntegrationTests : IAsyncLifetime
             .Id.Should().Be(first.Id);
     }
 
+    [Fact]
+    public async Task AStaleAggregateCannotUndoDecommissioning()
+    {
+        var repository = Repository(_environment);
+        var gateway = GatewayAggregate.Register("shared-name", null, _environment);
+        _gateways.Add(gateway);
+        await repository.AddAsync(gateway);
+
+        var stale = await repository.GetAsync(gateway.Id);
+        var current = await repository.GetAsync(gateway.Id);
+        current!.Decommission();
+        await repository.UpdateAsync(current);
+
+        var act = () => repository.UpdateAsync(stale!);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*decommissioned*");
+        (await repository.GetAsync(gateway.Id))!.IsDecommissioned.Should().BeTrue();
+    }
+
     private RedisGatewayRepository Repository(EnvironmentName environment) =>
         new(_redis, new FixedEnvironmentContext(environment));
 }

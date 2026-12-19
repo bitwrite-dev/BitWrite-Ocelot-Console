@@ -82,8 +82,6 @@ public class DeleteGatewayCommandHandlerTests
         var result = await _handler.HandleAsync(new DeleteGatewayCommand(id));
 
         result.Should().BeFalse();
-        _gateways.Verify(g => g.DeleteAsync(
-            It.IsAny<GatewayId>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
