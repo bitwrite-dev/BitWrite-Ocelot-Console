@@ -37,6 +37,10 @@ public static class GatewayNodeStartup
         services.AddSingleton<IOcelotConfigurationActivation, OcelotConfigurationActivation>();
 
         services.AddBitWriteGateway(context.Configuration);
+        services.AddSingleton(new GatewayIdentity(
+            context.Configuration["Gateway:GatewayId"] ?? "gateway",
+            published.Configured,
+            gatewayNodeId: context.Configuration["Gateway:NodeId"]));
 
         // Non-dispatch readers see the same publication as dispatch, not a
         // second release state updated alongside it.

@@ -23,6 +23,7 @@ namespace BitWrite.OcelotConsole.Gateway.Tests.Configuration;
 /// </remarks>
 public class GatewayRegistrarTests
 {
+    private const string TestNodeId = "11111111-1111-1111-1111-111111111111";
     private readonly Dictionary<string, RedisValue> _store = new(StringComparer.Ordinal);
     private readonly Mock<IDatabase> _database = new();
     private readonly FakeControlPlane _controlPlane = new();
@@ -68,7 +69,8 @@ public class GatewayRegistrarTests
             _controlPlane,
             multiplexer.Object,
             environment ?? PublishedEnvironment.For("Production"),
-            Configuration(settings),
+            Configuration(
+                settings.Append(("Gateway:NodeId", TestNodeId)).ToArray()),
             NullLogger<GatewayRegistrar>.Instance,
             collector);
     }
@@ -258,7 +260,11 @@ public class GatewayRegistrarTests
         public Exception? RegistrationFailure { get; set; }
         public bool GatewayDeleted { get; set; }
 
-        public Task<string> RegisterAsync(string nodeName, string? description, CancellationToken cancellationToken)
+        public Task<string> RegisterAsync(
+            string nodeName,
+            string? description,
+            string nodeId,
+            CancellationToken cancellationToken)
         {
             if (RegistrationFailure is not null)
                 throw RegistrationFailure;
@@ -269,7 +275,11 @@ public class GatewayRegistrarTests
             return Task.FromResult(id);
         }
 
-        public Task ReportStatusAsync(string gatewayId, string status, CancellationToken cancellationToken)
+        public Task ReportStatusAsync(
+            string gatewayId,
+            string nodeId,
+            string status,
+            CancellationToken cancellationToken)
         {
             if (GatewayDeleted)
                 throw new HttpRequestException("gone", null, HttpStatusCode.NotFound);
@@ -280,6 +290,7 @@ public class GatewayRegistrarTests
 
         public Task<GatewaySessionCredentials> AcquireSessionAsync(
             string gatewayId,
+            string nodeId,
             long registrationGeneration,
             string nonce,
             string sessionId,
@@ -293,6 +304,7 @@ public class GatewayRegistrarTests
 
         public Task ReportSessionStatusAsync(
             string gatewayId,
+            string nodeId,
             string status,
             GatewaySessionCredentials session,
             GatewayInventoryWire? inventory,

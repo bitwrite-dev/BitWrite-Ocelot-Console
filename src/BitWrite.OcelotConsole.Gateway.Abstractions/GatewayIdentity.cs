@@ -16,6 +16,7 @@ public sealed record GatewayIdentity
     /// <param name="environment">The deployment environment name.</param>
     /// <param name="gatewayVersion">The optional Gateway application version.</param>
     /// <param name="ocelotVersion">The optional Ocelot version.</param>
+    /// <param name="gatewayNodeId">The stable provisioned Gateway Node identity, when known.</param>
     /// <exception cref="ArgumentException">
     /// <paramref name="gatewayId"/> or <paramref name="environment"/> is empty or whitespace.
     /// </exception>
@@ -23,7 +24,8 @@ public sealed record GatewayIdentity
         string gatewayId,
         string environment,
         string? gatewayVersion = null,
-        string? ocelotVersion = null)
+        string? ocelotVersion = null,
+        string? gatewayNodeId = null)
     {
         if (string.IsNullOrWhiteSpace(gatewayId))
         {
@@ -39,6 +41,7 @@ public sealed record GatewayIdentity
         Environment = environment;
         GatewayVersion = gatewayVersion;
         OcelotVersion = ocelotVersion;
+        GatewayNodeId = gatewayNodeId;
     }
 
     /// <summary>
@@ -60,4 +63,9 @@ public sealed record GatewayIdentity
     /// The optional Ocelot version.
     /// </summary>
     public string? OcelotVersion { get; }
+
+    /// <summary>
+    /// The stable provisioned Gateway Node identity, when supplied by the host.
+    /// </summary>
+    public string? GatewayNodeId { get; }
 }

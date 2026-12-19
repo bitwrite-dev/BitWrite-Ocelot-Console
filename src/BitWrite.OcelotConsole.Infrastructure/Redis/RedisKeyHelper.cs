@@ -52,6 +52,12 @@ public static class RedisKeyHelper
     public static string DistributedLock(string resource) => $"lock:{resource}";
 
     public static string Gateway(GatewayId id) => $"ocelot:gateway:{id.Value}";
+    public static string IndexGateways(EnvironmentName environment) =>
+        $"ocelot:index:gateways:{environment.Value}";
+    public static string GatewayNode(GatewayId gatewayId, GatewayNodeId nodeId) =>
+        $"ocelot:gateway:{gatewayId.Value}:node:{nodeId.Value}";
+    public static string GatewayNodesIndex(GatewayId gatewayId) =>
+        $"ocelot:index:gateway-nodes:{gatewayId.Value}";
     public static string Service(ServiceId id, EnvironmentName environment) => $"ocelot:service:{environment.Value}:{id.Value}";
     public static string Route(RouteId id, EnvironmentName environment) => $"ocelot:route:{environment.Value}:{id.Value}";
     public static string Snapshot(SnapshotVersion version, EnvironmentName environment) => $"ocelot:snapshot:{environment.Value}:{version.Value}";

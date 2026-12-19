@@ -13,17 +13,20 @@ public class RegisterGatewayCommandHandler
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly IGatewaySessionRepository? _sessions;
+    private readonly IEnvironmentContext? _environmentContext;
 
     public RegisterGatewayCommandHandler(
         IGatewayRepository gatewayRepository,
         IRuntimeInstanceRepository runtimeInstanceRepository,
         IDomainEventDispatcher eventDispatcher,
-        IGatewaySessionRepository? sessions = null)
+        IGatewaySessionRepository? sessions = null,
+        IEnvironmentContext? environmentContext = null)
     {
         _gatewayRepository = gatewayRepository;
         _runtimeInstanceRepository = runtimeInstanceRepository;
         _eventDispatcher = eventDispatcher;
         _sessions = sessions;
+        _environmentContext = environmentContext;
     }
 
     public async Task<GatewayResponse> HandleAsync(RegisterGatewayCommand command, CancellationToken cancellationToken = default)
@@ -34,17 +37,33 @@ public class RegisterGatewayCommandHandler
         // not mint a new gateway every time it restarts.
         var existing = await _gatewayRepository.GetByNameAsync(command.Name, cancellationToken);
         if (existing is not null)
+        {
+            if (_sessions is not null && command.GatewayNodeId is not null)
+            {
+                await _sessions.InitializeRegistrationAsync(
+                    existing.Id,
+                    command.GatewayNodeId,
+                    cancellationToken);
+            }
+
             return MapToResponse(existing);
+        }
 
         // Create Gateway aggregate
-        var gateway = DomainGateway.Register(command.Name, command.Description);
+        var environment = command.Environment ??
+            _environmentContext?.Current ??
+            BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("development");
+        var gateway = DomainGateway.Register(command.Name, command.Description, environment);
 
         // Persist
         await _gatewayRepository.AddAsync(gateway, cancellationToken);
 
-        if (_sessions is not null)
+        if (_sessions is not null && command.GatewayNodeId is not null)
         {
-            await _sessions.InitializeRegistrationAsync(gateway.Id, cancellationToken);
+            await _sessions.InitializeRegistrationAsync(
+                gateway.Id,
+                command.GatewayNodeId,
+                cancellationToken);
         }
 
         // Create the matching RuntimeInstance so the Overview page can see it.

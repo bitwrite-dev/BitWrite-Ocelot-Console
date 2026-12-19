@@ -22,10 +22,10 @@ public sealed class RedisGatewaySessionRepository : IGatewaySessionRepository
     private const long NonceRetentionSeconds = 420;
 
     private const string InitializeScript = @"
-if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 redis.call('HSETNX', KEYS[1], 'ProtocolMode', 'Legacy')
 redis.call('HSETNX', KEYS[1], 'RegistrationGeneration', '1')
 redis.call('HSETNX', KEYS[1], 'SessionToken', '0')
+redis.call('SADD', KEYS[2], ARGV[1])
 return 1";
 
     private const string RegisterSecretScript = @"
@@ -34,13 +34,13 @@ local existing = redis.call('HGET', KEYS[1], 'BootstrapFingerprint')
 if existing and existing ~= '' and ARGV[2] ~= '1' then return 'ALREADY_CONFLICT' end
 redis.call('HSET', KEYS[1], 'BootstrapFingerprint', ARGV[1])
 if existing and existing ~= '' and ARGV[2] == '1' then
-  redis.call('HDEL', KEYS[1], 'ActiveSessionId', 'LeaseExpiresAtUnixMs')
+  redis.call('HDEL', KEYS[1], 'ActiveSessionId', 'LeaseExpiresAtUnixSeconds')
 end
 return 'OK'";
 
     private const string RevokeSecretScript = @"
 if redis.call('EXISTS', KEYS[1]) == 0 then return 'NOT_FOUND' end
-redis.call('HDEL', KEYS[1], 'BootstrapFingerprint', 'ActiveSessionId', 'LeaseExpiresAtUnixMs')
+redis.call('HDEL', KEYS[1], 'BootstrapFingerprint', 'ActiveSessionId', 'LeaseExpiresAtUnixSeconds')
 return 'OK'";
 
     private const string AcquireScript = @"
@@ -63,12 +63,12 @@ if replay then
   return 'INACTIVE_CONFLICT'
 end
 local active = redis.call('HGET', KEYS[1], 'ActiveSessionId')
-local lease = tonumber(redis.call('HGET', KEYS[1], 'LeaseExpiresAtUnixMs') or '0')
+local lease = tonumber(redis.call('HGET', KEYS[1], 'LeaseExpiresAtUnixSeconds') or '0')
 if active and active ~= '' and lease > now then return 'ALREADY_CONFLICT' end
 local token = tonumber(redis.call('HGET', KEYS[1], 'SessionToken') or '0') + 1
 local expires = now + 120
 redis.call('HSET', KEYS[1], 'ActiveSessionId', ARGV[3], 'SessionToken', token,
-  'LeaseExpiresAtUnixMs', expires, 'ProtocolMode', 'SessionAware')
+  'LeaseExpiresAtUnixSeconds', expires, 'ProtocolMode', 'SessionAware')
 redis.call('PSETEX', KEYS[2], 420000, ARGV[3] .. '|' .. token .. '|' .. expires)
 return 'OK|' .. ARGV[3] .. '|' .. token .. '|' .. generation .. '|' .. expires";
 
@@ -83,11 +83,11 @@ if mode == 'SessionAware' then
   if tonumber(ARGV[2]) ~= generation then return 'GENERATION_CONFLICT|' .. generation end
   local active = redis.call('HGET', KEYS[1], 'ActiveSessionId')
   local token = redis.call('HGET', KEYS[1], 'SessionToken') or '0'
-  local lease = tonumber(redis.call('HGET', KEYS[1], 'LeaseExpiresAtUnixMs') or '0')
+  local lease = tonumber(redis.call('HGET', KEYS[1], 'LeaseExpiresAtUnixSeconds') or '0')
   if ARGV[3] ~= active or ARGV[4] ~= token or lease <= now then return 'SESSION_CONFLICT' end
   local expires = now + 120
   redis.call('HSET', KEYS[1], 'Status', ARGV[1], 'UpdatedAt', ARGV[5],
-    'LastHeartbeat', ARGV[5], 'LeaseExpiresAtUnixMs', expires)
+    'LastHeartbeat', ARGV[5], 'LeaseExpiresAtUnixSeconds', expires)
   local accepted = 'NO_INVENTORY'
   local reportId = ''
   if ARGV[6] ~= '' then
@@ -106,12 +106,19 @@ if mode == 'SessionAware' then
         redis.call('HSET', KEYS[1], 'LastInventorySequence', ARGV[8],
           'InventorySessionId', ARGV[3], 'LastReportId', reportId,
           'LastCollectionOutcome', ARGV[7], 'LastInventoryCollectedAtUtc', ARGV[9],
-          'LastInventoryAcceptedAtUnixMs', now, 'LastCollectionAttempt', ARGV[10])
+          'LastInventoryAcceptedAtUnixSeconds', now, 'LastCollectionAttempt', ARGV[10])
         if ARGV[7] == 'Complete' then
           redis.call('HSET', KEYS[1], 'LastAcceptedInventory', ARGV[6],
             'LastCompleteInventory', ARGV[6])
+          if ARGV[12] ~= '' then
+            redis.call('HSET', KEYS[1], 'LastInventoryProjection', ARGV[12],
+              'LastCompleteInventoryProjection', ARGV[12])
+          end
         elseif ARGV[7] == 'Partial' then
           redis.call('HSET', KEYS[1], 'LastAcceptedInventory', ARGV[6])
+          if ARGV[12] ~= '' then
+            redis.call('HSET', KEYS[1], 'LastInventoryProjection', ARGV[12])
+          end
         end
         accepted = 'ACCEPTED'
       else
@@ -135,16 +142,35 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task InitializeRegistrationAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken)
     {
-        _ = await ExecuteAsync(InitializeScript, [GatewayKey(gatewayId)], [], cancellationToken);
+        _ = await ExecuteAsync(
+            InitializeScript,
+            [
+                GatewayKey(gatewayId, gatewayNodeId),
+                RedisKeyHelper.GatewayNodesIndex(gatewayId),
+            ],
+            [gatewayNodeId.Value.ToString()],
+            cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<GatewayNodeId>> GetNodeIdsAsync(
+        GatewayId gatewayId,
+        CancellationToken cancellationToken)
+    {
+        var ids = await _database.SetMembersAsync(RedisKeyHelper.GatewayNodesIndex(gatewayId));
+        return ids
+            .Select(id => GatewayNodeId.From(id.ToString()))
+            .ToArray();
     }
 
     public async Task<GatewaySessionState?> GetAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken)
     {
-        var values = await _database.HashGetAllAsync(GatewayKey(gatewayId));
+        var values = await _database.HashGetAllAsync(GatewayKey(gatewayId, gatewayNodeId));
         if (values.Length == 0)
         {
             return null;
@@ -157,23 +183,25 @@ return 'OK|' .. mode .. '||' .. previous";
 
         return new GatewaySessionState(
             gatewayId,
+            gatewayNodeId,
             ParseMode(Read(fields, "ProtocolMode")),
             ParseLong(Read(fields, "RegistrationGeneration"), 1),
             NullIfEmpty(Read(fields, "ActiveSessionId")),
             ParseLong(Read(fields, "SessionToken"), 0),
-            ParseUnix(Read(fields, "LeaseExpiresAtUnixMs")),
+            ParseUnix(Read(fields, "LeaseExpiresAtUnixSeconds")),
             NullIfEmpty(Read(fields, "BootstrapFingerprint")));
     }
 
     public async Task<bool> RegisterSecretAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         string fingerprint,
         bool rotate,
         CancellationToken cancellationToken)
     {
         var result = await ExecuteAsync(
             RegisterSecretScript,
-            [GatewayKey(gatewayId)],
+            [GatewayKey(gatewayId, gatewayNodeId)],
             [fingerprint, rotate ? "1" : "0"],
             cancellationToken);
 
@@ -182,11 +210,12 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<bool> RevokeSecretAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken)
     {
         var result = await ExecuteAsync(
             RevokeSecretScript,
-            [GatewayKey(gatewayId)],
+            [GatewayKey(gatewayId, gatewayNodeId)],
             [],
             cancellationToken);
 
@@ -195,6 +224,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<GatewaySessionAcquisitionResult> AcquireSessionAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         string fingerprint,
         long registrationGeneration,
         string nonce,
@@ -205,7 +235,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
         var result = await ExecuteAsync(
             AcquireScript,
-            [GatewayKey(gatewayId), nonceKey],
+            [GatewayKey(gatewayId, gatewayNodeId), nonceKey],
             [fingerprint, registrationGeneration.ToString(CultureInfo.InvariantCulture), sessionId],
             cancellationToken);
 
@@ -250,6 +280,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         string status,
         long? registrationGeneration,
         string? sessionId,
@@ -257,6 +288,7 @@ return 'OK|' .. mode .. '||' .. previous";
         CancellationToken cancellationToken) =>
         RecordHeartbeatAsync(
             gatewayId,
+            gatewayNodeId,
             status,
             registrationGeneration,
             sessionId,
@@ -267,6 +299,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         string status,
         long? registrationGeneration,
         string? sessionId,
@@ -299,11 +332,12 @@ return 'OK|' .. mode .. '||' .. previous";
             inventory?.CollectedAtUtc.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
             attempt,
             inventoryInvalid ? "1" : "0",
+            inventory?.ProjectionJson ?? string.Empty,
         };
 
         var result = await ExecuteAsync(
             HeartbeatScript,
-            [GatewayKey(gatewayId)],
+            [GatewayKey(gatewayId, gatewayNodeId)],
             values.Select(static value => (RedisValue)value).ToArray(),
             cancellationToken);
 
@@ -349,8 +383,8 @@ return 'OK|' .. mode .. '||' .. previous";
         return result.IsNull ? string.Empty : result.ToString()!;
     }
 
-    private static string GatewayKey(GatewayId gatewayId) =>
-        RedisKeyHelper.Gateway(gatewayId);
+    private static string GatewayKey(GatewayId gatewayId, GatewayNodeId gatewayNodeId) =>
+        RedisKeyHelper.GatewayNode(gatewayId, gatewayNodeId);
 
     private static GatewayProtocolMode ParseMode(string? value) =>
         string.Equals(value, "SessionAware", StringComparison.OrdinalIgnoreCase)
