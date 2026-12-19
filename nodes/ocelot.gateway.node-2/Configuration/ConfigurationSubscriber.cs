@@ -52,6 +52,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
     private readonly ReleaseDispatchCache _releaseCache;
     private readonly RuntimeExtensionRegistry _extensions;
     private readonly IOcelotConfigurationActivation _ocelotActivation;
+    private readonly IGatewayLifecycleGate _lifecycleGate;
     private readonly IServiceProvider _services;
     private readonly TimeSpan _ocelotAckTimeout;
     private readonly TimeSpan _reconciliationInterval;
@@ -71,6 +72,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
         ReleaseDispatchCache releaseCache,
         RuntimeExtensionRegistry extensions,
         IOcelotConfigurationActivation ocelotActivation,
+        IGatewayLifecycleGate lifecycleGate,
         IServiceProvider services)
     {
         _subscriber = connectionMultiplexer.GetSubscriber();
@@ -86,6 +88,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
         _releaseCache = releaseCache;
         _extensions = extensions;
         _ocelotActivation = ocelotActivation;
+        _lifecycleGate = lifecycleGate;
         _services = services;
         _ocelotAckTimeout = TimeSpan.FromSeconds(
             configuration.GetValue("Gateway:Activation:OcelotAcknowledgementTimeoutSeconds", 15));
@@ -181,6 +184,21 @@ public sealed class ConfigurationSubscriber : BackgroundService
         await _activationLock.WaitAsync(cancellationToken);
         try
         {
+            var lifecycle = await CheckLifecycleAsync(cancellationToken);
+            if (!lifecycle.Allowed)
+            {
+                _logger.LogWarning(
+                    "Gateway {GatewayId} is not authorized to participate in activation ({Lifecycle}).",
+                    _environment.GatewayId,
+                    lifecycle.State);
+                if (lifecycle.StopServing)
+                {
+                    await _gate.DrainAsync(_drainTimeout, cancellationToken);
+                }
+
+                return;
+            }
+
             var publication = await _publicationResolver.ResolveAsync(cancellationToken);
             if (publication is null)
             {
@@ -226,6 +244,24 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return null;
         }
     }
+
+    private async Task<LifecycleAuthorization> CheckLifecycleAsync(
+        CancellationToken cancellationToken)
+    {
+        var state = await _lifecycleGate.CheckAsync(cancellationToken);
+
+        return state switch
+        {
+            GatewayLifecycleState.Active => new LifecycleAuthorization(true, false, state),
+            GatewayLifecycleState.Missing => new LifecycleAuthorization(false, false, state),
+            _ => new LifecycleAuthorization(false, true, state),
+        };
+    }
+
+    private sealed record LifecycleAuthorization(
+        bool Allowed,
+        bool StopServing,
+        GatewayLifecycleState State);
 
     private async Task LoadAsync(DesiredPublication publication, CancellationToken cancellationToken)
     {
@@ -330,6 +366,41 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return;
         }
 
+        LifecycleAuthorization preCommit;
+        try
+        {
+            preCommit = await CheckLifecycleAsync(cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            _gate.Open();
+            _logger.LogWarning(
+                exception,
+                "Snapshot {Version} activation aborted: Gateway lifecycle could not be verified.",
+                version);
+            return;
+        }
+
+        if (!preCommit.Allowed)
+        {
+            if (!preCommit.StopServing)
+            {
+                _gate.Open();
+            }
+
+            _logger.LogWarning(
+                "Snapshot {Version} activation refused for Gateway {GatewayId}: {Lifecycle}",
+                version,
+                _environment.GatewayId,
+                preCommit.State);
+            await ReportActivationResultAsync(
+                publication,
+                false,
+                $"Snapshot {version} activation refused: Gateway lifecycle is {preCommit.State}.",
+                cancellationToken);
+            return;
+        }
+
         var activated = false;
         string? failure = null;
         string? previousFile = null;
@@ -380,6 +451,50 @@ public sealed class ConfigurationSubscriber : BackgroundService
                     publication,
                     false,
                     $"CRITICAL: activation failed ({failure}) and restoration failed; gate remains closed",
+                    cancellationToken);
+                return;
+            }
+        }
+
+        if (activated)
+        {
+            LifecycleAuthorization postCommit;
+            try
+            {
+                postCommit = await CheckLifecycleAsync(cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Snapshot {Version} activated but Gateway lifecycle could not be re-verified; periodic reconciliation will retry.",
+                    version);
+                postCommit = new LifecycleAuthorization(true, false, GatewayLifecycleState.Active);
+            }
+
+            if (!postCommit.Allowed)
+            {
+                var restored = await RestoreAsync(
+                    previousExecution,
+                    previousRelease,
+                    previousFile,
+                    cancellationToken);
+
+                if (!postCommit.StopServing)
+                {
+                    _gate.Open();
+                }
+
+                _logger.LogWarning(
+                    "Snapshot {Version} activation was rolled back for Gateway {GatewayId}: {Lifecycle}; restored={Restored}",
+                    version,
+                    _environment.GatewayId,
+                    postCommit.State,
+                    restored);
+                await ReportActivationResultAsync(
+                    publication,
+                    false,
+                    $"Snapshot {version} activation refused after commit: Gateway lifecycle is {postCommit.State}.",
                     cancellationToken);
                 return;
             }

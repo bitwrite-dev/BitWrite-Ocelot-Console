@@ -62,11 +62,11 @@ public class GatewayPersistenceTests
             });
     }
 
-    private IGatewayRepository NewGateways()
+    private IGatewayRepository NewGateways(string environment = TestEnvironment.Default)
     {
         var mux = new Mock<IConnectionMultiplexer>();
         mux.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(_db.Object);
-        return new RedisGatewayRepository(mux.Object, TestEnvironment.Context());
+        return new RedisGatewayRepository(mux.Object, TestEnvironment.Context(environment));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public class GatewayPersistenceTests
         // The bug: the read minted a new id, so the gateway that came back was a
         // different one from the row on disk.
         var repository = NewGateways();
-        var original = GatewayAggregate.Register("edge-eu", "EU edge");
+        var original = GatewayAggregate.Register("edge-eu", "EU edge", BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("development"));
         await repository.AddAsync(original);
 
         var loaded = await repository.GetAsync(original.Id);
@@ -93,7 +93,7 @@ public class GatewayPersistenceTests
         // next read of the original reported the gateway as missing, and every
         // save left another duplicate behind.
         var repository = NewGateways();
-        var original = GatewayAggregate.Register("edge-eu", "EU edge");
+        var original = GatewayAggregate.Register("edge-eu", "EU edge", BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("development"));
         await repository.AddAsync(original);
 
         var loaded = await repository.GetAsync(original.Id);
@@ -111,7 +111,7 @@ public class GatewayPersistenceTests
     public async Task AnUpdatePreservesTheCreationTimestamp()
     {
         var repository = NewGateways();
-        var original = GatewayAggregate.Register("edge-eu");
+        var original = GatewayAggregate.Register("edge-eu", null, BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("development"));
         await repository.AddAsync(original);
 
         var loaded = await repository.GetAsync(original.Id);
@@ -128,7 +128,7 @@ public class GatewayPersistenceTests
         // The status was written on every save and silently dropped on every read,
         // so it always came back as whatever the default was.
         var repository = NewGateways();
-        var original = GatewayAggregate.Register("edge-eu");
+        var original = GatewayAggregate.Register("edge-eu", null, BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("development"));
         original.SetStatus(RuntimeStatus.Degraded);
         await repository.AddAsync(original);
 
@@ -141,7 +141,7 @@ public class GatewayPersistenceTests
     public async Task AStoredStatusThisBuildDoesNotKnowDegradesRatherThanFailing()
     {
         var repository = NewGateways();
-        var original = GatewayAggregate.Register("edge-eu");
+        var original = GatewayAggregate.Register("edge-eu", null, BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("development"));
         await repository.AddAsync(original);
 
         var entries = _store[$"ocelot:gateway:{original.Id.Value}"].ToList();
@@ -163,12 +163,48 @@ public class GatewayPersistenceTests
     public async Task AStoredNullDescriptionComesBackAsNullRatherThanEmpty()
     {
         var repository = NewGateways();
-        var original = GatewayAggregate.Register("edge-eu");
+        var original = GatewayAggregate.Register("edge-eu", null, BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("development"));
         await repository.AddAsync(original);
 
         var loaded = await repository.GetAsync(original.Id);
 
         loaded!.Description.Should().BeNull("no description is not the same as an empty one");
+    }
+
+    [Fact]
+    public async Task AnotherEnvironmentsGatewayIsNotReadableOrWritable()
+    {
+        var production = NewGateways("production");
+        var gateway = GatewayAggregate.Register(
+            "edge-eu",
+            null,
+            BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("production"));
+        await production.AddAsync(gateway);
+
+        var development = NewGateways("development");
+
+        (await development.GetAsync(gateway.Id)).Should().BeNull();
+
+        var act = () => development.UpdateAsync(gateway);
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task AGatewayWithoutEnvironmentIsNotSilentlyAssignedDevelopment()
+    {
+        var repository = NewGateways();
+        await _db.Object.HashSetAsync(
+            "ocelot:gateway:11111111-1111-1111-1111-111111111111",
+            [
+                new HashEntry("Id", "11111111-1111-1111-1111-111111111111"),
+                new HashEntry("Name", "edge"),
+            ]);
+
+        var act = () => repository.GetAsync(
+            GatewayId.From("11111111-1111-1111-1111-111111111111"));
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Environment*");
     }
 
     [Fact]

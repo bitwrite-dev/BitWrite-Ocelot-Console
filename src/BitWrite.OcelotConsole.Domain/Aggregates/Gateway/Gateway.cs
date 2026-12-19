@@ -34,16 +34,13 @@ public class Gateway
     /// Factory method to register a new gateway.
     /// </summary>
     /// <remarks>
-    /// The environment is not optional and is not defaulted. It is the environment this
-    /// gateway serves, and it is what decides which published snapshot the gateway is
-    /// allowed to take: a publication for a different environment is refused rather
-    /// than followed, so a gateway cannot be handed another environment's routes
-    /// (#529, #530).
+    /// The environment is mandatory. It is the environment this Gateway Node
+    /// serves and decides which Environment-wide desired state it may consume.
     /// </remarks>
     public static Gateway Register(
         string name,
-        string? description = null,
-        EnvironmentName? environment = null,
+        string? description,
+        EnvironmentName environment,
         string correlationId = "",
         GatewayId? id = null)
     {
@@ -55,7 +52,7 @@ public class Gateway
             Id = id ?? GatewayId.New(),
             Name = name.Trim(),
             Description = description?.Trim(),
-            Environment = environment ?? EnvironmentName.From("development"),
+            Environment = environment,
             Status = RuntimeStatus.Disconnected,
             CreatedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow

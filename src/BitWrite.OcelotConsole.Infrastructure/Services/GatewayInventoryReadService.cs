@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
@@ -17,11 +18,16 @@ public sealed class GatewayInventoryReadService : IGatewayInventoryReadService
         TimeSpan.FromSeconds(GatewayObservationPolicy.InventoryStaleAfterSeconds);
 
     private readonly IDatabase _database;
+    private readonly IEnvironmentContext _environmentContext;
 
-    public GatewayInventoryReadService(IConnectionMultiplexer connectionMultiplexer)
+    public GatewayInventoryReadService(
+        IConnectionMultiplexer connectionMultiplexer,
+        IEnvironmentContext environmentContext)
     {
         ArgumentNullException.ThrowIfNull(connectionMultiplexer);
+        ArgumentNullException.ThrowIfNull(environmentContext);
         _database = connectionMultiplexer.GetDatabase();
+        _environmentContext = environmentContext;
     }
 
     public async Task<GatewayInventoryReadModel?> GetAsync(
@@ -39,6 +45,21 @@ public sealed class GatewayInventoryReadService : IGatewayInventoryReadService
             entry => entry.Name.ToString(),
             entry => entry.Value.ToString(),
             StringComparer.OrdinalIgnoreCase);
+
+        if (!fields.TryGetValue("Environment", out var storedEnvironment) ||
+            string.IsNullOrWhiteSpace(storedEnvironment))
+        {
+            throw new InvalidOperationException(
+                $"Gateway {gatewayId} has no Environment association.");
+        }
+
+        if (!string.Equals(
+                storedEnvironment,
+                _environmentContext.Current.Value,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
 
         var lastHeartbeat = ParseTimestamp(Read(fields, "LastHeartbeat"));
         var acceptedAt = ParseUnixSeconds(Read(fields, "LastInventoryAcceptedAtUnixSeconds"));

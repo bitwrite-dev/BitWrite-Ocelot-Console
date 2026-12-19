@@ -3,6 +3,7 @@ using BitWrite.OcelotConsole.Application.UseCases.Gateway;
 using BitWrite.OcelotConsole.Domain.Aggregates.RuntimeInstance;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using DomainGateway = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 
@@ -14,14 +15,14 @@ public class RegisterGatewayCommandHandler
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly IGatewaySessionRepository? _sessions;
-    private readonly IEnvironmentContext? _environmentContext;
+    private readonly IEnvironmentContext _environmentContext;
 
     public RegisterGatewayCommandHandler(
         IGatewayRepository gatewayRepository,
         IRuntimeInstanceRepository runtimeInstanceRepository,
         IDomainEventDispatcher eventDispatcher,
-        IGatewaySessionRepository? sessions = null,
-        IEnvironmentContext? environmentContext = null)
+        IEnvironmentContext environmentContext,
+        IGatewaySessionRepository? sessions = null)
     {
         _gatewayRepository = gatewayRepository;
         _runtimeInstanceRepository = runtimeInstanceRepository;
@@ -34,9 +35,14 @@ public class RegisterGatewayCommandHandler
         RegisterGatewayCommand command,
         CancellationToken cancellationToken = default)
     {
-        var environment = command.Environment ??
-            _environmentContext?.Current ??
-            BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName.From("development");
+        var environment = _environmentContext.Current;
+        if (command.Environment is { } requestedEnvironment &&
+            requestedEnvironment != environment)
+        {
+            throw new DomainException(
+                $"Gateway registration requested environment '{requestedEnvironment}' but the authenticated context is '{environment}'.",
+                "GATEWAY_ENVIRONMENT_MISMATCH");
+        }
 
         if (command.GatewayId is { } requestedId)
         {
@@ -57,7 +63,7 @@ public class RegisterGatewayCommandHandler
                         "GATEWAY_ENVIRONMENT_MISMATCH");
                 }
 
-                await InitializeSessionAsync(byId.Id, cancellationToken);
+                await InitializeSessionAsync(byId.Id, environment, cancellationToken);
                 return MapToResponse(byId);
             }
         }
@@ -86,7 +92,7 @@ public class RegisterGatewayCommandHandler
                     "GATEWAY_ENVIRONMENT_MISMATCH");
             }
 
-            await InitializeSessionAsync(existing.Id, cancellationToken);
+            await InitializeSessionAsync(existing.Id, environment, cancellationToken);
             return MapToResponse(existing);
         }
 
@@ -97,7 +103,7 @@ public class RegisterGatewayCommandHandler
             id: command.GatewayId);
 
         await _gatewayRepository.AddAsync(gateway, cancellationToken);
-        await InitializeSessionAsync(gateway.Id, cancellationToken);
+        await InitializeSessionAsync(gateway.Id, environment, cancellationToken);
 
         var runtimeInstance = RuntimeInstance.Register(gateway.Id, command.Name);
         await _runtimeInstanceRepository.AddAsync(runtimeInstance, cancellationToken);
@@ -128,11 +134,15 @@ public class RegisterGatewayCommandHandler
 
     private async Task InitializeSessionAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         CancellationToken cancellationToken)
     {
         if (_sessions is not null)
         {
-            await _sessions.InitializeRegistrationAsync(gatewayId, cancellationToken);
+            await _sessions.InitializeRegistrationAsync(
+                gatewayId,
+                environment,
+                cancellationToken);
         }
     }
 

@@ -324,7 +324,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddSingleton(new GatewayBootstrapOptions(
                 builder.Configuration["Gateway:SessionPepper"] ?? string.Empty));
             builder.Services.AddSingleton<AppInterfaces.IGatewaySessionRepository, RedisGatewaySessionRepository>();
-            builder.Services.AddSingleton<AppRuntime.IGatewayInventoryReadService, GatewayInventoryReadService>();
+            builder.Services.AddScoped<AppRuntime.IGatewayInventoryReadService, GatewayInventoryReadService>();
             builder.Services.AddScoped<RegisterGatewayBootstrapSecretCommandHandler>();
             builder.Services.AddScoped<RevokeGatewayBootstrapSecretCommandHandler>();
             builder.Services.AddScoped<AcquireGatewaySessionCommandHandler>();

@@ -38,7 +38,7 @@ public static class GatewayNodeStartup
 
         services.AddBitWriteGateway(context.Configuration);
         services.AddSingleton(new GatewayIdentity(
-            ResolveProvisionedId(context.Configuration, "Gateway:GatewayId"),
+            published.GatewayId,
             published.Configured));
 
         // Non-dispatch readers see the same publication as dispatch, not a
@@ -72,6 +72,12 @@ public static class GatewayNodeStartup
                 serviceProvider.GetRequiredService<ConfigurationReloader>());
         });
 
+        services.AddSingleton<IGatewayLifecycleGate>(serviceProvider =>
+            new GatewayLifecycleGate(
+                serviceProvider.GetRequiredService<IConnectionMultiplexer>().GetDatabase(),
+                published.GatewayId,
+                published.KeySegment));
+
         services.AddHostedService(serviceProvider => new ConfigurationSubscriber(
             serviceProvider.GetRequiredService<IConnectionMultiplexer>(),
             serviceProvider.GetRequiredService<OcelotConfigurationWriter>(),
@@ -85,6 +91,7 @@ public static class GatewayNodeStartup
             serviceProvider.GetRequiredService<ReleaseDispatchCache>(),
             serviceProvider.GetRequiredService<RuntimeExtensionRegistry>(),
             serviceProvider.GetRequiredService<IOcelotConfigurationActivation>(),
+            serviceProvider.GetRequiredService<IGatewayLifecycleGate>(),
             serviceProvider));
 
         services.AddHttpClient();
@@ -105,18 +112,6 @@ public static class GatewayNodeStartup
         services.AddHostedService<GatewayRegistrar>();
 
         services.AddHealthChecks();
-    }
-
-    private static string ResolveProvisionedId(IConfiguration configuration, string key)
-    {
-        var configured = configuration[key];
-        if (!Guid.TryParse(configured, out var parsed) || parsed == Guid.Empty)
-        {
-            throw new InvalidOperationException(
-                $"{key} must be a non-empty provisioned GUID.");
-        }
-
-        return parsed.ToString();
     }
 
     /// <summary>

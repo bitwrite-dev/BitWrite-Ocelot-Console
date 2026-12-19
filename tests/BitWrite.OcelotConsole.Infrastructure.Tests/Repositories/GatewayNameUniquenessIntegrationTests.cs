@@ -54,14 +54,12 @@ public sealed class GatewayNameUniquenessIntegrationTests : IAsyncLifetime
     {
         var repository = Repository(_environment);
         var first = GatewayAggregate.Register(
-            "shared-name",
-            environment: _environment);
+            "shared-name", null, _environment);
         _gateways.Add(first);
         await repository.AddAsync(first);
 
         var duplicate = GatewayAggregate.Register(
-            "shared-name",
-            environment: _environment);
+            "shared-name", null, _environment);
         _gateways.Add(duplicate);
 
         var act = () => repository.AddAsync(duplicate);
@@ -70,8 +68,7 @@ public sealed class GatewayNameUniquenessIntegrationTests : IAsyncLifetime
             .WithMessage("*shared-name*already registered*");
 
         var other = GatewayAggregate.Register(
-            "shared-name",
-            environment: _otherEnvironment);
+            "shared-name", null, _otherEnvironment);
         _gateways.Add(other);
         var otherRepository = Repository(_otherEnvironment);
 

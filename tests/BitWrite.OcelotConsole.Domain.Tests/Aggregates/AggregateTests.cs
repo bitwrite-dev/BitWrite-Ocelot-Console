@@ -23,7 +23,7 @@ public class GatewayAggregateTests
     [Fact]
     public void Register_ShouldCreateGateway()
     {
-        var gateway = Gateway.Register("Test Gateway", "A test gateway");
+        var gateway = Gateway.Register("Test Gateway", "A test gateway", EnvironmentName.From("development"));
 
         gateway.Id.Should().NotBeNull();
         gateway.Name.Should().Be("Test Gateway");
@@ -34,14 +34,14 @@ public class GatewayAggregateTests
     [Fact]
     public void Register_ShouldThrowOnEmptyName()
     {
-        var act = () => Gateway.Register("");
+        var act = () => Gateway.Register("", null, EnvironmentName.From("development"));
         act.Should().Throw<DomainException>();
     }
 
     [Fact]
     public void Register_ShouldRaiseDomainEvent()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.DomainEvents.Should().HaveCount(1);
         gateway.DomainEvents[0].Should().BeOfType<GatewayRegistered>();
@@ -50,7 +50,7 @@ public class GatewayAggregateTests
     [Fact]
     public void UpdateMetadata_ShouldUpdate()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.UpdateMetadata("environment", "production");
 
@@ -61,7 +61,7 @@ public class GatewayAggregateTests
     [Fact]
     public void RemoveMetadata_ShouldRemove()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
         gateway.UpdateMetadata("environment", "production");
 
         gateway.RemoveMetadata("environment");
@@ -72,7 +72,7 @@ public class GatewayAggregateTests
     [Fact]
     public void SetStatus_ShouldUpdateStatus()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.SetStatus(RuntimeStatus.Active);
 
@@ -82,7 +82,7 @@ public class GatewayAggregateTests
     [Fact]
     public void SetStatus_ShouldRaiseDomainEvent()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.SetStatus(RuntimeStatus.Active);
 
@@ -93,7 +93,7 @@ public class GatewayAggregateTests
     [Fact]
     public void IsHealthy_ShouldReturnCorrectValue()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.IsHealthy.Should().BeFalse();
 

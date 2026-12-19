@@ -55,13 +55,18 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
         // of the original key reported the gateway as missing.
         var statusEntry = GetEntry(entries, "Status");
 
-        // A row written before the environment existed has no field for it, so it
-        // reads as development. That is the honest answer: the gateway was created
-        // before environments were a thing, and development is what it served.
         var environmentEntry = GetEntry(entries, "Environment");
-        var environment = !string.IsNullOrEmpty(environmentEntry)
-            ? EnvironmentName.From(environmentEntry)
-            : EnvironmentName.From("development");
+        if (string.IsNullOrWhiteSpace(environmentEntry))
+        {
+            throw new InvalidOperationException(
+                $"Gateway {id} has no Environment association and cannot be read.");
+        }
+
+        var environment = EnvironmentName.From(environmentEntry);
+        if (environment != Environment)
+        {
+            return null;
+        }
 
         return GatewayAggregate.Reconstitute(
             id,
@@ -112,6 +117,12 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
 
     public async Task AddAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default)
     {
+        if (gateway.Environment != Environment)
+        {
+            throw new InvalidOperationException(
+                $"Gateway {gateway.Id} belongs to environment '{gateway.Environment}' but the operation is for '{Environment}'.");
+        }
+
         var key = RedisKeyHelper.Gateway(gateway.Id);
         var entries = new HashEntry[]
         {

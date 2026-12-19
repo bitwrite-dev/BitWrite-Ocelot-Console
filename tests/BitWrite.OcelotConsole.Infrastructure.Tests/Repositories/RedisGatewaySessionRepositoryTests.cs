@@ -1,5 +1,6 @@
 using System.Globalization;
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
@@ -20,6 +21,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
     private IConnectionMultiplexer _redis = null!;
     private IDatabase _database = null!;
     private RedisGatewaySessionRepository _repository = null!;
+    private readonly EnvironmentName _environment = EnvironmentName.From("development");
 
     public Task InitializeAsync()
     {
@@ -55,8 +57,8 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         var id = NewId();
         await CreateGatewayAsync(id);
 
-        await _repository.InitializeRegistrationAsync(id, CancellationToken.None);
-        var state = await _repository.GetAsync(id, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(id, _environment, CancellationToken.None);
+        var state = await _repository.GetAsync(id, _environment, CancellationToken.None);
 
         state!.ProtocolMode.Should().Be(GatewayProtocolMode.Legacy);
         state.RegistrationGeneration.Should().Be(1);
@@ -64,6 +66,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         var heartbeat = await _repository.RecordHeartbeatAsync(
             id,
+            _environment,
             RuntimeStatus.Active.Value,
             null,
             null,
@@ -72,6 +75,57 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         heartbeat.Accepted.Should().BeTrue();
         heartbeat.ProtocolMode.Should().Be(GatewayProtocolMode.Legacy);
+    }
+
+    [Fact]
+    public async Task SessionAndBootstrapOperationsRejectAnotherEnvironment()
+    {
+        var id = NewId();
+        await CreateGatewayAsync(id);
+        await SetFingerprintAsync(id, "fingerprint");
+        var other = EnvironmentName.From("production");
+
+        (await _repository.GetAsync(id, other, CancellationToken.None)).Should().BeNull();
+
+        var acquire = await _repository.AcquireSessionAsync(
+            id,
+            other,
+            "fingerprint",
+            1,
+            "nonce",
+            "session",
+            CancellationToken.None);
+        acquire.Succeeded.Should().BeFalse();
+        acquire.RejectedCode.Should().Be("GATEWAY_ENVIRONMENT_MISMATCH");
+
+        (await _repository.RegisterSecretAsync(
+            id,
+            other,
+            "other-fingerprint",
+            rotate: true,
+            CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task MissingEnvironmentAssociationFailsClosed()
+    {
+        var id = NewId();
+        await CreateGatewayAsync(id);
+        await _database.HashDeleteAsync(RedisKeyHelper.Gateway(id), "Environment");
+
+        var act = () => _repository.GetAsync(id, _environment, CancellationToken.None);
+        await act.Should().ThrowAsync<InvalidOperationException>();
+
+        var heartbeat = await _repository.RecordHeartbeatAsync(
+            id,
+            _environment,
+            RuntimeStatus.Active.Value,
+            null,
+            null,
+            null,
+            CancellationToken.None);
+        heartbeat.Accepted.Should().BeFalse();
+        heartbeat.RejectedCode.Should().Be("GATEWAY_ENVIRONMENT_MISSING");
     }
 
     [Fact]
@@ -105,7 +159,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         result.ProtocolMode.Should().Be(GatewayProtocolMode.SessionAware);
         result.LeaseExpiresAtUtc.Should().NotBeNull();
 
-        var state = await _repository.GetAsync(id, CancellationToken.None);
+        var state = await _repository.GetAsync(id, _environment, CancellationToken.None);
         state!.ProtocolMode.Should().Be(GatewayProtocolMode.SessionAware);
     }
 
@@ -133,6 +187,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         var legacy = await _repository.RecordHeartbeatAsync(
             id,
+            _environment,
             RuntimeStatus.Active.Value,
             null,
             null,
@@ -144,6 +199,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         var sessionAware = await _repository.RecordHeartbeatAsync(
             id,
+            _environment,
             RuntimeStatus.Active.Value,
             session.RegistrationGeneration,
             session.SessionId,
@@ -181,14 +237,14 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         await SetFingerprintAsync(id, "fingerprint");
         await AcquireAsync(id, 1, "nonce-1", "session-1");
 
-        (await _repository.RegisterSecretAsync(id, "new-fingerprint", true, CancellationToken.None)).Should().BeTrue();
-        var afterRotation = await _repository.GetAsync(id, CancellationToken.None);
+        (await _repository.RegisterSecretAsync(id, _environment, "new-fingerprint", true, CancellationToken.None)).Should().BeTrue();
+        var afterRotation = await _repository.GetAsync(id, _environment, CancellationToken.None);
         afterRotation!.ProtocolMode.Should().Be(GatewayProtocolMode.SessionAware);
         afterRotation.RegistrationGeneration.Should().Be(1);
         afterRotation.ActiveSessionId.Should().BeNull();
 
-        (await _repository.RevokeSecretAsync(id, CancellationToken.None)).Should().BeTrue();
-        var afterRevoke = await _repository.GetAsync(id, CancellationToken.None);
+        (await _repository.RevokeSecretAsync(id, _environment, CancellationToken.None)).Should().BeTrue();
+        var afterRevoke = await _repository.GetAsync(id, _environment, CancellationToken.None);
         afterRevoke!.ProtocolMode.Should().Be(GatewayProtocolMode.SessionAware);
         afterRevoke.BootstrapFingerprint.Should().BeNull();
     }
@@ -300,6 +356,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         string sessionId) =>
         _repository.AcquireSessionAsync(
             id,
+            _environment,
             "fingerprint",
             generation,
             nonce,

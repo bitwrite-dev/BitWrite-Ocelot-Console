@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
@@ -20,6 +21,9 @@ namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 public sealed class RedisGatewaySessionRepository : IGatewaySessionRepository
 {
     private const string InitializeScript = @"
+local environment = redis.call('HGET', KEYS[1], 'Environment')
+if not environment then return 'ENVIRONMENT_MISSING' end
+if environment ~= ARGV[1] then return 'ENVIRONMENT_CONFLICT' end
 redis.call('HSETNX', KEYS[1], 'ProtocolMode', 'Legacy')
 redis.call('HSETNX', KEYS[1], 'RegistrationGeneration', '1')
 redis.call('HSETNX', KEYS[1], 'SessionToken', '0')
@@ -27,6 +31,9 @@ return 1";
 
     private const string RegisterSecretScript = @"
 if redis.call('EXISTS', KEYS[1]) == 0 then return 'NOT_FOUND' end
+local environment = redis.call('HGET', KEYS[1], 'Environment')
+if not environment then return 'ENVIRONMENT_MISSING' end
+if environment ~= ARGV[3] then return 'ENVIRONMENT_CONFLICT' end
 local existing = redis.call('HGET', KEYS[1], 'BootstrapFingerprint')
 if existing and existing ~= '' and ARGV[2] ~= '1' then return 'ALREADY_CONFLICT' end
 redis.call('HSET', KEYS[1], 'BootstrapFingerprint', ARGV[1])
@@ -37,11 +44,17 @@ return 'OK'";
 
     private const string RevokeSecretScript = @"
 if redis.call('EXISTS', KEYS[1]) == 0 then return 'NOT_FOUND' end
+local environment = redis.call('HGET', KEYS[1], 'Environment')
+if not environment then return 'ENVIRONMENT_MISSING' end
+if environment ~= ARGV[1] then return 'ENVIRONMENT_CONFLICT' end
 redis.call('HDEL', KEYS[1], 'BootstrapFingerprint', 'ActiveSessionId', 'LeaseExpiresAtUnixSeconds')
 return 'OK'";
 
     private const string AcquireScript = @"
 if redis.call('EXISTS', KEYS[1]) == 0 then return 'NOT_FOUND' end
+local environment = redis.call('HGET', KEYS[1], 'Environment')
+if not environment then return 'ENVIRONMENT_MISSING' end
+if environment ~= ARGV[6] then return 'ENVIRONMENT_CONFLICT' end
 if redis.call('HGET', KEYS[1], 'IsDecommissioned') == 'true' then return 'DECOMMISSIONED' end
 local now = tonumber(redis.call('TIME')[1])
 local generation = tonumber(redis.call('HGET', KEYS[1], 'RegistrationGeneration') or '1')
@@ -72,6 +85,9 @@ return 'OK|' .. ARGV[3] .. '|' .. token .. '|' .. generation .. '|' .. expires";
 
     private const string HeartbeatScript = @"
 if redis.call('EXISTS', KEYS[1]) == 0 then return 'NOT_FOUND' end
+local environment = redis.call('HGET', KEYS[1], 'Environment')
+if not environment then return 'ENVIRONMENT_MISSING' end
+if environment ~= ARGV[14] then return 'ENVIRONMENT_CONFLICT' end
 if redis.call('HGET', KEYS[1], 'IsDecommissioned') == 'true' then return 'DECOMMISSIONED' end
 local now = tonumber(redis.call('TIME')[1])
 local mode = redis.call('HGET', KEYS[1], 'ProtocolMode') or 'Legacy'
@@ -141,17 +157,25 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task InitializeRegistrationAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         CancellationToken cancellationToken)
     {
-        _ = await ExecuteAsync(
+        var result = await ExecuteAsync(
             InitializeScript,
             [GatewayKey(gatewayId)],
-            [],
+            [environment.Value],
             cancellationToken);
+
+        if (result != "1")
+        {
+            throw new InvalidOperationException(
+                $"Gateway {gatewayId} session registration was rejected: {result}.");
+        }
     }
 
     public async Task<GatewaySessionState?> GetAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         CancellationToken cancellationToken)
     {
         var values = await _database.HashGetAllAsync(GatewayKey(gatewayId));
@@ -165,6 +189,18 @@ return 'OK|' .. mode .. '||' .. previous";
             entry => entry.Value.ToString(),
             StringComparer.OrdinalIgnoreCase);
 
+        if (!fields.TryGetValue("Environment", out var storedEnvironment) ||
+            string.IsNullOrWhiteSpace(storedEnvironment))
+        {
+            throw new InvalidOperationException(
+                $"Gateway {gatewayId} has no Environment association.");
+        }
+
+        if (!string.Equals(storedEnvironment, environment.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
         return new GatewaySessionState(
             gatewayId,
             ParseMode(Read(fields, "ProtocolMode")),
@@ -177,6 +213,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<bool> RegisterSecretAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         string fingerprint,
         bool rotate,
         CancellationToken cancellationToken)
@@ -184,7 +221,7 @@ return 'OK|' .. mode .. '||' .. previous";
         var result = await ExecuteAsync(
             RegisterSecretScript,
             [GatewayKey(gatewayId)],
-            [fingerprint, rotate ? "1" : "0"],
+            [fingerprint, rotate ? "1" : "0", environment.Value],
             cancellationToken);
 
         return result.StartsWith("OK", StringComparison.Ordinal);
@@ -192,12 +229,13 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<bool> RevokeSecretAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         CancellationToken cancellationToken)
     {
         var result = await ExecuteAsync(
             RevokeSecretScript,
             [GatewayKey(gatewayId)],
-            [],
+            [environment.Value],
             cancellationToken);
 
         return result.StartsWith("OK", StringComparison.Ordinal);
@@ -205,6 +243,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<GatewaySessionAcquisitionResult> AcquireSessionAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         string fingerprint,
         long registrationGeneration,
         string nonce,
@@ -223,6 +262,7 @@ return 'OK|' .. mode .. '||' .. previous";
                 GatewayObservationPolicy.SessionLeaseSeconds.ToString(CultureInfo.InvariantCulture),
                 (GatewayObservationPolicy.NonceRetentionSeconds * 1000L)
                     .ToString(CultureInfo.InvariantCulture),
+                environment.Value,
             ],
             cancellationToken);
 
@@ -262,12 +302,15 @@ return 'OK|' .. mode .. '||' .. previous";
                 "NO_SECRET_CONFLICT" => "GATEWAY_BOOTSTRAP_SECRET_MISSING",
                 "NOT_FOUND" => "GATEWAY_NOT_FOUND",
                 "DECOMMISSIONED" => "GATEWAY_DECOMMISSIONED",
+                "ENVIRONMENT_MISSING" => "GATEWAY_ENVIRONMENT_MISSING",
+                "ENVIRONMENT_CONFLICT" => "GATEWAY_ENVIRONMENT_MISMATCH",
                 _ => "GATEWAY_SESSION_CONFLICT",
             });
     }
 
     public Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         string status,
         long? registrationGeneration,
         string? sessionId,
@@ -275,6 +318,7 @@ return 'OK|' .. mode .. '||' .. previous";
         CancellationToken cancellationToken) =>
         RecordHeartbeatAsync(
             gatewayId,
+            environment,
             status,
             registrationGeneration,
             sessionId,
@@ -285,6 +329,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         string status,
         long? registrationGeneration,
         string? sessionId,
@@ -319,6 +364,7 @@ return 'OK|' .. mode .. '||' .. previous";
             inventoryInvalid ? "1" : "0",
             inventory?.ProjectionJson ?? string.Empty,
             GatewayObservationPolicy.SessionLeaseSeconds.ToString(CultureInfo.InvariantCulture),
+            environment.Value,
         };
 
         var result = await ExecuteAsync(
@@ -354,6 +400,8 @@ return 'OK|' .. mode .. '||' .. previous";
                 "SESSION_CONFLICT" => "GATEWAY_SESSION_NOT_ACTIVE_CONFLICT",
                 "NOT_FOUND" => "GATEWAY_NOT_FOUND",
                 "DECOMMISSIONED" => "GATEWAY_DECOMMISSIONED",
+                "ENVIRONMENT_MISSING" => "GATEWAY_ENVIRONMENT_MISSING",
+                "ENVIRONMENT_CONFLICT" => "GATEWAY_ENVIRONMENT_MISMATCH",
                 _ => "GATEWAY_HEARTBEAT_CONFLICT",
             });
     }

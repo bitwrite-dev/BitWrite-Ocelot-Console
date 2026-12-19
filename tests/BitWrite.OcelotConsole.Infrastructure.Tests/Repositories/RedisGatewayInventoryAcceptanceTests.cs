@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
@@ -19,6 +20,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     private IConnectionMultiplexer _redis = null!;
     private IDatabase _database = null!;
     private RedisGatewaySessionRepository _repository = null!;
+    private readonly EnvironmentName _environment = EnvironmentName.From("development");
 
     public Task InitializeAsync()
     {
@@ -140,6 +142,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -161,6 +164,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -183,6 +187,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var stale = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             "stale-session",
@@ -207,6 +212,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
             [new HashEntry("LeaseExpiresAtUnixSeconds", (now - 1).ToString(CultureInfo.InvariantCulture))]);
         var second = await _repository.AcquireSessionAsync(
             fixture.Id,
+            _environment,
             "fingerprint",
             fixture.Generation,
             "nonce-2",
@@ -216,6 +222,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             second.RegistrationGeneration,
             second.SessionId!,
@@ -252,6 +259,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -307,10 +315,11 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     {
         var id = GatewayId.From(Guid.NewGuid());
         await CreateGatewayAsync(id);
-        await _repository.InitializeRegistrationAsync(id, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(id, _environment, CancellationToken.None);
 
         var result = await _repository.RecordHeartbeatAsync(
             id,
+            _environment,
             RuntimeStatus.Active.Value,
             null,
             null,
@@ -330,6 +339,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
         GatewayInventoryReport report) =>
         _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -342,13 +352,14 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     {
         var id = GatewayId.From(Guid.NewGuid());
         await CreateGatewayAsync(id);
-        await _repository.InitializeRegistrationAsync(id, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(id, _environment, CancellationToken.None);
         await _database.HashSetAsync(
             RedisKeyHelper.Gateway(id),
             [new HashEntry("BootstrapFingerprint", "fingerprint")]);
 
         var acquisition = await _repository.AcquireSessionAsync(
             id,
+            _environment,
             "fingerprint",
             1,
             Guid.NewGuid().ToString("N"),

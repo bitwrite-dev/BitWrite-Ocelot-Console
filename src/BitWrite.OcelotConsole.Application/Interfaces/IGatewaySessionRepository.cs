@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 
@@ -97,6 +98,7 @@ public interface IGatewaySessionRepository
     /// <param name="cancellationToken">The cancellation token.</param>
     Task InitializeRegistrationAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         CancellationToken cancellationToken);
 
     /// <summary>Gets the persisted session state.</summary>
@@ -105,6 +107,7 @@ public interface IGatewaySessionRepository
     /// <returns>The state, or <see langword="null"/> when the registration does not exist.</returns>
     Task<GatewaySessionState?> GetAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -117,6 +120,7 @@ public interface IGatewaySessionRepository
     /// <returns><see langword="true"/> when the fingerprint was stored.</returns>
     Task<bool> RegisterSecretAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         string fingerprint,
         bool rotate,
         CancellationToken cancellationToken);
@@ -130,6 +134,7 @@ public interface IGatewaySessionRepository
     /// <returns><see langword="true"/> when a registration was updated.</returns>
     Task<bool> RevokeSecretAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -145,6 +150,7 @@ public interface IGatewaySessionRepository
     /// <returns>The acquisition outcome.</returns>
     Task<GatewaySessionAcquisitionResult> AcquireSessionAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         string fingerprint,
         long registrationGeneration,
         string nonce,
@@ -164,6 +170,7 @@ public interface IGatewaySessionRepository
     /// <returns>The heartbeat outcome.</returns>
     Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         string status,
         long? registrationGeneration,
         string? sessionId,
@@ -185,6 +192,7 @@ public interface IGatewaySessionRepository
     /// <returns>The heartbeat outcome.</returns>
     Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
+        EnvironmentName environment,
         string status,
         long? registrationGeneration,
         string? sessionId,

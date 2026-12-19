@@ -3,6 +3,7 @@ using BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using BitWrite.OcelotConsole.Infrastructure.Services;
+using BitWrite.OcelotConsole.Infrastructure.Tests.Repositories;
 using FluentAssertions;
 using StackExchange.Redis;
 using Xunit;
@@ -33,7 +34,7 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
         }
 
         _database = _redis.GetDatabase();
-        _service = new GatewayInventoryReadService(_redis);
+        _service = new GatewayInventoryReadService(_redis, TestEnvironment.Context());
         return Task.CompletedTask;
     }
 
@@ -154,6 +155,35 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnotherEnvironmentsGatewayIsNotReadable()
+    {
+        var id = GatewayId.From(Guid.NewGuid());
+        await _database.HashSetAsync(
+            RedisKeyHelper.Gateway(id),
+            [
+                new HashEntry("Id", id.Value.ToString()),
+                new HashEntry("Environment", "production"),
+            ]);
+
+        var result = await _service.GetAsync(id, CancellationToken.None);
+
+        result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task MissingEnvironmentAssociationFailsClosed()
+    {
+        var id = GatewayId.From(Guid.NewGuid());
+        await _database.HashSetAsync(
+            RedisKeyHelper.Gateway(id),
+            [new HashEntry("Id", id.Value.ToString())]);
+
+        var act = () => _service.GetAsync(id, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task OldInventory_IsReportedStale()
     {
         var id = await CreateGatewayAsync();
@@ -181,6 +211,7 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
                 new HashEntry("Id", id.Value.ToString()),
                 new HashEntry("Name", "query-gateway"),
                 new HashEntry("Status", "Active"),
+                new HashEntry("Environment", "development"),
             ]);
         return id;
     }

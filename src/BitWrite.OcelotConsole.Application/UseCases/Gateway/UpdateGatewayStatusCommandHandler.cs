@@ -13,14 +13,17 @@ public class UpdateGatewayStatusCommandHandler
     private readonly IGatewayRepository _gatewayRepository;
     private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly IGatewaySessionRepository? _sessions;
+    private readonly IEnvironmentContext _environmentContext;
 
     public UpdateGatewayStatusCommandHandler(
         IGatewayRepository gatewayRepository,
         IDomainEventDispatcher eventDispatcher,
+        IEnvironmentContext environmentContext,
         IGatewaySessionRepository? sessions = null)
     {
         _gatewayRepository = gatewayRepository;
         _eventDispatcher = eventDispatcher;
+        _environmentContext = environmentContext;
         _sessions = sessions;
     }
 
@@ -57,6 +60,7 @@ public class UpdateGatewayStatusCommandHandler
 
             var result = await _sessions.RecordHeartbeatAsync(
                 command.Id,
+                _environmentContext.Current,
                 statusValue,
                 command.RegistrationGeneration,
                 command.SessionId,

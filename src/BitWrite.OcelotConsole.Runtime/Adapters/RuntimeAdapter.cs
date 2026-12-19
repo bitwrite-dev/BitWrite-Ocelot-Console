@@ -44,7 +44,9 @@ public class RuntimeAdapter : BackgroundService
         _scopeFactory = scopeFactory;
         _configApplier = configApplier;
         _logger = logger;
-        _environment = configuration["Environment"] ?? "development";
+        _environment = configuration["Environment"]
+            ?? throw new InvalidOperationException(
+                "Environment configuration is required for the Gateway Runtime adapter.");
         _nodeName = configuration["Gateway:NodeName"]
             ?? throw new InvalidOperationException("Gateway:NodeName configuration is required.");
     }

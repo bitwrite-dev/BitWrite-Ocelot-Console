@@ -35,12 +35,16 @@ public class GetAllGatewaysQueryHandler
         // written on every beat in every deployment. The runtime heartbeat key is
         // only written by an embedded adapter, so use the newer of the two.
         var gateways = await _gatewayRepository.GetAllAsync(cancellationToken);
+        var byId = gateways.ToDictionary(gateway => gateway.Id);
         var reportedSeen = gateways.ToDictionary(g => g.Id, g => g.LastHeartbeat);
 
         var gatewayStatuses = new List<RuntimeStatusResponse>();
 
         foreach (var instance in runtimeInstances)
         {
+            if (!byId.ContainsKey(instance.GatewayId))
+                continue;
+
             var db = _connectionMultiplexer.GetDatabase();
             var runtimeInfoDict = await GatewayRuntimeInfoReader.ReadAsync(
                 db, instance.GatewayId.Value);

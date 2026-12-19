@@ -35,7 +35,7 @@ public class DeleteGatewayCommandHandlerTests
 
     private static DomainGateway RegisteredGateway()
     {
-        var gateway = DomainGateway.Register("users-gateway", "west coast");
+        var gateway = DomainGateway.Register("users-gateway", "west coast", EnvironmentName.From("development"));
         gateway.ClearDomainEvents();
         return gateway;
     }

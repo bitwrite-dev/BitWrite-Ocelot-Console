@@ -94,6 +94,7 @@ public sealed class CurrentPublicationResolverRedisIntegrationTests
                 cache,
                 new RuntimeExtensionRegistry(),
                 new CallbackActivation(),
+                new BitWrite.OcelotConsole.Gateway.Tests.AlwaysActiveLifecycleGate(),
                 new ServiceCollection().BuildServiceProvider());
 
             await subscriber.LoadCurrentAsync(CancellationToken.None);

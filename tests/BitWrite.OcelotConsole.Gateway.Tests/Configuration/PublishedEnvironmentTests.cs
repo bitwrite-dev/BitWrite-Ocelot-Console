@@ -18,11 +18,27 @@ namespace BitWrite.OcelotConsole.Gateway.Tests.Configuration;
 /// </remarks>
 public class PublishedEnvironmentTests
 {
-    private static IConfiguration Configuration(params (string Key, string Value)[] settings) =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(settings.Select(s =>
-                new KeyValuePair<string, string?>(s.Key, s.Value)))
+    private static IConfiguration Configuration(
+        params (string Key, string Value)[] settings) =>
+        Configuration(includeGatewayId: true, settings);
+
+    private static IConfiguration Configuration(
+        bool includeGatewayId,
+        params (string Key, string Value)[] settings)
+    {
+        var values = settings.ToDictionary(pair => pair.Key, pair => pair.Value);
+        if (includeGatewayId)
+        {
+            values.TryAdd(
+                "Gateway:GatewayId",
+                "11111111-1111-1111-1111-111111111111");
+        }
+
+        return new ConfigurationBuilder()
+            .AddInMemoryCollection(values.Select(pair =>
+                new KeyValuePair<string, string?>(pair.Key, pair.Value)))
             .Build();
+    }
 
     [Fact]
     public void DefaultsToWhatTheShippedFilesAreNamedAfter()
@@ -34,6 +50,29 @@ public class PublishedEnvironmentTests
         environment.FileBaseName.Should().Be("Production");
         environment.ConfigurationFile.Should().Be("ocelot.Production.json");
         environment.SnapshotKey("7").Should().Be("ocelot:snapshot:production:7");
+    }
+
+    [Fact]
+    public void ReadsTheProvisionedGatewayIdentity()
+    {
+        var environment = PublishedEnvironment.FromConfiguration(Configuration());
+
+        environment.GatewayId.Should().Be("11111111-1111-1111-1111-111111111111");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-a-guid")]
+    public void MissingOrInvalidGatewayIdentityIsRejected(string? value)
+    {
+        var configuration = value is null
+            ? Configuration(includeGatewayId: false)
+            : Configuration(("Gateway:GatewayId", value));
+
+        var act = () => PublishedEnvironment.FromConfiguration(configuration);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Gateway:GatewayId*");
     }
 
     [Fact]

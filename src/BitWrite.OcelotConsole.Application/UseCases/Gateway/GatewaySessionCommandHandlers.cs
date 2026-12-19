@@ -12,15 +12,18 @@ public sealed class RegisterGatewayBootstrapSecretCommandHandler
     private readonly IGatewaySessionRepository _sessions;
     private readonly GatewayBootstrapOptions _options;
     private readonly IDomainEventDispatcher _events;
+    private readonly IEnvironmentContext _environmentContext;
 
     public RegisterGatewayBootstrapSecretCommandHandler(
         IGatewaySessionRepository sessions,
         GatewayBootstrapOptions options,
-        IDomainEventDispatcher events)
+        IDomainEventDispatcher events,
+        IEnvironmentContext environmentContext)
     {
         _sessions = sessions;
         _options = options;
         _events = events;
+        _environmentContext = environmentContext;
     }
 
     public async Task<bool> HandleAsync(
@@ -44,6 +47,7 @@ public sealed class RegisterGatewayBootstrapSecretCommandHandler
         var fingerprint = GatewayBootstrapSecret.ComputeFingerprint(bytes, _options.Pepper);
         var stored = await _sessions.RegisterSecretAsync(
             command.GatewayId,
+            _environmentContext.Current,
             fingerprint,
             command.Rotate,
             cancellationToken);
@@ -83,13 +87,16 @@ public sealed class RevokeGatewayBootstrapSecretCommandHandler
 {
     private readonly IGatewaySessionRepository _sessions;
     private readonly IDomainEventDispatcher _events;
+    private readonly IEnvironmentContext _environmentContext;
 
     public RevokeGatewayBootstrapSecretCommandHandler(
         IGatewaySessionRepository sessions,
-        IDomainEventDispatcher events)
+        IDomainEventDispatcher events,
+        IEnvironmentContext environmentContext)
     {
         _sessions = sessions;
         _events = events;
+        _environmentContext = environmentContext;
     }
 
     public async Task<bool> HandleAsync(
@@ -98,6 +105,7 @@ public sealed class RevokeGatewayBootstrapSecretCommandHandler
     {
         var revoked = await _sessions.RevokeSecretAsync(
             command.GatewayId,
+            _environmentContext.Current,
             cancellationToken);
         if (!revoked)
         {
@@ -125,15 +133,18 @@ public sealed class AcquireGatewaySessionCommandHandler
     private readonly IGatewaySessionRepository _sessions;
     private readonly GatewayBootstrapOptions _options;
     private readonly IDomainEventDispatcher _events;
+    private readonly IEnvironmentContext _environmentContext;
 
     public AcquireGatewaySessionCommandHandler(
         IGatewaySessionRepository sessions,
         GatewayBootstrapOptions options,
-        IDomainEventDispatcher events)
+        IDomainEventDispatcher events,
+        IEnvironmentContext environmentContext)
     {
         _sessions = sessions;
         _options = options;
         _events = events;
+        _environmentContext = environmentContext;
     }
 
     public async Task<GatewaySessionAcquisitionResult> HandleAsync(
@@ -156,6 +167,7 @@ public sealed class AcquireGatewaySessionCommandHandler
 
         var state = await _sessions.GetAsync(
             command.GatewayId,
+            _environmentContext.Current,
             cancellationToken);
         var fingerprint = GatewayBootstrapSecret.ComputeFingerprint(bytes, _options.Pepper);
 
@@ -171,6 +183,7 @@ public sealed class AcquireGatewaySessionCommandHandler
 
         var result = await _sessions.AcquireSessionAsync(
             command.GatewayId,
+            _environmentContext.Current,
             fingerprint,
             command.RegistrationGeneration,
             command.Nonce,
