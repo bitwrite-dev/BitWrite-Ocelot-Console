@@ -42,6 +42,7 @@ public sealed class GatewayRegistrar : BackgroundService
     private readonly string _nonce = Guid.NewGuid().ToString("N");
     private readonly IRuntimePluginInventoryCollector? _inventoryCollector;
     private GatewaySessionCredentials? _session;
+    private readonly GatewaySessionLease _sessionLease;
     private long _inventorySequence;
 
     public GatewayRegistrar(
@@ -50,7 +51,8 @@ public sealed class GatewayRegistrar : BackgroundService
         PublishedEnvironment environment,
         IConfiguration configuration,
         ILogger<GatewayRegistrar> logger,
-        IRuntimePluginInventoryCollector? inventoryCollector = null)
+        IRuntimePluginInventoryCollector? inventoryCollector = null,
+        GatewaySessionLease? sessionLease = null)
     {
         _controlPlane = controlPlane;
         _database = redis.GetDatabase();
@@ -67,6 +69,7 @@ public sealed class GatewayRegistrar : BackgroundService
 
         _gatewayId = gatewayGuid.ToString();
         _inventoryCollector = inventoryCollector;
+        _sessionLease = sessionLease ?? new GatewaySessionLease();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -110,6 +113,8 @@ public sealed class GatewayRegistrar : BackgroundService
                     ex,
                     "The control plane no longer knows this gateway; registering again under {Node}",
                     NodeName());
+                _session = null;
+                _sessionLease.Clear();
                 await ForgetRegistrationAsync(NodeName());
             }
             catch (HttpRequestException ex)
@@ -120,6 +125,8 @@ public sealed class GatewayRegistrar : BackgroundService
                     ex,
                     "The control plane rejected status report for this gateway; clearing registration and retrying under {Node}",
                     NodeName());
+                _session = null;
+                _sessionLease.Clear();
                 await ForgetRegistrationAsync(NodeName());
             }
             catch (Exception ex)
@@ -173,6 +180,7 @@ public sealed class GatewayRegistrar : BackgroundService
                 Guid.NewGuid().ToString("N"),
                 _bootstrapSecret,
                 cancellationToken);
+            _sessionLease.Update(_session);
         }
 
         var inventory = await CollectInventoryAsync(cancellationToken);
@@ -189,6 +197,7 @@ public sealed class GatewayRegistrar : BackgroundService
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
         {
             _session = null;
+            _sessionLease.Clear();
             throw;
         }
     }

@@ -72,11 +72,13 @@ public static class GatewayNodeStartup
                 serviceProvider.GetRequiredService<ConfigurationReloader>());
         });
 
+        services.AddSingleton<GatewaySessionLease>();
         services.AddSingleton<IGatewayLifecycleGate>(serviceProvider =>
             new GatewayLifecycleGate(
                 serviceProvider.GetRequiredService<IConnectionMultiplexer>().GetDatabase(),
                 published.GatewayId,
-                published.KeySegment));
+                published.KeySegment,
+                serviceProvider.GetRequiredService<GatewaySessionLease>()));
 
         services.AddHostedService(serviceProvider => new ConfigurationSubscriber(
             serviceProvider.GetRequiredService<IConnectionMultiplexer>(),

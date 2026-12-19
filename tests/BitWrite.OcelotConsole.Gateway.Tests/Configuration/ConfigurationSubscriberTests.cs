@@ -477,6 +477,92 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
+    public async Task LifecycleVerificationFailureBeforeCommitKeepsTheGateClosed()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+
+        _cache.Current.Should().BeNull();
+        File.Exists(ConfigPath).Should().BeFalse();
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LifecycleVerificationFailureAfterCommitRestoresAndKeepsTheGateClosed()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DecommissioningBeforeCommitDoesNotActivate()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Decommissioned));
+
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DecommissioningAfterCommitRestoresThePreviousRelease()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Decommissioned));
+
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task PeriodicReconciliationStopsAfterDecommissioning()
     {
         StoredSnapshot("2", VersionedContent("v2"));
@@ -751,8 +837,12 @@ public class ConfigurationSubscriberTests : IDisposable
     {
         public GatewayLifecycleState State { get; set; } = GatewayLifecycleState.Active;
 
+        public Queue<Func<Task<GatewayLifecycleState>>> Responses { get; } = new();
+
         public Task<GatewayLifecycleState> CheckAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(State);
+            Responses.Count > 0
+                ? Responses.Dequeue()()
+                : Task.FromResult(State);
     }
 
     /// <summary>Stands in for Ocelot's internal-configuration acknowledgement.</summary>

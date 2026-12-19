@@ -34,15 +34,6 @@ public sealed class PublishedEnvironment
     /// <summary>The setting that names the environment this node serves.</summary>
     public const string EnvironmentSetting = "Environment";
 
-    /// <summary>
-    /// The environment a node serves when nothing says otherwise.
-    /// </summary>
-    /// <remarks>
-    /// Matches what the shipped configuration files are named after, so a node with no
-    /// settings at all behaves the way this one always did.
-    /// </remarks>
-    public const string DefaultEnvironment = "Production";
-
     /// <summary>The file the build ships, and the template every other name starts from.</summary>
     public const string TemplateFileName = "ocelot.json";
 
@@ -142,8 +133,14 @@ public sealed class PublishedEnvironment
                 "Gateway:GatewayId must be a non-empty provisioned Gateway identity.");
         }
 
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            throw new InvalidOperationException(
+                $"Gateway:{EnvironmentSetting} (or {EnvironmentVariable}) is required.");
+        }
+
         return new PublishedEnvironment(
-            string.IsNullOrWhiteSpace(configured) ? DefaultEnvironment : configured,
+            configured,
             parsedGatewayId.ToString());
     }
 

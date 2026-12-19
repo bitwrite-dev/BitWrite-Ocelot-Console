@@ -41,21 +41,19 @@ public class PublishedEnvironmentTests
     }
 
     [Fact]
-    public void DefaultsToWhatTheShippedFilesAreNamedAfter()
+    public void MissingEnvironmentIsRejected()
     {
-        var environment = PublishedEnvironment.FromConfiguration(Configuration());
+        var act = () => PublishedEnvironment.FromConfiguration(Configuration());
 
-        // The file the build ships is ocelot.Production.json, so a node with no
-        // settings behaves exactly the way it always did.
-        environment.FileBaseName.Should().Be("Production");
-        environment.ConfigurationFile.Should().Be("ocelot.Production.json");
-        environment.SnapshotKey("7").Should().Be("ocelot:snapshot:production:7");
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Gateway:Environment*");
     }
 
     [Fact]
     public void ReadsTheProvisionedGatewayIdentity()
     {
-        var environment = PublishedEnvironment.FromConfiguration(Configuration());
+        var environment = PublishedEnvironment.FromConfiguration(
+            Configuration(("Gateway:Environment", "Production")));
 
         environment.GatewayId.Should().Be("11111111-1111-1111-1111-111111111111");
     }
@@ -112,14 +110,13 @@ public class PublishedEnvironmentTests
     }
 
     [Fact]
-    public void AnEmptySettingIsUnsetRatherThanAnEnvironment()
+    public void BlankEnvironmentIsRejected()
     {
-        // A node serving "" would look up keys nobody writes and report nothing
-        // published as though it were a fact.
-        var environment = PublishedEnvironment.FromConfiguration(
+        var act = () => PublishedEnvironment.FromConfiguration(
             Configuration(("Gateway:Environment", "   ")));
 
-        environment.FileBaseName.Should().Be("Production");
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Gateway:Environment*");
     }
 
     [Fact]

@@ -129,6 +129,24 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DecommissionedGatewayCannotInitializeOrRegisterASecret()
+    {
+        var id = NewId();
+        await CreateGatewayAsync(id);
+        await _database.HashSetAsync(
+            RedisKeyHelper.Gateway(id),
+            [new HashEntry("IsDecommissioned", "true")]);
+
+        var initialize = () => _repository.InitializeRegistrationAsync(
+            id, _environment, CancellationToken.None);
+        await initialize.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*DECOMMISSIONED*");
+        (await _repository.RegisterSecretAsync(
+            id, _environment, "fingerprint", false, CancellationToken.None))
+            .Should().BeFalse();
+    }
+
+    [Fact]
     public async Task DecommissionedGatewayCannotAcquireASession()
     {
         var id = NewId();

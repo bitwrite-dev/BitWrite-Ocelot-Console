@@ -184,7 +184,20 @@ public sealed class ConfigurationSubscriber : BackgroundService
         await _activationLock.WaitAsync(cancellationToken);
         try
         {
-            var lifecycle = await CheckLifecycleAsync(cancellationToken);
+            LifecycleAuthorization lifecycle;
+            try
+            {
+                lifecycle = await CheckLifecycleAsync(cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                await _gate.DrainAsync(_drainTimeout, cancellationToken);
+                _logger.LogWarning(
+                    exception,
+                    "Gateway lifecycle could not be verified; RequestGate remains closed and reconciliation will retry.");
+                return;
+            }
+
             if (!lifecycle.Allowed)
             {
                 _logger.LogWarning(
@@ -205,11 +218,21 @@ public sealed class ConfigurationSubscriber : BackgroundService
                 _logger.LogInformation(
                     "No current Publication recorded for environment {Environment}; keeping the configuration on disk.",
                     _environment.KeySegment);
+                if (!_gate.IsOpen)
+                {
+                    _gate.Open();
+                }
+
                 return;
             }
 
             if (string.Equals(_activePublicationId, publication.PublicationId, StringComparison.OrdinalIgnoreCase))
             {
+                if (!_gate.IsOpen)
+                {
+                    _gate.Open();
+                }
+
                 return;
             }
 
@@ -253,7 +276,6 @@ public sealed class ConfigurationSubscriber : BackgroundService
         return state switch
         {
             GatewayLifecycleState.Active => new LifecycleAuthorization(true, false, state),
-            GatewayLifecycleState.Missing => new LifecycleAuthorization(false, false, state),
             _ => new LifecycleAuthorization(false, true, state),
         };
     }
@@ -373,11 +395,15 @@ public sealed class ConfigurationSubscriber : BackgroundService
         }
         catch (Exception exception)
         {
-            _gate.Open();
             _logger.LogWarning(
                 exception,
-                "Snapshot {Version} activation aborted: Gateway lifecycle could not be verified.",
+                "Snapshot {Version} activation aborted: Gateway lifecycle could not be verified; RequestGate remains closed.",
                 version);
+            await ReportActivationResultAsync(
+                publication,
+                false,
+                $"Snapshot {version} activation refused: Gateway lifecycle could not be verified.",
+                cancellationToken);
             return;
         }
 
@@ -467,9 +493,12 @@ public sealed class ConfigurationSubscriber : BackgroundService
             {
                 _logger.LogWarning(
                     exception,
-                    "Snapshot {Version} activated but Gateway lifecycle could not be re-verified; periodic reconciliation will retry.",
+                    "Snapshot {Version} activated but Gateway lifecycle could not be re-verified; restoring the previous Release.",
                     version);
-                postCommit = new LifecycleAuthorization(true, false, GatewayLifecycleState.Active);
+                postCommit = new LifecycleAuthorization(
+                    false,
+                    true,
+                    GatewayLifecycleState.Unavailable);
             }
 
             if (!postCommit.Allowed)
@@ -479,11 +508,6 @@ public sealed class ConfigurationSubscriber : BackgroundService
                     previousRelease,
                     previousFile,
                     cancellationToken);
-
-                if (!postCommit.StopServing)
-                {
-                    _gate.Open();
-                }
 
                 _logger.LogWarning(
                     "Snapshot {Version} activation was rolled back for Gateway {GatewayId}: {Lifecycle}; restored={Restored}",

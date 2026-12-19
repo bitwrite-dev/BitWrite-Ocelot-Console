@@ -24,6 +24,7 @@ public sealed class RedisGatewaySessionRepository : IGatewaySessionRepository
 local environment = redis.call('HGET', KEYS[1], 'Environment')
 if not environment then return 'ENVIRONMENT_MISSING' end
 if environment ~= ARGV[1] then return 'ENVIRONMENT_CONFLICT' end
+if redis.call('HGET', KEYS[1], 'IsDecommissioned') == 'true' then return 'DECOMMISSIONED' end
 redis.call('HSETNX', KEYS[1], 'ProtocolMode', 'Legacy')
 redis.call('HSETNX', KEYS[1], 'RegistrationGeneration', '1')
 redis.call('HSETNX', KEYS[1], 'SessionToken', '0')
@@ -34,6 +35,7 @@ if redis.call('EXISTS', KEYS[1]) == 0 then return 'NOT_FOUND' end
 local environment = redis.call('HGET', KEYS[1], 'Environment')
 if not environment then return 'ENVIRONMENT_MISSING' end
 if environment ~= ARGV[3] then return 'ENVIRONMENT_CONFLICT' end
+if redis.call('HGET', KEYS[1], 'IsDecommissioned') == 'true' then return 'DECOMMISSIONED' end
 local existing = redis.call('HGET', KEYS[1], 'BootstrapFingerprint')
 if existing and existing ~= '' and ARGV[2] ~= '1' then return 'ALREADY_CONFLICT' end
 redis.call('HSET', KEYS[1], 'BootstrapFingerprint', ARGV[1])
