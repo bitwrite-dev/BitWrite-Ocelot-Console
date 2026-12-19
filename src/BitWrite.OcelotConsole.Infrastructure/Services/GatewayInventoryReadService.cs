@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using StackExchange.Redis;
 
@@ -12,7 +13,8 @@ namespace BitWrite.OcelotConsole.Infrastructure.Services;
 /// </summary>
 public sealed class GatewayInventoryReadService : IGatewayInventoryReadService
 {
-    private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan StaleAfter =
+        TimeSpan.FromSeconds(GatewayObservationPolicy.InventoryStaleAfterSeconds);
 
     private readonly IDatabase _database;
 
@@ -71,7 +73,12 @@ public sealed class GatewayInventoryReadService : IGatewayInventoryReadService
             out var storedComplete)
             ? storedComplete
             : null;
-        var effectiveProjection = outcome == "Partial" && completeProjection is not null
+        var releaseIdentityMismatch = HasConflictingReleaseIdentity(
+            acceptedProjection,
+            completeProjection);
+        var effectiveProjection = outcome == "Partial" &&
+                                  completeProjection is not null &&
+                                  !releaseIdentityMismatch
             ? Merge(completeProjection, acceptedProjection)
             : acceptedProjection ?? completeProjection;
 
@@ -106,8 +113,32 @@ public sealed class GatewayInventoryReadService : IGatewayInventoryReadService
             ParseJson(Read(fields, "LastAcceptedInventory")),
             ParseJson(Read(fields, "LastCompleteInventory")),
             ParseJson(Read(fields, "LastCollectionAttempt")),
-            ReadDiagnosticCodes(ParseJson(Read(fields, "LastCollectionAttempt"))));
+            ReadDiagnosticCodes(ParseJson(Read(fields, "LastCollectionAttempt")))
+                .Concat(releaseIdentityMismatch
+                    ? ["gateway.inventory.release.identity.mismatch"]
+                    : [])
+                .ToArray());
     }
+
+    private static bool HasConflictingReleaseIdentity(
+        GatewayInventoryProjection? accepted,
+        GatewayInventoryProjection? complete)
+    {
+        if (accepted is null || complete is null)
+        {
+            return false;
+        }
+
+        return Conflicts(accepted.EnvironmentId, complete.EnvironmentId) ||
+               Conflicts(accepted.PublicationId, complete.PublicationId) ||
+               Conflicts(accepted.SnapshotId, complete.SnapshotId);
+    }
+
+    private static bool Conflicts(string? accepted, string? complete) =>
+        !string.IsNullOrWhiteSpace(accepted) &&
+        !string.IsNullOrWhiteSpace(complete) &&
+        !string.Equals(accepted, complete, StringComparison.OrdinalIgnoreCase);
+
 
     private static GatewayInventoryProjection? Merge(
         GatewayInventoryProjection complete,

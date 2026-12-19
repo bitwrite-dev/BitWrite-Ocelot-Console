@@ -334,6 +334,30 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RemovingANodeDoesNotRemoveTheLogicalGateway()
+    {
+        var gatewayId = GatewayId.From(Guid.NewGuid());
+        var nodeId = GatewayNodeId.New();
+        await CreateNodeAsync(gatewayId, nodeId);
+        await _repository.InitializeRegistrationAsync(gatewayId, nodeId, CancellationToken.None);
+        await _database.HashSetAsync(
+            RedisKeyHelper.Gateway(gatewayId),
+            [new HashEntry("Id", gatewayId.Value.ToString())]);
+
+        await _repository.RemoveNodeAsync(gatewayId, nodeId, CancellationToken.None);
+
+        (await _database.KeyExistsAsync(RedisKeyHelper.GatewayNode(gatewayId, nodeId)))
+            .Should()
+            .BeFalse();
+        (await _repository.GetNodeIdsAsync(gatewayId, CancellationToken.None))
+            .Should()
+            .BeEmpty();
+        (await _database.KeyExistsAsync(RedisKeyHelper.Gateway(gatewayId)))
+            .Should()
+            .BeTrue();
+    }
+
+    [Fact]
     public async Task TwoNodesUnderOneGatewayKeepIndependentSessionsAndInventory()
     {
         var gatewayId = GatewayId.From(Guid.NewGuid());

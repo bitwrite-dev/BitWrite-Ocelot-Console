@@ -200,10 +200,17 @@ public sealed class RuntimePluginInventoryCollectorTests
     public async Task Collect_CorrelatesActiveStateWithExactReleaseAndRouteKeys()
     {
         var plugin = new HealthPlugin("com.example.plugin");
+        var gatewayPlugin = new HealthPlugin("com.example.gateway");
         var plan = PluginExecutionPlan.Create(
             PluginExecutionPlan.CurrentContractVersion,
             "gateway-deployment",
-            [],
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("com.example.gateway"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:g",
+                    RuntimeConfiguration.Empty),
+            ],
             [
                 new ServiceRoutePluginPlan(
                     "orders",
@@ -225,7 +232,7 @@ public sealed class RuntimePluginInventoryCollectorTests
             publicationId,
             snapshotId);
         var collector = CreateCollector(
-            [plugin],
+            [plugin, gatewayPlugin],
             out var lifecycle,
             new FixedActiveReleaseProvider(release));
 
@@ -235,9 +242,15 @@ public sealed class RuntimePluginInventoryCollectorTests
         inventory.EnvironmentId.Should().Be("production");
         inventory.PublicationId.Should().Be(publicationId);
         inventory.SnapshotId.Should().Be(snapshotId);
-        var entry = inventory.Plugins.Single();
-        entry.Active.Should().Be(RuntimeActiveState.Active);
-        entry.ActiveRouteKeys.Should().Equal("orders");
+        var serviceRoute = inventory.Plugins.Single(
+            entry => entry.PluginId.Value == "com.example.plugin");
+        serviceRoute.Active.Should().Be(RuntimeActiveState.Active);
+        serviceRoute.ActiveRouteKeys.Should().Equal("orders");
+
+        var gateway = inventory.Plugins.Single(
+            entry => entry.PluginId.Value == "com.example.gateway");
+        gateway.Active.Should().Be(RuntimeActiveState.Active);
+        gateway.ActiveRouteKeys.Should().BeEmpty();
     }
 
     private static RuntimePluginInventoryCollector CreateCollector(

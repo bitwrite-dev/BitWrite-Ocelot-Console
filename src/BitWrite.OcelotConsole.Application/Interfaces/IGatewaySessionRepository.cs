@@ -106,6 +106,12 @@ public interface IGatewaySessionRepository
         GatewayId gatewayId,
         CancellationToken cancellationToken);
 
+    /// <summary>Removes one Node without removing its logical Gateway.</summary>
+    Task RemoveNodeAsync(
+        GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
+        CancellationToken cancellationToken);
+
     /// <summary>Gets the persisted session state.</summary>
     /// <param name="gatewayId">The Gateway identity.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

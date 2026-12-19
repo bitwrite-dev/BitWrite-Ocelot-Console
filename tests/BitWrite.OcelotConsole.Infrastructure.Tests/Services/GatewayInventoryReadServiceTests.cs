@@ -104,6 +104,57 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PartialAndCompleteProjectionsFromDifferentReleasesAreNotMerged()
+    {
+        var id = await CreateGatewayAsync();
+        var accepted = new GatewayInventoryProjection(
+            "production",
+            "4a2732a8-dceb-4da3-878a-f3e8290a06ca",
+            "6a2732a8-dceb-4da3-878a-f3e8290a06ca",
+            "3",
+            "Partial",
+            DateTimeOffset.UtcNow,
+            [
+                new GatewayPluginProjection(
+                    "plugin-new", "Unknown", "Registered", "Initialized",
+                    "NotEvaluated", "Healthy", "Active", ["orders"], []),
+            ]);
+        var complete = new GatewayInventoryProjection(
+            "production",
+            "5a2732a8-dceb-4da3-878a-f3e8290a06ca",
+            "7a2732a8-dceb-4da3-878a-f3e8290a06ca",
+            "2",
+            "Complete",
+            DateTimeOffset.UtcNow.AddMinutes(-1),
+            [
+                new GatewayPluginProjection(
+                    "plugin-old", "Unknown", "Registered", "Initialized",
+                    "NotEvaluated", "Healthy", "Inactive", [], []),
+            ]);
+
+        await _database.HashSetAsync(
+            RedisKeyHelper.GatewayNode(id, _nodeId),
+            [
+                new HashEntry("ProtocolMode", "SessionAware"),
+                new HashEntry("LastCollectionOutcome", "Partial"),
+                new HashEntry("LastHeartbeat", DateTimeOffset.UtcNow.ToString("O")),
+                new HashEntry("LastAcceptedInventory",
+                    """{"outcome":"Partial","publicationId":"4a2732a8-dceb-4da3-878a-f3e8290a06ca","plugins":[{"pluginId":"plugin-new"}]}"""),
+                new HashEntry("LastCompleteInventory",
+                    """{"outcome":"Complete","publicationId":"5a2732a8-dceb-4da3-878a-f3e8290a06ca","plugins":[{"pluginId":"plugin-old"}]}"""),
+                new HashEntry("LastInventoryProjection", JsonSerializer.Serialize(accepted)),
+                new HashEntry("LastCompleteInventoryProjection", JsonSerializer.Serialize(complete)),
+            ]);
+
+        var result = (await _service.GetAsync(id, _nodeId, CancellationToken.None))!;
+
+        result.PublicationId.Should().Be(accepted.PublicationId);
+        result.Plugins.Select(plugin => plugin.PluginId.Value)
+            .Should().Equal("plugin-new");
+        result.DiagnosticCodes.Should().Contain("gateway.inventory.release.identity.mismatch");
+    }
+
+    [Fact]
     public async Task OldInventory_IsReportedStale()
     {
         var id = await CreateGatewayAsync();
