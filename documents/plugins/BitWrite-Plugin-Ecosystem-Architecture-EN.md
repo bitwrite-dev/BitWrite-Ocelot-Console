@@ -318,8 +318,9 @@ internal component or capability the Plugin may contain.
 
 ### 4.1 Gateway Plugins
 
-These Plugins are managed through Gateway-level settings and provide
-infrastructure-wide or Gateway-wide behavior.
+These Plugins are managed through the Environment-wide Gateway settings
+and provide infrastructure-wide behavior shared by all Gateway Nodes in
+the Environment.
 
 Examples:
 
@@ -327,9 +328,10 @@ Examples:
 -   ELK Logging
 -   Keycloak Provider
 
-Gateway Plugins are displayed and configured only in Gateway settings.
-They are not displayed in Service or Route settings and do not
-participate in Service/Route inheritance.
+Gateway Plugins are displayed and configured only in the Environment-wide
+Gateway settings. The effective settings are shared by all Gateway Nodes
+in that Environment. They are not displayed in Service or Route settings
+and do not participate in Service/Route inheritance.
 
 ### 4.2 Service/Route Plugins
 
@@ -438,7 +440,7 @@ validated when saved, even if the Plugin is currently inactive.
 The activation hierarchy does not automatically create additional
 Configuration scopes. Under the currently approved group rules:
 
-- Gateway Plugin Configuration is maintained in Gateway settings.
+- Gateway Plugin Configuration is maintained in the Environment-wide Gateway settings source and is shared by all Nodes.
 - ServiceRoute Plugin Configuration is maintained at Service or Route
   scope; Route Configuration fully replaces Service Configuration.
 - If neither applicable scope supplies Configuration, the Plugin's
@@ -450,9 +452,10 @@ from the activation hierarchy.
 
 ### 5.5 Gateway Plugins
 
-Gateway Plugins are configured in Gateway settings only. Their
-activation follows `Global → Gateway`; they never participate in Service
-or Route inheritance.
+Gateway Plugins are configured only in the Environment-wide Gateway
+settings source. Their Activation follows `Global → Gateway` and is
+identical for all Nodes in the Environment; they never participate in
+Service or Route inheritance.
 
 ------------------------------------------------------------------------
 
@@ -784,8 +787,8 @@ are independent; no cross-group total order is implied. Their actual
 pipeline placement remains constrained by the supported Ocelot Runtime
 stages.
 
-For Gateway Plugins, the administrator maintains an ordered list in
-Gateway settings. For ServiceRoute Plugins, the Control Plane maintains
+For Gateway Plugins, the administrator maintains one ordered list in
+the Environment-wide Gateway settings source; all Nodes use the same order. For ServiceRoute Plugins, the Control Plane maintains
 one shared administrator-defined ordered list, applied to every Route.
 For a Route plan, the Control Plane filters that shared list to the
 Plugins active for that Route while preserving the configured relative
@@ -1360,7 +1363,7 @@ baseline for subsequent design work.
   Plugin groups                       Each Plugin belongs to exactly one
                                       group: Gateway or ServiceRoute
 
-  Gateway Plugin configuration        Gateway settings only
+  Gateway Plugin configuration        Environment-wide Gateway settings
 
   Service/Route Plugin configuration  Service or Route settings
 
@@ -1513,7 +1516,7 @@ baseline for subsequent design work.
 
   Publication vs. activation          Publication registers the exact
                                       Publication and CurrentVersion;
-                                      activation is independent per Node
+                                      each Node independently retrieves, verifies, and applies the shared desired Publication
                                       and does not fail a successful
                                       Publication
 
