@@ -691,6 +691,21 @@ public class PluginAggregateTests
     }
 
     [Fact]
+    public void ReplaceMetadata_ShouldRejectAGroupChange()
+    {
+        var plugin = Plugin.Register(PluginId.From("my-plugin"), Metadata());
+        var changed = Metadata() with
+        {
+            Group = PluginRegistrationGroup.Gateway,
+        };
+
+        var act = () => plugin.ReplaceMetadata(changed);
+
+        act.Should().Throw<DomainException>()
+            .Which.ErrorCode.Should().Be("PLUGIN_GROUP_IMMUTABLE");
+    }
+
+    [Fact]
     public void Reconstitute_ShouldPreserveRegistrationIdentityAndTimestamps()
     {
         var registeredAt = DateTimeOffset.Parse("2026-01-01T00:00:00Z");

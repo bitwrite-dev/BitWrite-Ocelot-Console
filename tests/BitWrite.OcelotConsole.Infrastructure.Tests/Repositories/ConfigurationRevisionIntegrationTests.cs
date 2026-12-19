@@ -105,6 +105,10 @@ public sealed class ConfigurationRevisionIntegrationTests : IDisposable
 
         await plugins.AddAsync(plugin);
         (await RevisionAsync(context)).Should().Be(1);
+        var loaded = await plugins.GetAsync(plugin.Id);
+        loaded!.Metadata.Group.Should().Be(
+            BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute);
+        loaded.Metadata.Version.Should().Be("1.0.0");
 
         plugin.ReplaceMetadata(TestPluginRegistration.Metadata("plugin-a", "2.0.0"));
         await plugins.UpdateAsync(plugin);

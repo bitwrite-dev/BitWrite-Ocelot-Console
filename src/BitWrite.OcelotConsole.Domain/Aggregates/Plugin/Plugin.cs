@@ -81,6 +81,13 @@ public class Plugin
     {
         ValidateMetadata(metadata);
 
+        if (metadata.Group != Metadata.Group)
+        {
+            throw new DomainException(
+                $"Plugin '{Id.Value}' is registered in group '{Metadata.Group}' and cannot be moved to '{metadata.Group}' through metadata replacement.",
+                "PLUGIN_GROUP_IMMUTABLE");
+        }
+
         var previousVersion = Metadata.Version;
         Metadata = metadata;
         UpdatedAt = DateTimeOffset.UtcNow;
