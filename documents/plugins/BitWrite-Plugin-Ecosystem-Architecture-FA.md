@@ -1515,3 +1515,31 @@ Snapshot، نسخه‌بندی Schema، Plugin Lock و نمایش Artifactها،
 بسته‌بندی، نصب، پیکربندی، انتشار و اجرا مدیریت کند؛ Snapshot فقط وضعیت
 اجرایی فعال را توصیف کند و Plugin Repository مسئول نگهداری و توزیع کد
 اجرایی باشد.
+
+
+## توضیح هنجاری معماری — هویت Gateway Node و همگرایی در سطح Environment (2026-12-19)
+
+این بخش مرجع نهایی است و هر توضیح متعارض در بخش‌های قدیمی‌تر همین سند یا یادداشت‌های پیاده‌سازی قبلی را نقض می‌کند.
+
+### هویت Aggregate و Node
+- هر Ocelot Gateway Node که به‌صورت مستقل اجرا یا Provision می‌شود، در Control Plane یک رکورد مستقل از Aggregate Root نوع Gateway دارد. بنابراین سه Node در یک Environment به معنی سه رکورد Gateway است.
+- هر رکورد GatewayId یکتا و پایدار، Environment صریح و NodeName مستقل خود را دارد. GatewayId هویت همان Gateway aggregate/Node است و بین چند Node مشترک نیست.
+- یک Node مشخص در Restartهای Process همان GatewayId را حفظ می‌کند. Node جدید باید GatewayId جدید دریافت کند.
+- NodeName نام قابل‌فهم Node است و باید در محدوده Environment یکتا باشد.
+- SessionId و Fencing Token هویت Session جاری Process هستند و با Restart یا ثبت‌نام مجدد تغییر می‌کنند؛ این دو هویت پایدار Node نیستند.
+- شناسه پایدار دوم با نام GatewayNodeId یا NodeId نداریم. این شناسه نباید به Configuration، قراردادهای Registration، Abstractionها، کلیدهای Redis یا همبستگی Inventory اضافه شود. اطلاعات Session و Inventory مستقیماً با GatewayId همان Node محدوده‌بندی می‌شوند.
+
+### وضعیت مطلوب مشترک و Publication در سطح Environment
+- رکوردهای Gateway هویت مستقل Nodeها هستند، نه مقصدهای مستقل برای تنظیمات مطلوب.
+- تمام Gateway Nodeهای فعال یک Environment باید از نظر Configuration مؤثر Ocelot، Activation و Configuration مربوط به Gateway Pluginها، نسخه و محتوای دقیق Pluginها و Plugin Execution Plan کاملاً یکسان باشند.
+- هیچ Override مستقلی برای تنظیمات Ocelot، تنظیمات Plugin، Activation یا Publication در سطح یک Node مجاز نیست.
+- Snapshot باید از یک وضعیت مطلوب مشترک و قطعی در سطح Environment ساخته شود. انتخاب تصادفی یک Gateway یا انتخاب بی‌صدای تنظیمات یکی از Nodeها ممنوع است. اگر داده‌های ذخیره‌شده در Gatewayها متعارض باشند، تولید Snapshot باید متوقف شود یا تعارض از طریق یک مرجع صریح در سطح Environment حل شود.
+- هر Publication متعلق به کل Environment است. تمام Nodeهای فعال موظف‌اند دقیقاً Publication مشخص‌شده در CurrentVersion همان Environment را دریافت، اعتبارسنجی و Apply کنند. Nodeای که موقتاً Offline است باید پس از اتصال مجدد و Reconciliation به Publication جاری همگرا شود.
+- Publication نباید منتظر Online شدن تمام Nodeها بماند. Inventory جنبه Advisory دارد و نباید مانع Publication شود. پس از Rollback ممکن است CurrentVersion عمداً به Publication قدیمی‌تری اشاره کند؛ همه Nodeها باید همان Pointer جاری را Apply کنند، نه جدیدترین Publication زمانی را.
+
+### چرخه عمر Node
+- موقتاً در دسترس نبودن Node به معنی حذف آن نیست. رکورد Gateway حفظ می‌شود و همان Node می‌تواند با همان GatewayId و SessionId/Fencing Token جدید دوباره ثبت‌نام کند.
+- Decommission کردن یک عملیات صریح در چرخه عمر است که باید ثبت‌نام و Activation بعدی آن Node را غیرفعال/محصور کند. حذف رکورد در حالی که احتمال اجرای Process وجود دارد، روش معتبر Decommission نیست. سوابق هویتی و ممیزی مطابق Retention حفظ شوند.
+
+### مواردی که صریحاً به آینده موکول شده‌اند
+Provisioning خودکار هویت در Kubernetes، تعیین هویت هنگام جایگزینی Pod و رفتار Autoscaling به طراحی بعدی موکول هستند. در PE-06.01 هیچ فرض یا پیاده‌سازی مختص Kubernetes اضافه نشود.
