@@ -20,13 +20,13 @@ public class ListPluginsQueryHandler
 
         var totalCount = plugins.Count;
         var pagedPlugins = plugins
-            .OrderByDescending(p => p.InstalledAt)
+            .OrderByDescending(p => p.RegisteredAt)
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToList();
 
         var response = new PluginListResponse(
-            pagedPlugins.Select(MapToResponse).ToList(),
+            pagedPlugins.Select(InstallPluginCommandHandler.MapToResponse).ToList(),
             totalCount,
             query.Page,
             query.PageSize
@@ -35,20 +35,4 @@ public class ListPluginsQueryHandler
         return response;
     }
 
-    private static PluginResponse MapToResponse(DomainPlugin plugin)
-    {
-        return new PluginResponse(
-            plugin.Id,
-            plugin.Name,
-            plugin.Version,
-            plugin.Description,
-            plugin.Scope,
-            plugin.IsEnabled,
-            plugin.InstalledAt,
-            plugin.LastUpdated,
-            plugin.LastEnabled,
-            plugin.LastDisabled,
-            plugin.Configuration
-        );
-    }
 }

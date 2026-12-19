@@ -1,8 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
-using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
-using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using StackExchange.Redis;
 using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
@@ -12,6 +12,11 @@ namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
 {
     private const string PluginsIndexKey = "ocelot:index:plugins";
+
+    private static readonly JsonSerializerOptions MetadataJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
 
     public RedisPluginRepository(IConnectionMultiplexer connectionMultiplexer, IEnvironmentContext environmentContext)
         : base(connectionMultiplexer, environmentContext)
@@ -26,56 +31,37 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         if (entries.Length == 0)
             return null;
 
-        var scopeStr = GetEntry(entries, "Scope");
-        var scope = !string.IsNullOrEmpty(scopeStr)
-            ? PluginScope.From(scopeStr)
-            : PluginScope.Global;
+        var metadataJson = GetEntry(entries, "Metadata");
+        if (string.IsNullOrWhiteSpace(metadataJson))
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{id.Value}' uses the obsolete registration shape. " +
+                "Reset development Redis before running the Plugin-first schema.");
+        }
 
-        var isEnabled = bool.TryParse(GetEntry(entries, "IsEnabled"), out var enabled) && enabled;
-        var configuration = GetEntry(entries, "Configuration");
+        var metadata = JsonSerializer.Deserialize<PluginRegistrationMetadata>(
+            metadataJson,
+            MetadataJson)
+            ?? throw new InvalidOperationException(
+                $"Plugin '{id.Value}' has unreadable registration metadata.");
+
         return DomainPlugin.Reconstitute(
             id,
-            GetEntry(entries, "Name"),
-            GetEntry(entries, "Version"),
-            GetEntry(entries, "Description"),
-            scope,
-            isEnabled,
-            ParseTimestamp(GetEntry(entries, "InstalledAt")),
-            ParseNullableTimestamp(GetEntry(entries, "LastUpdated")),
-            ParseNullableTimestamp(GetEntry(entries, "LastEnabled")),
-            ParseNullableTimestamp(GetEntry(entries, "LastDisabled")),
-            configuration);
-    }
-
-    private static double ToUnixTimestamp(DateTimeOffset dateTime)
-    {
-        return dateTime.ToUnixTimeSeconds();
+            metadata,
+            ParseTimestamp(GetEntry(entries, "RegisteredAt")),
+            ParseTimestamp(GetEntry(entries, "UpdatedAt")));
     }
 
     public async Task<List<DomainPlugin>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        var pluginIds = await Database.SortedSetRangeByScoreAsync(
-            PluginsIndexKey,
-            double.NegativeInfinity,
-            double.PositiveInfinity,
-            Exclude.None,
-            Order.Descending);
-
+        var pluginIds = await Database.SetMembersAsync(PluginsIndexKey);
         var plugins = new List<DomainPlugin>();
 
         foreach (var id in pluginIds)
         {
-            try
-            {
-                var pluginId = PluginId.From(id.ToString());
-                var plugin = await GetAsync(pluginId, cancellationToken);
-                if (plugin != null)
-                    plugins.Add(plugin);
-            }
-            catch
-            {
-                // Skip invalid IDs
-            }
+            var plugin = await GetAsync(PluginId.From(id.ToString()), cancellationToken);
+            if (plugin is not null)
+                plugins.Add(plugin);
         }
 
         return plugins;
@@ -87,31 +73,25 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         var entries = new HashEntry[]
         {
             new("Id", plugin.Id.Value),
-            new("Name", plugin.Name),
-            new("Version", plugin.Version),
-            new("Description", plugin.Description ?? ""),
-            new("Configuration", plugin.Configuration ?? ""),
-            new("Scope", plugin.Scope.ToString()),
-            new("IsEnabled", plugin.IsEnabled.ToString()),
-            new("InstalledAt", plugin.InstalledAt.ToString("O")),
-            new("LastUpdated", plugin.LastUpdated?.ToString("O") ?? ""),
-            new("LastEnabled", plugin.LastEnabled?.ToString("O") ?? ""),
-            new("LastDisabled", plugin.LastDisabled?.ToString("O") ?? "")
+            new("Metadata", JsonSerializer.Serialize(plugin.Metadata, MetadataJson)),
+            new("RegisteredAt", plugin.RegisteredAt.ToString("O")),
+            new("UpdatedAt", plugin.UpdatedAt.ToString("O")),
         };
 
         await SetHashAndBumpRevisionAsync(key, entries);
-        await Database.SortedSetAddAsync(PluginsIndexKey, plugin.Id.Value, ToUnixTimestamp(plugin.InstalledAt));
+        await Database.SetAddAsync(PluginsIndexKey, plugin.Id.Value);
     }
 
     public async Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default)
     {
         await AddAsync(plugin, cancellationToken);
     }
+
     public async Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Plugin(id);
         await DeleteAndBumpRevisionAsync(key);
-        await Database.SortedSetRemoveAsync(PluginsIndexKey, id.Value);
+        await Database.SetRemoveAsync(PluginsIndexKey, id.Value);
     }
 
     private static DateTimeOffset ParseTimestamp(string value) =>

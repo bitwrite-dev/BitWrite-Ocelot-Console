@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -30,7 +31,7 @@ public class ListAvailablePluginsQueryHandlerTests
         result.Should().ContainSingle();
         result[0].Id.Should().Be("plugin-rate-limiting");
         result[0].Name.Should().Be("Rate Limiting");
-        result[0].Scope.Should().Be(PluginScope.Route);
+        result[0].Group.Should().Be(PluginGroup.ServiceRoute);
         result[0].DefaultConfiguration.Should().Be("""{"limit":100,"period":"Minute"}""");
     }
 }
@@ -47,10 +48,10 @@ public class InstallPluginCommandHandlerTests
         _catalog.Setup(c => c.Find("plugin-unknown")).Returns((IConfigurationPlugin?)null);
         var handler = new InstallPluginCommandHandler(_repository.Object, _dispatcher.Object, _catalog.Object);
 
-        var act = () => handler.HandleAsync(new InstallPluginCommand("plugin-unknown", "X", "1.0.0"));
+        var act = () => handler.HandleAsync(new InstallPluginCommand("plugin-unknown"));
 
         var exception = await act.Should().ThrowAsync<DomainException>();
-        exception.Which.ErrorCode.Should().Be("PLUGIN_NOT_AVAILABLE");
+        exception.Which.ErrorCode.Should().Be("PLUGIN_MANIFEST_NOT_AVAILABLE");
         _repository.Verify(
             r => r.AddAsync(It.IsAny<DomainPlugin>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -73,15 +74,12 @@ public class InstallPluginCommandHandlerTests
 
         var handler = new InstallPluginCommandHandler(_repository.Object, _dispatcher.Object, _catalog.Object);
 
-        // The client-supplied name/version/description/scope must be ignored.
-        var result = await handler.HandleAsync(new InstallPluginCommand(
-            plugin.Manifest.Id!, "Client Name", "9.9.9", "client description", "Route"));
+        var result = await handler.HandleAsync(new InstallPluginCommand(plugin.Manifest.Id!));
 
         result.Id.Value.Should().Be(plugin.Manifest.Id);
         result.Name.Should().Be(plugin.Manifest.Name);
         result.Version.Should().Be(plugin.Manifest.Version);
-        result.Scope.Should().Be(PluginScope.Route);
-        result.Configuration.Should().Be("""{"limit":100,"period":"Minute"}""");
+        result.Group.Should().Be(PluginRegistrationGroup.ServiceRoute);
     }
 
     [Fact]
@@ -91,15 +89,14 @@ public class InstallPluginCommandHandlerTests
         _catalog.Setup(c => c.Find(plugin.Manifest.Id!)).Returns(plugin);
         _repository
             .Setup(r => r.GetAsync(It.IsAny<DomainPluginId>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DomainPlugin.Install(
-                plugin.Manifest.Id!,
-                plugin.Manifest.Name!,
-                plugin.Manifest.Version!));
+            .ReturnsAsync(DomainPlugin.Register(
+                DomainPluginId.From(plugin.Manifest.Id!),
+                PluginRegistrationMapper.FromManifest(plugin.Manifest)));
 
         var handler = new InstallPluginCommandHandler(_repository.Object, _dispatcher.Object, _catalog.Object);
 
         var act = () => handler.HandleAsync(
-            new InstallPluginCommand(plugin.Manifest.Id!, "X", "1.0.0"));
+            new InstallPluginCommand(plugin.Manifest.Id!));
 
         await act.Should().ThrowAsync<InvalidOperationException>();
     }

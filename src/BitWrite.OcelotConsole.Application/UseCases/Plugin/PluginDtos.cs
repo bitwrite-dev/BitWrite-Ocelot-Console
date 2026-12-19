@@ -1,5 +1,7 @@
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
-using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
+using PluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
 
@@ -8,13 +10,13 @@ public record PluginResponse(
     string Name,
     string Version,
     string? Description,
-    PluginScope Scope,
-    bool IsEnabled,
-    DateTimeOffset InstalledAt,
-    DateTimeOffset? LastUpdated,
-    DateTimeOffset? LastEnabled,
-    DateTimeOffset? LastDisabled,
-    string? Configuration
+    PluginRegistrationGroup Group,
+    string ManifestVersion,
+    string? Publisher,
+    string? PackageId,
+    string? PackageDigest,
+    DateTimeOffset RegisteredAt,
+    DateTimeOffset UpdatedAt
 );
 
 public record PluginListResponse(
@@ -32,7 +34,7 @@ public record AvailablePluginResponse(
     string Name,
     string Version,
     string? Description,
-    PluginScope Scope,
+    PluginGroup Group,
     string? ConfigurationSchemaJson,
     string? DefaultConfiguration
 );

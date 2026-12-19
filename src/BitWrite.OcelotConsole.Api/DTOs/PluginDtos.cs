@@ -3,13 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace BitWrite.OcelotConsole.Api.DTOs;
 
 public record InstallPluginRequest(
-    [Required][MaxLength(100)] string Id,
-    [Required][MaxLength(200)] string Name,
-    [Required][MaxLength(50)] string Version,
-    [MaxLength(1000)] string? Description,
-    string Scope = "Global",
-    IReadOnlyList<string>? PluginKeys = null,
-    string? Configuration = null
+    [Required][MaxLength(100)] string Id
 );
 
 public record UpdatePluginConfigurationRequest(
@@ -31,13 +25,13 @@ public record PluginResponse(
     string Name,
     string Version,
     string? Description,
-    string Scope,
-    bool IsEnabled,
-    DateTimeOffset InstalledAt,
-    DateTimeOffset? LastUpdated,
-    DateTimeOffset? LastEnabled,
-    DateTimeOffset? LastDisabled,
-    string? Configuration
+    string Group,
+    string ManifestVersion,
+    string? Publisher,
+    string? PackageId,
+    string? PackageDigest,
+    DateTimeOffset RegisteredAt,
+    DateTimeOffset UpdatedAt
 );
 
 public record PluginListResponse(
@@ -55,7 +49,7 @@ public record AvailablePluginResponse(
     string Name,
     string Version,
     string? Description,
-    string Scope,
+    string Group,
     string? ConfigurationSchemaJson,
     string? DefaultConfiguration
 );

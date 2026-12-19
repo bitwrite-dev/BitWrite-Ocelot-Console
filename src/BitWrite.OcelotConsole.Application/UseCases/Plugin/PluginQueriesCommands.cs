@@ -5,11 +5,6 @@ namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
 
 public record InstallPluginCommand(
     string Id,
-    string Name,
-    string Version,
-    string? Description = null,
-    string Scope = "Global",
-    string? Configuration = null,
     string InitiatedBy = "",
     string CorrelationId = ""
 );

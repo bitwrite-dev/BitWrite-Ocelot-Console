@@ -100,13 +100,13 @@ public record GatewaySynchronizationFailed(GatewayId GatewayId, SnapshotVersion 
 public record RuntimeInstanceRegistered(GatewayId GatewayId) : DomainEvent;
 public record RuntimeHeartbeatReceived(GatewayId GatewayId) : DomainEvent;
 
-// Plugin events
-public record PluginInstalled(PluginId PluginId, string Version) : DomainEvent;
-public record PluginEnabled(PluginId PluginId) : DomainEvent;
-public record PluginDisabled(PluginId PluginId) : DomainEvent;
-public record PluginUpgraded(PluginId PluginId, string OldVersion, string NewVersion) : DomainEvent;
-public record PluginUninstalled(PluginId PluginId) : DomainEvent;
-public record PluginConfigurationUpdated(PluginId PluginId) : DomainEvent;
+// Plugin registration events
+public record PluginRegistered(PluginId PluginId, string Version) : DomainEvent;
+public record PluginRegistrationMetadataUpdated(
+    PluginId PluginId,
+    string PreviousVersion,
+    string NewVersion) : DomainEvent;
+public record PluginRegistrationRemoved(PluginId PluginId) : DomainEvent;
 
 // License events
 public record LicenseCreated(LicenseId LicenseId, string Name, string ProductCode, DateTimeOffset ExpirationDate) : DomainEvent;

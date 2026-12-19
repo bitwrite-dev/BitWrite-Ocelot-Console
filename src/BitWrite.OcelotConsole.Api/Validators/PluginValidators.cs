@@ -11,21 +11,6 @@ public class InstallPluginRequestValidator : AbstractValidator<InstallPluginRequ
             .NotEmpty()
             .MaximumLength(100);
 
-        RuleFor(x => x.Name)
-            .NotEmpty()
-            .MaximumLength(200);
-
-        RuleFor(x => x.Version)
-            .NotEmpty()
-            .MaximumLength(50);
-
-        RuleFor(x => x.Description)
-            .MaximumLength(1000)
-            .When(x => x.Description != null);
-
-        RuleFor(x => x.Scope)
-            .Must(scope => new[] { "Global", "Route" }.Contains(scope))
-            .WithMessage("Scope must be one of: Global, Route");
     }
 }
 
