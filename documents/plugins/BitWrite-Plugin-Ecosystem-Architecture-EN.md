@@ -868,6 +868,13 @@ public sealed record PluginExecutionEntry(
     ImmutablePluginConfiguration Configuration);
 ```
 
+`GatewayDeploymentId` is the normalized Environment identity. It identifies the
+Environment-wide Gateway deployment shared by every Gateway aggregate/Node in
+that Environment. It is not a Gateway Node identity, a PublicationId, or a
+SnapshotId, and it does not create a shared logical Gateway aggregate. It is
+required so the Execution Plan and Snapshot manifest correlate to the same
+Environment-wide deployment namespace.
+
 The contract must carry, at minimum, its contract version, the exact
 Plugin identity and package version, a content-digest reference, and the
 effective Configuration needed by Runtime. Any additional execution
@@ -1591,7 +1598,6 @@ The following implementation details remain open for PE-04.06:
     ambiguous, duplicate, unknown, and out-of-order entries.
 -   Final public C# type names and the immutable Configuration value
     representation in `Gateway.Abstractions`.
--   Whether `GatewayDeploymentId` is required in the public plan contract.
 -   Ocelot Aggregate integration proof that each branch exposes its own
     correct `DownstreamRoute.Key` at the selected dispatch hook.
 

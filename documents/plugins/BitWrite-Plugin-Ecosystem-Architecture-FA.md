@@ -831,6 +831,13 @@ public sealed record PluginExecutionEntry(
     ImmutablePluginConfiguration Configuration);
 ```
 
+`GatewayDeploymentId` همان هویت نرمال‌شدهٔ Environment است. این مقدار نمایندهٔ
+استقرار Environment-wide است که همهٔ Gateway aggregateها/Nodeهای همان
+Environment در آن شریک‌اند. این مقدار هویت Gateway Node، `PublicationId` یا
+`SnapshotId` نیست و یک logical Gateway مشترک هم ایجاد نمی‌کند. فیلد برای
+هم‌بستگی Execution Plan و Manifest مربوط به Snapshot در یک Namespace
+استقرار Environment-wide لازم است.
+
 قرارداد حداقل باید نسخه قرارداد، هویت دقیق Plugin و نسخه Package، مرجع
 Digest محتوا و Configuration مؤثر مورد نیاز Runtime را حمل کند. هر Metadata
 اجرایی اضافه باید نیاز واقعی Runtime داشته باشد. Plan معتبر و نهایی فقط
@@ -1442,7 +1449,6 @@ Plugin خود را تعیین می‌کند؛ مدیر سیستم ترتیب ب�
     Duplicate، Unknown و Out-of-order.
 -   نام نهایی Typeهای عمومی C# و نمایش تغییرناپذیر مقدار Configuration در
     `Gateway.Abstractions`.
--   نیاز یا عدم نیاز به `GatewayDeploymentId` در قرارداد عمومی Plan.
 -   اثبات Ocelot Aggregate با Integration Test که هر Branch مقدار صحیح
     `DownstreamRoute.Key` خود را در Hook انتخاب‌شده ارائه می‌کند.
 

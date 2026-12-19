@@ -287,7 +287,7 @@ Current code has one Gateway record and one RuntimeInstance for each registratio
 - Each Gateway aggregate represents exactly one independently provisioned Gateway Node and owns a unique stable `GatewayId`.
 - The same provisioned Node retains its GatewayId across process restarts. A newly provisioned/replacement Node receives a new GatewayId.
 - Multiple Nodes in one Environment are represented by multiple Gateway aggregate records with distinct GatewayIds.
-- Do not introduce `GatewayId` or `NodeId`. Remove any such redundant stable identity from configuration, registration contracts, abstractions, Redis keys, indexes, and inventory correlation.
+- Do not introduce a separate `GatewayNodeId` or `NodeId`. `GatewayId` is the single stable identity of each independently provisioned Gateway Node. Remove any redundant second stable identity from configuration, registration contracts, abstractions, Redis keys, indexes, and inventory correlation.
 - `GatewayIdentity` exposed to Runtime Plugins contains GatewayId and Environment, but no credentials or second stable Node identifier.
 - `SessionId` and fencing token identify the current process session and change on restart/re-registration. Session, heartbeat, inventory, and fencing are scoped directly by GatewayId.
 - Gateway registration must explicitly bind the aggregate to its Environment. NodeName must be unique within that Environment; do not silently default production registration to development.
@@ -603,6 +603,8 @@ The exact key names can be adjusted to existing Redis naming conventions, but ow
 - Registration index is independent from Gateway Node inventory.
 
 ### 7.2 Gateway aggregate and Node identity
+
+`GatewayDeploymentId` in the Plugin Execution Plan is the normalized Environment identity. It is an artifact-level namespace for the Environment-wide deployment, not a Gateway Node identity, PublicationId, or SnapshotId.
 
 - Each independently provisioned Gateway Node has one Gateway aggregate record and one unique stable GatewayId.
 - GatewayId remains stable across process restarts; a newly provisioned Node receives a new GatewayId.
