@@ -6,6 +6,7 @@ using BitWrite.OcelotConsole.Domain.Aggregates.Service;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Services;
+using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -157,12 +158,48 @@ public class PluginExecutionConfigurationCaptureProviderTests
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
+    [Fact]
+    public async Task Capture_ReadsGatewayPluginConfigurationFromTheLogicalGateway()
+    {
+        var revision = new Mock<IConfigurationRevisionStore>();
+        revision.Setup(store => store.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(4));
+        var pluginId = DomainPluginId.From("gateway-plugin");
+        var registered = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin.Register(
+            pluginId,
+            TestPluginRegistration.Metadata("gateway-plugin") with
+            {
+                Group = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway,
+            });
+        var plugins = new Mock<IPluginRepository>();
+        plugins.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([registered]);
+        var gateway = GatewayAggregate.Register(
+            "edge",
+            environment: EnvironmentName.From("development"));
+        gateway.SetPluginConfiguration(pluginId, """{"limit":5}""");
+        var gateways = new Mock<IGatewayRepository>();
+        gateways.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([gateway]);
+
+        var capture = await CreateProvider(
+                revision.Object,
+                gateways: gateways.Object,
+                pluginRepository: plugins.Object)
+            .CaptureAsync();
+
+        var captured = capture.Plugins.Should().ContainSingle().Subject;
+        captured.Group.Should().Be(BitWrite.OcelotConsole.Plugin.Abstractions.PluginGroup.Gateway);
+        captured.GatewayConfiguration.Should().Be("""{"limit":5}""");
+    }
+
     private static PluginExecutionConfigurationCaptureProvider CreateProvider(
         IConfigurationRevisionStore revision,
         IRouteRepository? routes = null,
         IServiceRepository? services = null,
         IGatewayRepository? gateways = null,
-        PluginActivationProfile? activationProfile = null)
+        PluginActivationProfile? activationProfile = null,
+        IPluginRepository? pluginRepository = null)
     {
         var routeRepository = routes ?? Mock.Of<IRouteRepository>(
             repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<Route>()));
@@ -174,7 +211,7 @@ public class PluginExecutionConfigurationCaptureProviderTests
         return new PluginExecutionConfigurationCaptureProvider(
             routeRepository,
             serviceRepository,
-            Mock.Of<IPluginRepository>(
+            pluginRepository ?? Mock.Of<IPluginRepository>(
                 repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>())),
             Mock.Of<IPluginActivationProfileRepository>(
                 repository => repository.GetAsync(It.IsAny<CancellationToken>()) == Task.FromResult(activationProfile ?? PluginActivationProfile.Create())),

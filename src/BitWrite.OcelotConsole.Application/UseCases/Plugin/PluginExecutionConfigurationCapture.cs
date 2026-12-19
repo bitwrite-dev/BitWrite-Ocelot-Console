@@ -30,6 +30,7 @@ public sealed record CapturedPlugin(
     string? ContentDigest,
     string? GatewayConfiguration,
     ConfigurationSchema? RouteSchema,
+    ConfigurationSchema? ServiceSchema,
     ConfigurationSchema? GatewaySchema,
     IReadOnlyList<string> Provides,
     IReadOnlyList<string> Requires);

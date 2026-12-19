@@ -17,14 +17,14 @@ public sealed record PluginBindingResolution(
     IReadOnlyList<RouteValidationError> Warnings);
 
 /// <summary>
-/// Resolves route Plugin bindings against the installed Plugin state and the
+/// Resolves route Plugin bindings against Control Plane registration and the
 /// available Plugin catalog.
 /// </summary>
 /// <remarks>
 /// A binding names a ServiceRoute Plugin by stable Plugin identity. Missing,
-/// disabled, unavailable, and Gateway-group targets are resolved here once so
-/// validation and configuration generation cannot disagree about whether a
-/// binding is usable.
+/// unavailable, and Gateway-group targets are resolved here once so validation
+/// and configuration generation cannot disagree about whether a binding is
+/// usable. Effective Activation is resolved separately.
 /// </remarks>
 public static class PluginBindingResolver
 {
@@ -91,26 +91,6 @@ public static class PluginBindingResolver
                 continue;
             }
 
-            if (!installed.IsEnabled)
-            {
-                if (binding.Required)
-                {
-                    errors.Add(new RouteValidationError(
-                        field,
-                        "PLUGIN_BINDING_REQUIRED_DISABLED",
-                        $"Required Plugin '{pluginId}' is disabled."));
-                }
-                else
-                {
-                    warnings.Add(new RouteValidationError(
-                        field,
-                        "PLUGIN_BINDING_OPTIONAL_DISABLED",
-                        $"Optional Plugin '{pluginId}' is disabled; the binding will be omitted."));
-                }
-
-                continue;
-            }
-
             var implementation = catalog.Find(pluginId);
             if (implementation is null)
             {
@@ -148,11 +128,11 @@ public static class PluginBindingResolver
         new(
             field,
             "PLUGIN_BINDING_REQUIRED_MISSING",
-            $"Required Plugin '{pluginId}' is not installed.");
+            $"Required Plugin '{pluginId}' is not registered.");
 
     private static RouteValidationError OptionalMissing(string field, string pluginId) =>
         new(
             field,
             "PLUGIN_BINDING_OPTIONAL_MISSING",
-            $"Optional Plugin '{pluginId}' is not installed; the binding will be omitted.");
+            $"Optional Plugin '{pluginId}' is not registered; the binding will be omitted.");
 }

@@ -89,16 +89,17 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
             foreach (var resolved in resolution.Resolved)
             {
                 var plugin = resolved.Plugin;
-                var schema = plugin.GetSchema(ConfigurationScope.Route);
                 var effective = PluginConfigurationResolver.Resolve(
                     plugin.Manifest.Group,
                     resolved.Binding.PluginId,
-                    schema,
+                    plugin.GetSchema(ConfigurationScope.Gateway),
+                    plugin.GetSchema(ConfigurationScope.Service),
+                    plugin.GetSchema(ConfigurationScope.Route),
                     serviceBindings: serviceBindings,
                     routeBindings: route.PluginBindings);
                 ReportConfigurationDiagnostics(effective, plugin.Manifest.Id);
 
-                if (schema is null)
+                if (effective.Schema is null)
                 {
                     continue;
                 }
@@ -108,9 +109,11 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
                 var document = ParseConfiguration(effective.Json, plugin.Manifest.Id!);
                 ValidateConfiguration(
                     plugin,
-                    schema,
+                    effective.Schema,
                     document,
-                    ConfigurationScope.Route);
+                    effective.Source == PluginConfigurationSource.Service
+                        ? ConfigurationScope.Service
+                        : ConfigurationScope.Route);
                 var contributionResult = Contribute(
                     plugin,
                     ConfigurationTarget.ForRoute(route.Id.ToString()),
@@ -145,32 +148,30 @@ public class ConfigurationBuilderAdapter : IConfigurationBuilder
         var sources = new List<ConfigurationContributionSource>();
         var sequence = 0;
 
-        foreach (var installed in plugins
-            .Where(plugin => plugin.IsEnabled)
-            .OrderBy(plugin => plugin.Id.Value, StringComparer.Ordinal))
+        foreach (var registered in plugins.OrderBy(plugin => plugin.Id.Value, StringComparer.Ordinal))
         {
-            var plugin = _catalog.Find(installed.Id.Value);
+            var plugin = _catalog.Find(registered.Id.Value);
             if (plugin is null)
             {
                 _logger?.LogWarning(
-                    "Plugin {PluginId} is installed but not available on this host.",
-                    installed.Id.Value);
+                    "Plugin {PluginId} is registered but not available on this host.",
+                    registered.Id.Value);
                 continue;
             }
 
-            var schema = plugin.GetSchema(ConfigurationScope.Global);
-            if (schema is not null)
-            {
-                var effective = PluginConfigurationResolver.Resolve(
-                    plugin.Manifest.Group,
-                    installed.Id,
-                    schema,
-                    gatewayConfiguration: installed.Configuration);
-                ReportConfigurationDiagnostics(effective, plugin.Manifest.Id);
-                EnsureValidRequirement(effective, plugin.Manifest.Id);
+            var effective = PluginConfigurationResolver.Resolve(
+                plugin.Manifest.Group,
+                registered.Id,
+                plugin.GetSchema(ConfigurationScope.Gateway),
+                plugin.GetSchema(ConfigurationScope.Service),
+                plugin.GetSchema(ConfigurationScope.Global));
+            ReportConfigurationDiagnostics(effective, plugin.Manifest.Id);
+            EnsureValidRequirement(effective, plugin.Manifest.Id);
 
+            if (effective.Schema is not null)
+            {
                 var document = ParseConfiguration(effective.Json, plugin.Manifest.Id!);
-                ValidateConfiguration(plugin, schema, document, ConfigurationScope.Global);
+                ValidateConfiguration(plugin, effective.Schema, document, ConfigurationScope.Global);
                 var contributionResult = Contribute(
                     plugin,
                     ConfigurationTarget.Global,

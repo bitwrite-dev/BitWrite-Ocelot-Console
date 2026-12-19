@@ -1,6 +1,7 @@
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Plugin.Configuration;
 using FluentAssertions;
 using ConfigurationRequirement = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationRequirement;
 using PluginGroup = BitWrite.OcelotConsole.Plugin.Abstractions.PluginGroup;
@@ -17,7 +18,7 @@ public class PluginConfigurationResolverTests
         const string serviceConfig = """{"limit":10,"period":"Minute"}""";
         const string routeConfig = """{"limit":5}""";
 
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute,
             Plugin,
             Schema(),
@@ -32,7 +33,7 @@ public class PluginConfigurationResolverTests
     [Fact]
     public void Resolve_AbsentRouteConfigurationFallsBackToService()
     {
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute,
             Plugin,
             Schema(),
@@ -46,7 +47,7 @@ public class PluginConfigurationResolverTests
     [Fact]
     public void Resolve_ExplicitEmptyObjectReplacesServiceConfiguration()
     {
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute,
             Plugin,
             Schema(),
@@ -62,7 +63,7 @@ public class PluginConfigurationResolverTests
     [InlineData("   ")]
     public void Resolve_WhitespaceIsAbsence(string configuration)
     {
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute,
             Plugin,
             Schema(),
@@ -75,7 +76,7 @@ public class PluginConfigurationResolverTests
     [Fact]
     public void Resolve_NoConfigurationAnywhereUsesSchemaDefault()
     {
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute, Plugin, Schema());
 
         result.Source.Should().Be(PluginConfigurationSource.SchemaDefault);
@@ -87,7 +88,7 @@ public class PluginConfigurationResolverTests
     {
         var schema = Schema() with { DefaultConfiguration = null };
 
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute, Plugin, schema);
 
         result.Source.Should().Be(PluginConfigurationSource.None);
@@ -98,7 +99,7 @@ public class PluginConfigurationResolverTests
     [Fact]
     public void Resolve_ServiceRouteIgnoresThePluginWideConfiguration()
     {
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute,
             Plugin,
             Schema(),
@@ -111,7 +112,7 @@ public class PluginConfigurationResolverTests
     [Fact]
     public void Resolve_GatewayPluginUsesGatewaySettingsOnly()
     {
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.Gateway,
             Plugin,
             Schema(),
@@ -126,7 +127,7 @@ public class PluginConfigurationResolverTests
     [Fact]
     public void Resolve_GatewayPluginFallsBackToSchemaDefault()
     {
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.Gateway, Plugin, Schema());
 
         result.Source.Should().Be(PluginConfigurationSource.SchemaDefault);
@@ -135,7 +136,7 @@ public class PluginConfigurationResolverTests
     [Fact]
     public void Resolve_MissingSchemaIsDiagnosed()
     {
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute, Plugin, schema: null);
 
         result.Source.Should().Be(PluginConfigurationSource.None);
@@ -147,7 +148,7 @@ public class PluginConfigurationResolverTests
     {
         var schema = Schema() with { ConfigurationRequirement = ConfigurationRequirement.Unspecified };
 
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute, Plugin, schema);
 
         result.Diagnostics.Should().Contain(PluginConfigurationResolver.InvalidRequirement);
@@ -161,7 +162,7 @@ public class PluginConfigurationResolverTests
     {
         var schema = Schema() with { ConfigurationRequirement = requirement };
 
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute, Plugin, schema);
 
         result.Requirement.Should().Be(requirement);
@@ -173,7 +174,7 @@ public class PluginConfigurationResolverTests
     {
         // A Disabled binding still resolves its configuration: activation and
         // configuration are independent.
-        var result = PluginConfigurationResolver.Resolve(
+        var result = Resolve(
             PluginGroup.ServiceRoute,
             Plugin,
             Schema(),
@@ -197,4 +198,21 @@ public class PluginConfigurationResolverTests
         DefaultConfiguration = """{"limit":100}""",
         ConfigurationRequirement = ConfigurationRequirement.Optional,
     };
+
+    private static EffectivePluginConfiguration Resolve(
+        PluginGroup group,
+        PluginId pluginId,
+        ConfigurationSchema? schema = null,
+        string? gatewayConfiguration = null,
+        IReadOnlyList<PluginBinding>? serviceBindings = null,
+        IReadOnlyList<PluginBinding>? routeBindings = null) =>
+        PluginConfigurationResolver.Resolve(
+            group,
+            pluginId,
+            group == PluginGroup.Gateway ? schema : null,
+            group == PluginGroup.ServiceRoute ? schema : null,
+            group == PluginGroup.ServiceRoute ? schema : null,
+            gatewayConfiguration,
+            serviceBindings,
+            routeBindings);
 }

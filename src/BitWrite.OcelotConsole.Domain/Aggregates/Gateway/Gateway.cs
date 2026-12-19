@@ -13,6 +13,7 @@ namespace BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 public class Gateway
 {
     private readonly List<DomainEvent> _domainEvents = new();
+    private readonly Dictionary<PluginId, string> _pluginConfigurations = new();
 
     public GatewayId Id { get; private set; } = null!;
     public string Name { get; private set; } = string.Empty;
@@ -23,6 +24,9 @@ public class Gateway
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? LastHeartbeat { get; private set; }
+
+    public IReadOnlyDictionary<PluginId, string> PluginConfigurations =>
+        _pluginConfigurations;
 
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
@@ -83,12 +87,13 @@ public class Gateway
         EnvironmentName environment,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        DateTimeOffset? lastHeartbeat = null)
+        DateTimeOffset? lastHeartbeat = null,
+        IReadOnlyDictionary<PluginId, string>? pluginConfigurations = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new DomainException("Gateway name cannot be empty", "INVALID_GATEWAY_NAME");
 
-        return new Gateway
+        var gateway = new Gateway
         {
             Id = id,
             Name = name.Trim(),
@@ -99,6 +104,14 @@ public class Gateway
             UpdatedAt = updatedAt,
             LastHeartbeat = lastHeartbeat
         };
+
+        foreach (var pair in pluginConfigurations ?? new Dictionary<PluginId, string>())
+        {
+            if (!string.IsNullOrWhiteSpace(pair.Value))
+                gateway._pluginConfigurations[pair.Key] = pair.Value;
+        }
+
+        return gateway;
     }
 
     /// <summary>
@@ -120,6 +133,37 @@ public class Gateway
         {
             AddDomainEvent(new GatewayEnvironmentChanged(Id, oldEnvironment.Value, environment.Value));
         }
+    }
+
+    /// <summary>
+    /// Gets the desired Gateway-scope configuration for one Plugin.
+    /// </summary>
+    public string? GetPluginConfiguration(PluginId pluginId) =>
+        _pluginConfigurations.TryGetValue(pluginId, out var configuration)
+            ? configuration
+            : null;
+
+    /// <summary>
+    /// Sets the desired Gateway-scope configuration for one Plugin.
+    /// </summary>
+    /// <remarks>
+    /// This is desired configuration for the logical Gateway deployment, not a
+    /// per-Node setting and not package presence. A blank value removes it.
+    /// </remarks>
+    public void SetPluginConfiguration(
+        PluginId pluginId,
+        string? configuration,
+        string correlationId = "")
+    {
+        if (pluginId is null)
+            throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
+
+        if (string.IsNullOrWhiteSpace(configuration))
+            _pluginConfigurations.Remove(pluginId);
+        else
+            _pluginConfigurations[pluginId] = configuration;
+
+        UpdatedAt = DateTimeOffset.UtcNow;
     }
 
     /// <summary>

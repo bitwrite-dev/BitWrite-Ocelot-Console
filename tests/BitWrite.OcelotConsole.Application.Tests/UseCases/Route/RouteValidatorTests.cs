@@ -171,12 +171,12 @@ public class RouteValidatorTests
     }
 
     [Fact]
-    public async Task ValidateAsync_ShouldRejectARequiredDisabledPlugin()
+    public async Task ValidateAsync_ShouldRejectARequiredPluginWithoutImplementation()
     {
         _pluginCatalog.SetupGet(c => c.Manifests)
             .Returns(new[] { Manifest("plugin.disabled") });
         _pluginRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<DomainPlugin> { Installed("plugin.disabled", enabled: false) });
+            .ReturnsAsync(new List<DomainPlugin> { Registered("plugin.disabled") });
         var input = ValidInput(pluginBindings: new[]
         {
             new DomainPluginBinding(DomainPluginId.From("plugin.disabled"), Required: true)
@@ -188,16 +188,16 @@ public class RouteValidatorTests
         result.IsValid.Should().BeFalse();
         result.Errors.Should().ContainSingle(error =>
             error.Field == "pluginBindings[0]" &&
-            error.Code == "PLUGIN_BINDING_REQUIRED_DISABLED");
+            error.Code == "PLUGIN_BINDING_REQUIRED_UNAVAILABLE");
     }
 
     [Fact]
-    public async Task ValidateAsync_ShouldWarnForAnOptionalDisabledPlugin()
+    public async Task ValidateAsync_ShouldWarnForAnOptionalPluginWithoutImplementation()
     {
         _pluginCatalog.SetupGet(c => c.Manifests)
             .Returns(new[] { Manifest("plugin.disabled-optional") });
         _pluginRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<DomainPlugin> { Installed("plugin.disabled-optional", enabled: false) });
+            .ReturnsAsync(new List<DomainPlugin> { Registered("plugin.disabled-optional") });
         var input = ValidInput(pluginBindings: new[]
         {
             new DomainPluginBinding(
@@ -211,7 +211,7 @@ public class RouteValidatorTests
         result.IsValid.Should().BeTrue();
         result.Warnings.Should().ContainSingle(warning =>
             warning.Field == "pluginBindings[0]" &&
-            warning.Code == "PLUGIN_BINDING_OPTIONAL_DISABLED");
+            warning.Code == "PLUGIN_BINDING_OPTIONAL_UNAVAILABLE");
     }
 
     private static PluginManifest Manifest(string pluginId) =>
@@ -221,20 +221,27 @@ public class RouteValidatorTests
             Group = PluginGroup.ServiceRoute
         };
 
-    private static DomainPlugin Installed(string pluginId, bool enabled)
-    {
-        var plugin = DomainPlugin.Install(
-            pluginId,
-            "Test",
-            "1.0.0");
-
-        if (!enabled)
-        {
-            plugin.Disable();
-        }
-
-        return plugin;
-    }
+    private static DomainPlugin Registered(string pluginId) =>
+        DomainPlugin.Register(
+            DomainPluginId.From(pluginId),
+            new BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationMetadata(
+                "1.0",
+                "Test",
+                "1.0.0",
+                null,
+                "BitWrite",
+                null,
+                null,
+                null,
+                "test.package",
+                "sha256:test",
+                BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute,
+                new BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginCompatibilityMetadata(
+                    "1.0.0", ["net10.0"], ["20.0.0"]),
+                [],
+                [],
+                [],
+                null));
 
     [Theory]
     [InlineData(null)]

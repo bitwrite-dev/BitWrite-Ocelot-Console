@@ -313,6 +313,7 @@ public class SnapshotCompositionWorkflowTests
             "sha256:abc",
             null,
             Schema(ConfigurationScope.Route),
+            Schema(ConfigurationScope.Service),
             Schema(ConfigurationScope.Gateway),
             [],
             []);
