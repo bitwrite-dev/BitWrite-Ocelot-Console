@@ -310,9 +310,10 @@ Plugin تعیین می‌شود و به جزء داخلی یا قابلیت اح
 -   ELK Logging
 -   Keycloak Provider
 
-این Pluginها فقط در بخش تنظیمات Gateway نمایش داده می‌شوند. در صفحه‌های
-Service و Route نمایش داده نمی‌شوند و از مدل ارث‌بری Service/Route استفاده
-نمی‌کنند.
+این Pluginها فقط در بخش تنظیمات مشترک Gateway در سطح Environment نمایش
+داده و پیکربندی می‌شوند. تنظیمات مؤثر آن‌ها بین تمام Gateway Nodeهای همان
+Environment یکسان است. در صفحه‌های Service و Route نمایش داده نمی‌شوند و از
+مدل ارث‌بری Service/Route استفاده نمی‌کنند.
 
 ### 4.2 Service/Route Plugins
 
@@ -354,7 +355,7 @@ Configuration قابل اعمال بر آن‌ها را تعریف می‌کند
 - **ServiceRoute Plugins:** `Global → Gateway → Service → Route`
 
 `Global` ریشه سلسله‌مراتب Activation است. `Gateway` Scope تنظیمات مطلوب
-Gateway در سطح Environment است، نه هویت یک Node مستقل. هر Node اجراشونده
+و مشترک Gateway در سطح Environment است، نه هویت یک Node مستقل. هر Node اجراشونده
 رکورد Gateway و GatewayId پایدار خودش را دارد؛ بااین‌حال Activation مطلوب
 در سطح Node قابل Override مستقل نیست.
 
@@ -419,7 +420,7 @@ Route می‌تواند Pluginای را که در Service صریحاً غیرف�
 سلسله‌مراتب Activation به‌طور خودکار Scopeهای جدیدی برای Configuration
 ایجاد نمی‌کند. طبق قواعد فعلی:
 
-- Configuration مربوط به Gateway Plugin فقط در تنظیمات Gateway نگهداری می‌شود.
+- Configuration مربوط به Gateway Plugin فقط در منبع تنظیمات مشترک Gateway در سطح Environment نگهداری می‌شود و بین همه Nodeها یکسان است.
 - Configuration مربوط به ServiceRoute Plugin در سطح Service یا Route
   نگهداری می‌شود؛ Configuration سطح Route به‌طور کامل جایگزین Service است.
 - اگر هیچ‌یک از Scopeهای مجاز Configuration ارائه نکنند، قواعد موجود Schema
@@ -431,8 +432,9 @@ Gateway نیازمند تصمیم صریح جداگانه است و نباید �
 
 ### 5.5 Gateway Plugins
 
-Configuration مربوط به Gateway Plugin فقط در تنظیمات Gateway انجام می‌شود.
-Activation آن از زنجیره `Global → Gateway` پیروی می‌کند؛ اما هرگز وارد
+Configuration مربوط به Gateway Plugin فقط در منبع تنظیمات مشترک Gateway در
+سطح Environment انجام می‌شود. Activation آن از زنجیره `Global → Gateway`
+پیروی می‌کند و برای تمام Nodeهای همان Environment یکسان است؛ اما هرگز وارد
 ارث‌بری Service یا Route نمی‌شود.
 
 ------------------------------------------------------------------------
@@ -750,8 +752,9 @@ Runtime ترتیب مؤثر و اعتبارسنجی‌شده‌ای را که Co
 ترتیب کلی مشترکی بین دو گروه تعریف نمی‌شود. محل واقعی اجرای آن‌ها در
 Pipeline تابع Stageهای پشتیبانی‌شده Ocelot است.
 
-مدیر سیستم یک فهرست مرتب از Gateway Pluginها را در تنظیمات Gateway نگهداری
-می‌کند. برای ServiceRoute Pluginها، Control Plane یک فهرست مرتب و مشترک
+مدیر سیستم یک فهرست مرتب و مشترک از Gateway Pluginها را در منبع تنظیمات
+Gateway در سطح Environment نگهداری می‌کند؛ تمام Nodeها از همان ترتیب استفاده
+می‌کنند. برای ServiceRoute Pluginها، Control Plane یک فهرست مرتب و مشترک
 در سطح خود نگهداری می‌کند که برای تمام Routeها اعمال می‌شود. برای ساخت
 Plan هر Route، این فهرست به Pluginهای فعال همان Route محدود می‌شود و ترتیب
 نسبی انتخاب‌شده حفظ می‌شود. Plan نهایی هر Route کاملاً Materialize شده
@@ -1227,7 +1230,7 @@ Package قابل حذف است.
   گروه‌بندی                            هر Plugin دقیقاً یکی از دو گروه
                                       Gateway یا ServiceRoute را دارد
 
-  محل تنظیم Gateway Plugin            فقط تنظیمات Gateway
+  محل تنظیم Gateway Plugin            تنظیمات مشترک Gateway در سطح Environment
 
   محل تنظیم Service/Route Plugin      تنظیمات Service یا Route
 
@@ -1444,7 +1447,7 @@ Plugin خود را تعیین می‌کند؛ مدیر سیستم ترتیب ب�
     `DownstreamRoute.Key` خود را در Hook انتخاب‌شده ارائه می‌کند.
 
 تصمیم‌های تأییدشده‌ای که نباید دوباره باز شوند عبارت‌اند از: استقلال دو
-بخش Gateway و ServiceRoute؛ نگهداری ترتیب Gateway در تنظیمات Gateway؛
+بخش Gateway و ServiceRoute؛ نگهداری ترتیب Gateway در تنظیمات مشترک Gateway در سطح Environment؛
 نگهداری یک ترتیب مشترک ServiceRoute در سطح Control Plane؛ حضور دقیقاً یک‌باره
 هر Plugin فعال در فهرست ترتیب مربوط؛ شکست اعتبارسنجی برای ورودی تکراری یا
 ناشناخته؛ حذف Pluginهای شناخته‌شده اما غیرفعال از Plan مؤثر؛ وجود دقیقاً یک
