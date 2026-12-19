@@ -944,3 +944,21 @@ The PE-06.01 PR description and implementation notes must include:
 - Focused and full test commands/results, clearly distinguishing local results from CI.
 
 If any item cannot be implemented without changing an approved architectural invariant, stop and report the precise conflict. Do not silently invent a new model.
+
+
+## Approved architecture decision — Gateway identity and Environment-wide convergence (2026-12-19)
+
+This decision supersedes conflicting assumptions in earlier gap findings and implementation guidance.
+
+1. One independently running/provisioned Ocelot Gateway Node equals one Gateway Aggregate Root record in Control Plane. Multiple Nodes in one Environment are multiple Gateway aggregate records.
+2. Every Gateway record has its own unique stable GatewayId, explicit Environment, and Environment-unique NodeName. GatewayId is the Node/Gateway aggregate identity, remains stable across process restarts, and is newly assigned to a newly provisioned Node.
+3. SessionId and fencing token are ephemeral process-session identity. A restart keeps GatewayId and creates a new session identity.
+4. A separate stable GatewayNodeId/NodeId is redundant and prohibited. Remove it from configuration, registration, public abstractions, persistence keys, and inventory identity. Key these concerns by GatewayId.
+5. Gateway aggregates are separate identities, not separate desired-state targets. All active Nodes in an Environment must have exactly the same effective Ocelot configuration, Gateway Plugin activation/configuration, Plugin versions/content, and execution plan. No per-Node desired-state override is allowed.
+6. Snapshot composition must consume one deterministic Environment-wide desired state. It must not select an arbitrary Gateway record. Conflicting per-Gateway settings must fail closed or be resolved by a separately specified Environment-level authority; never publish divergent Node-specific snapshots.
+7. Publication and CurrentVersion are Environment-wide. Every active Node must apply the exact Publication referenced by CurrentVersion; temporarily offline Nodes converge on reconnect/reconciliation. Publication does not wait for every Node to be online; inventory remains advisory.
+8. Rollback may point CurrentVersion to an older Publication. Node convergence follows CurrentVersion, not Publication chronology.
+9. Temporary Node outage is not deletion. Decommissioning must explicitly disable/fence future registration and activation before any record is retired. Preserve history/audit.
+10. Kubernetes Pod identity provisioning and autoscaling are deferred and must not expand PE-06.01 scope.
+
+Required implementation guardrail: PE-06.01 must not implement a shared Gateway with child GatewayNodes, nor retain two stable identifiers for the same Node. It must implement the identity and convergence rules above.
