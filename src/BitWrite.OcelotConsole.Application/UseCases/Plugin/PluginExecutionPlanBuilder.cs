@@ -145,9 +145,7 @@ public static class PluginExecutionPlanBuilder
             var entry = BuildEntry(
                 plugin,
                 PluginGroup.Gateway,
-                plugin.GatewaySchema,
                 gatewayConfiguration: plugin.GatewayConfiguration,
-                ConfigurationScope.Gateway,
                 diagnostics);
             if (entry is not null)
             {
@@ -225,9 +223,7 @@ public static class PluginExecutionPlanBuilder
                 var entry = BuildEntry(
                     plugin,
                     PluginGroup.ServiceRoute,
-                    plugin.RouteSchema,
                     gatewayConfiguration: null,
-                    ConfigurationScope.Route,
                     diagnostics,
                     serviceBindings,
                     route.PluginBindings);
@@ -246,9 +242,7 @@ public static class PluginExecutionPlanBuilder
     private static PluginExecutionEntry? BuildEntry(
         CapturedPlugin plugin,
         PluginGroup group,
-        ConfigurationSchema? schema,
         string? gatewayConfiguration,
-        ConfigurationScope scope,
         List<PluginPlanDiagnostic> diagnostics,
         IReadOnlyList<PluginBinding>? serviceBindings = null,
         IReadOnlyList<PluginBinding>? routeBindings = null)
@@ -256,7 +250,9 @@ public static class PluginExecutionPlanBuilder
         var effective = PluginConfigurationResolver.Resolve(
             group,
             ToDomainId(plugin.PluginId),
-            schema,
+            plugin.GatewaySchema,
+            plugin.ServiceSchema,
+            plugin.RouteSchema,
             gatewayConfiguration,
             serviceBindings,
             routeBindings);
@@ -269,7 +265,7 @@ public static class PluginExecutionPlanBuilder
                 plugin.PluginId));
         }
 
-        if (schema is null || effective.Requirement == ConfigurationRequirement.Unspecified)
+        if (effective.Schema is null || effective.Requirement == ConfigurationRequirement.Unspecified)
         {
             return null;
         }
@@ -305,10 +301,19 @@ public static class PluginExecutionPlanBuilder
 
         if (effective.Requirement != ConfigurationRequirement.None)
         {
+            var validationScope = effective.Source switch
+            {
+                PluginConfigurationSource.Service => ConfigurationScope.Service,
+                PluginConfigurationSource.Route => ConfigurationScope.Route,
+                PluginConfigurationSource.GatewaySettings => ConfigurationScope.Gateway,
+                _ => group == PluginGroup.Gateway
+                    ? ConfigurationScope.Gateway
+                    : ConfigurationScope.Route,
+            };
             var validation = ConfigurationSchemaValidator.ValidateConfiguration(
-                schema,
+                effective.Schema,
                 document,
-                scope,
+                validationScope,
                 plugin.PluginId);
 
             foreach (var diagnostic in validation.Diagnostics)

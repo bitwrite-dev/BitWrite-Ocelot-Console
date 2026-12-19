@@ -5,7 +5,9 @@ namespace BitWrite.OcelotConsole.Api.DTOs;
 
 public record CreateGatewayRequest(
     [Required][MaxLength(200)] string Name,
-    [MaxLength(1000)] string? Description
+    [MaxLength(1000)] string? Description,
+    string? NodeId = null,
+    string? GatewayId = null
 );
 
 public record UpdateGatewayRequest(
@@ -21,7 +23,8 @@ public record UpdateGatewayStatusRequest(
     long? InventorySequence = null,
     DateTimeOffset? InventoryCollectedAtUtc = null,
     string? InventoryOutcome = null,
-    JsonElement? Inventory = null
+    JsonElement? Inventory = null,
+    string? NodeId = null
 );
 
 /// <summary>
@@ -31,6 +34,7 @@ public record UpdateGatewayStatusRequest(
 /// <param name="Secret">The Base64URL-encoded secret.</param>
 /// <param name="Rotate">Whether replacement of an existing fingerprint is authorized.</param>
 public record RegisterGatewayBootstrapSecretRequest(
+    [Required] string NodeId,
     [Required] string Secret,
     bool Rotate = false
 );
@@ -42,6 +46,7 @@ public record RegisterGatewayBootstrapSecretRequest(
 /// <param name="Nonce">The process-start nonce.</param>
 /// <param name="SessionId">The newly generated session identity.</param>
 public record AcquireGatewaySessionRequest(
+    [Required] string NodeId,
     long RegistrationGeneration,
     [Required] string Nonce,
     [Required] string SessionId

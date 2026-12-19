@@ -11,6 +11,7 @@ namespace BitWrite.OcelotConsole.Application.UseCases.Gateway;
 /// <param name="InitiatedBy">The acting operator.</param>
 public sealed record RegisterGatewayBootstrapSecretCommand(
     GatewayId GatewayId,
+    GatewayNodeId GatewayNodeId,
     string Secret,
     bool Rotate,
     string InitiatedBy);
@@ -22,6 +23,7 @@ public sealed record RegisterGatewayBootstrapSecretCommand(
 /// <param name="InitiatedBy">The acting operator.</param>
 public sealed record RevokeGatewayBootstrapSecretCommand(
     GatewayId GatewayId,
+    GatewayNodeId GatewayNodeId,
     string InitiatedBy);
 
 /// <summary>
@@ -34,6 +36,7 @@ public sealed record RevokeGatewayBootstrapSecretCommand(
 /// <param name="SessionId">The proposed new session identity.</param>
 public sealed record AcquireGatewaySessionCommand(
     GatewayId GatewayId,
+    GatewayNodeId GatewayNodeId,
     string Secret,
     long RegistrationGeneration,
     string Nonce,

@@ -20,7 +20,6 @@ public sealed class GatewayInventoryQueryContractTests
             "BootstrapSecret",
             "BootstrapFingerprint",
             "SessionToken",
-            "SessionId",
             "Nonce",
         });
     }
@@ -49,10 +48,10 @@ public sealed class GatewayInventoryQueryContractTests
     }
 
     [Fact]
-    public void RuntimeStatusResponseCarriesOptionalInventory()
+    public void RuntimeStatusResponseCarriesPerNodeInventories()
     {
         typeof(RuntimeStatusResponse)
-            .GetProperty("Inventory")!
-            .PropertyType.Should().Be<GatewayInventoryResponse?>();
+            .GetProperty("Inventories")!
+            .PropertyType.Should().Be<List<GatewayInventoryResponse>>();
     }
 }

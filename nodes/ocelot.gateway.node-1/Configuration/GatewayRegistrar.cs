@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 using Microsoft.Extensions.Configuration;
 using StackExchange.Redis;
@@ -31,15 +32,14 @@ namespace ocelot.gateway.node1.Configuration;
 /// </remarks>
 public sealed class GatewayRegistrar : BackgroundService
 {
-    /// <summary>How often the node reports that it is still here.</summary>
-    private const int DefaultHeartbeatSeconds = 30;
-
     private readonly IControlPlaneClient _controlPlane;
     private readonly IDatabase _database;
     private readonly PublishedEnvironment _environment;
     private readonly IConfiguration _configuration;
     private readonly ILogger<GatewayRegistrar> _logger;
     private readonly string? _bootstrapSecret;
+    private readonly string _nodeId;
+    private readonly string _gatewayId;
     private readonly string _nonce = Guid.NewGuid().ToString("N");
     private readonly IRuntimePluginInventoryCollector? _inventoryCollector;
     private GatewaySessionCredentials? _session;
@@ -59,6 +59,23 @@ public sealed class GatewayRegistrar : BackgroundService
         _configuration = configuration;
         _logger = logger;
         _bootstrapSecret = configuration["Gateway:BootstrapSecret"];
+        var configuredNodeId = configuration["Gateway:NodeId"];
+        if (!Guid.TryParse(configuredNodeId, out _))
+        {
+            throw new InvalidOperationException(
+                "Gateway:NodeId must be a stable provisioned GUID.");
+        }
+
+        _nodeId = configuredNodeId!;
+
+        var configuredGatewayId = configuration["Gateway:GatewayId"];
+        if (!Guid.TryParse(configuredGatewayId, out var gatewayGuid) || gatewayGuid == Guid.Empty)
+        {
+            throw new InvalidOperationException(
+                "Gateway:GatewayId must be the non-empty logical Gateway identity.");
+        }
+
+        _gatewayId = gatewayGuid.ToString();
         _inventoryCollector = inventoryCollector;
     }
 
@@ -150,7 +167,11 @@ public sealed class GatewayRegistrar : BackgroundService
 
         if (string.IsNullOrWhiteSpace(_bootstrapSecret))
         {
-            await _controlPlane.ReportStatusAsync(gatewayId, "Active", cancellationToken);
+            await _controlPlane.ReportStatusAsync(
+                gatewayId,
+                _nodeId,
+                "Active",
+                cancellationToken);
             return;
         }
 
@@ -158,6 +179,7 @@ public sealed class GatewayRegistrar : BackgroundService
         {
             _session = await _controlPlane.AcquireSessionAsync(
                 gatewayId,
+                _nodeId,
                 1,
                 _nonce,
                 Guid.NewGuid().ToString("N"),
@@ -171,6 +193,7 @@ public sealed class GatewayRegistrar : BackgroundService
         {
             await _controlPlane.ReportSessionStatusAsync(
                 gatewayId,
+                _nodeId,
                 "Active",
                 _session,
                 inventory,
@@ -248,6 +271,12 @@ public sealed class GatewayRegistrar : BackgroundService
         var existingId = await _controlPlane.FindGatewayByNameAsync(nodeName, cancellationToken);
         if (!string.IsNullOrWhiteSpace(existingId))
         {
+            if (!string.Equals(existingId, _gatewayId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Gateway name '{nodeName}' is registered as {existingId}, not the configured logical Gateway {_gatewayId}.");
+            }
+
             await _database.StringSetAsync(RegistrationKey(nodeName), existingId);
 
             _logger.LogDebug(
@@ -260,6 +289,8 @@ public sealed class GatewayRegistrar : BackgroundService
         var gatewayId = await _controlPlane.RegisterAsync(
             nodeName,
             $"Registered by the node itself, serving {_environment.KeySegment}",
+            _gatewayId,
+            _nodeId,
             cancellationToken);
 
         // Double-check: another gateway might have been registered with the same
@@ -329,6 +360,6 @@ public sealed class GatewayRegistrar : BackgroundService
 
         return int.TryParse(configured, out var seconds) && seconds > 0
             ? seconds
-            : DefaultHeartbeatSeconds;
+            : GatewayObservationPolicy.DefaultHeartbeatSeconds;
     }
 }

@@ -1,70 +1,21 @@
-using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Application.UseCases.Plugin;
-using BitWrite.OcelotConsole.Domain.Events;
-using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
-using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
 
+/// <summary>
+/// Retired package-upgrade operation.
+/// </summary>
+/// <remarks>
+/// Registration metadata replacement is not a Gateway package upgrade. The
+/// lifecycle endpoint redesign belongs to PE-06.02.
+/// </remarks>
 public class UpgradePluginCommandHandler
 {
-    private readonly IPluginRepository _pluginRepository;
-    private readonly IDomainEventDispatcher _eventDispatcher;
-
-    public UpgradePluginCommandHandler(
-        IPluginRepository pluginRepository,
-        IDomainEventDispatcher eventDispatcher)
-    {
-        _pluginRepository = pluginRepository;
-        _eventDispatcher = eventDispatcher;
-    }
-
-    public async Task<PluginResponse?> HandleAsync(UpgradePluginCommand command, CancellationToken cancellationToken = default)
-    {
-        var plugin = await _pluginRepository.GetAsync(command.Id, cancellationToken);
-        if (plugin == null)
-            return null;
-
-        // Upgrade the plugin
-        plugin.Upgrade(command.NewVersion);
-
-        // Persist
-        await _pluginRepository.UpdateAsync(plugin, cancellationToken);
-
-        // Dispatch domain events
-        foreach (var domainEvent in plugin.DomainEvents)
-        {
-            await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
-        }
-        plugin.ClearDomainEvents();
-
-        // Dispatch audit event
-        var auditEvent = new AuditRecorded(
-            command.InitiatedBy,
-            "UpgradePlugin",
-            "Plugin",
-            plugin.Id.Value,
-            "Success"
-        );
-        await _eventDispatcher.DispatchAsync(auditEvent, cancellationToken);
-
-        return MapToResponse(plugin);
-    }
-
-    private static PluginResponse MapToResponse(DomainPlugin plugin)
-    {
-        return new PluginResponse(
-            plugin.Id,
-            plugin.Name,
-            plugin.Version,
-            plugin.Description,
-            plugin.Scope,
-            plugin.IsEnabled,
-            plugin.InstalledAt,
-            plugin.LastUpdated,
-            plugin.LastEnabled,
-            plugin.LastDisabled,
-            plugin.Configuration
-        );
-    }
+    public Task<PluginResponse?> HandleAsync(
+        UpgradePluginCommand command,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException<PluginResponse?>(
+            new DomainException(
+                "No Gateway package distribution mechanism exists for Plugin upgrade.",
+                "PLUGIN_PACKAGE_UPGRADE_UNSUPPORTED"));
 }

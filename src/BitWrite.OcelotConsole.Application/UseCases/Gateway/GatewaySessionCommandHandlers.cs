@@ -44,6 +44,7 @@ public sealed class RegisterGatewayBootstrapSecretCommandHandler
         var fingerprint = GatewayBootstrapSecret.ComputeFingerprint(bytes, _options.Pepper);
         var stored = await _sessions.RegisterSecretAsync(
             command.GatewayId,
+            command.GatewayNodeId,
             fingerprint,
             command.Rotate,
             cancellationToken);
@@ -96,7 +97,10 @@ public sealed class RevokeGatewayBootstrapSecretCommandHandler
         RevokeGatewayBootstrapSecretCommand command,
         CancellationToken cancellationToken = default)
     {
-        var revoked = await _sessions.RevokeSecretAsync(command.GatewayId, cancellationToken);
+        var revoked = await _sessions.RevokeSecretAsync(
+            command.GatewayId,
+            command.GatewayNodeId,
+            cancellationToken);
         if (!revoked)
         {
             throw new NotFoundException("Gateway", command.GatewayId.Value.ToString());
@@ -152,7 +156,10 @@ public sealed class AcquireGatewaySessionCommandHandler
                 "GATEWAY_BOOTSTRAP_SECRET_INVALID");
         }
 
-        var state = await _sessions.GetAsync(command.GatewayId, cancellationToken);
+        var state = await _sessions.GetAsync(
+            command.GatewayId,
+            command.GatewayNodeId,
+            cancellationToken);
         var fingerprint = GatewayBootstrapSecret.ComputeFingerprint(bytes, _options.Pepper);
 
         if (state is null)
@@ -167,6 +174,7 @@ public sealed class AcquireGatewaySessionCommandHandler
 
         var result = await _sessions.AcquireSessionAsync(
             command.GatewayId,
+            command.GatewayNodeId,
             fingerprint,
             command.RegistrationGeneration,
             command.Nonce,

@@ -5,6 +5,7 @@ using BitWrite.OcelotConsole.Domain.Aggregates.Service;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Repositories;
+using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 using FluentAssertions;
 using StackExchange.Redis;
 using Xunit;
@@ -96,25 +97,25 @@ public sealed class ConfigurationRevisionIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PluginRegistrationEnablementConfigurationAndRemoval_EachBumpOnce()
+    public async Task PluginRegistrationMetadataReplacementAndRemoval_EachBumpOnce()
     {
         var context = TestEnvironment.Context(_environment);
         var plugins = new RedisPluginRepository(_redis, context);
-        var plugin = DomainPlugin.Install("plugin-a", "Plugin A", "1.0.0");
+        var plugin = TestPluginRegistration.Register("plugin-a");
 
         await plugins.AddAsync(plugin);
         (await RevisionAsync(context)).Should().Be(1);
+        var loaded = await plugins.GetAsync(plugin.Id);
+        loaded!.Metadata.Group.Should().Be(
+            BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute);
+        loaded.Metadata.Version.Should().Be("1.0.0");
 
-        plugin.Disable();
+        plugin.ReplaceMetadata(TestPluginRegistration.Metadata("plugin-a", "2.0.0"));
         await plugins.UpdateAsync(plugin);
         (await RevisionAsync(context)).Should().Be(2);
 
-        plugin.UpdateConfiguration("""{"limit":5}""");
-        await plugins.UpdateAsync(plugin);
-        (await RevisionAsync(context)).Should().Be(3);
-
         await plugins.DeleteAsync(plugin.Id);
-        (await RevisionAsync(context)).Should().Be(4);
+        (await RevisionAsync(context)).Should().Be(3);
     }
 
     [Fact]

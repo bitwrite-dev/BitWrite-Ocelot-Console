@@ -112,9 +112,10 @@ desired Release), with identical exact Package versions and Package
 content, and the same effective Plugin configuration.
 
 A Release is published once for the Environment; activation scope is not
-restricted by a manually selected Node list. Gateway Nodes may be added,
-removed, restarted, or replaced independently, including through
-Kubernetes scaling, and must converge to the Environment CurrentVersion.
+restricted by a manually selected Node list. Gateway Nodes may be provisioned, restarted, or decommissioned independently.
+A temporarily offline Node remains registered and must converge to the
+Environment CurrentVersion after reconnect/reconciliation. Kubernetes-specific
+Pod identity provisioning, replacement, and autoscaling are deferred.
 CurrentVersion is not necessarily the chronologically latest Publication:
 after Rollback it may reference an older historical Publication.
 
@@ -317,8 +318,9 @@ internal component or capability the Plugin may contain.
 
 ### 4.1 Gateway Plugins
 
-These Plugins are managed through Gateway-level settings and provide
-infrastructure-wide or Gateway-wide behavior.
+These Plugins are managed through the Environment-wide Gateway settings
+and provide infrastructure-wide behavior shared by all Gateway Nodes in
+the Environment.
 
 Examples:
 
@@ -326,9 +328,10 @@ Examples:
 -   ELK Logging
 -   Keycloak Provider
 
-Gateway Plugins are displayed and configured only in Gateway settings.
-They are not displayed in Service or Route settings and do not
-participate in Service/Route inheritance.
+Gateway Plugins are displayed and configured only in the Environment-wide
+Gateway settings. The effective settings are shared by all Gateway Nodes
+in that Environment. They are not displayed in Service or Route settings
+and do not participate in Service/Route inheritance.
 
 ### 4.2 Service/Route Plugins
 
@@ -371,9 +374,10 @@ The activation model has four scopes: `Global`, `Gateway`, `Service`, and
 - **Gateway Plugins:** `Global → Gateway`.
 - **ServiceRoute Plugins:** `Global → Gateway → Service → Route`.
 
-`Global` is the root activation scope. `Gateway` means the single managed
-Gateway deployment, not an individual Gateway Node. Activation cannot be
-overridden independently by Nodes.
+`Global` is the root activation scope. `Gateway` is the Gateway-level Activation scope for the Environment-wide
+Gateway desired state; it is not an individual Gateway Node identity.
+Every independently provisioned Node has its own Gateway aggregate/GatewayId,
+but Nodes do not have independent desired Activation overrides.
 
 The activation state at a scope is one of:
 
@@ -436,7 +440,7 @@ validated when saved, even if the Plugin is currently inactive.
 The activation hierarchy does not automatically create additional
 Configuration scopes. Under the currently approved group rules:
 
-- Gateway Plugin Configuration is maintained in Gateway settings.
+- Gateway Plugin Configuration is maintained in the Environment-wide Gateway settings source and is shared by all Nodes.
 - ServiceRoute Plugin Configuration is maintained at Service or Route
   scope; Route Configuration fully replaces Service Configuration.
 - If neither applicable scope supplies Configuration, the Plugin's
@@ -448,9 +452,10 @@ from the activation hierarchy.
 
 ### 5.5 Gateway Plugins
 
-Gateway Plugins are configured in Gateway settings only. Their
-activation follows `Global → Gateway`; they never participate in Service
-or Route inheritance.
+Gateway Plugins are configured only in the Environment-wide Gateway
+settings source. Their Activation follows `Global → Gateway` and is
+identical for all Nodes in the Environment; they never participate in
+Service or Route inheritance.
 
 ------------------------------------------------------------------------
 
@@ -782,8 +787,8 @@ are independent; no cross-group total order is implied. Their actual
 pipeline placement remains constrained by the supported Ocelot Runtime
 stages.
 
-For Gateway Plugins, the administrator maintains an ordered list in
-Gateway settings. For ServiceRoute Plugins, the Control Plane maintains
+For Gateway Plugins, the administrator maintains one ordered list in
+the Environment-wide Gateway settings source; all Nodes use the same order. For ServiceRoute Plugins, the Control Plane maintains
 one shared administrator-defined ordered list, applied to every Route.
 For a Route plan, the Control Plane filters that shared list to the
 Plugins active for that Route while preserving the configured relative
@@ -1055,10 +1060,10 @@ configuration and exact Plugin Execution Plan of one Snapshot. Every
 Gateway Node in that Environment must converge to the Publication
 referenced by `CurrentVersion`. Publication scope is the Environment, not
 a manually selected Node set. `TargetGatewayIds` must not define or
-restrict operational activation scope. Gateway Nodes may be added,
-removed, restarted, or replaced independently, including through
-Kubernetes scaling. A newly started Node retrieves and activates the
-PublicationId from the Environment `CurrentVersion`. Per-Node Release
+restrict operational activation scope. Gateway Nodes are independently identified by GatewayId. A newly started
+or reconnected Node retrieves and activates the PublicationId from the
+Environment `CurrentVersion`. Kubernetes-specific provisioning and autoscaling
+are deferred. Per-Node Release
 selection and manual rollout targeting are not introduced.
 
 **One Publication per Snapshot per Environment.** Snapshot identity is
@@ -1358,7 +1363,7 @@ baseline for subsequent design work.
   Plugin groups                       Each Plugin belongs to exactly one
                                       group: Gateway or ServiceRoute
 
-  Gateway Plugin configuration        Gateway settings only
+  Gateway Plugin configuration        Environment-wide Gateway settings
 
   Service/Route Plugin configuration  Service or Route settings
 
@@ -1511,7 +1516,7 @@ baseline for subsequent design work.
 
   Publication vs. activation          Publication registers the exact
                                       Publication and CurrentVersion;
-                                      activation is independent per Node
+                                      each Node independently retrieves, verifies, and applies the shared desired Publication
                                       and does not fail a successful
                                       Publication
 
@@ -1677,3 +1682,27 @@ development, packaging, installation, configuration, publication, and
 execution. A Snapshot describes only the desired active runtime state,
 while the Plugin Repository owns executable package storage and
 distribution.
+
+
+### Gateway aggregate and Node identity
+
+- Every independently running/provisioned Ocelot Gateway Node is represented by its own Gateway Aggregate Root record in the Control Plane. Multiple Nodes in one Environment mean multiple Gateway aggregate records.
+- Each record has a unique stable GatewayId, an explicit Environment, and a NodeName unique within that Environment. GatewayId identifies that individual Gateway aggregate/Node and is not shared by multiple Nodes.
+- The same provisioned Node retains its GatewayId across process restarts. A newly provisioned/replacement Node receives a new GatewayId.
+- SessionId and fencing token identify the current process session and change on restart/re-registration. They are not stable Node identity.
+- There is no second stable GatewayNodeId/NodeId. Registration, session, heartbeat, fencing, and inventory are scoped directly by GatewayId.
+
+### Environment-wide desired state and publication
+
+- Gateway aggregate records are independent Node identities, not independent desired-configuration targets.
+- All active Gateway Nodes in one Environment must have identical effective Ocelot configuration, Gateway Plugin Activation and Configuration, exact Plugin versions/content, and Plugin Execution Plan.
+- No per-Node override of desired Ocelot settings, Plugin configuration, Activation, or Publication is permitted.
+- Snapshot composition must use one deterministic Environment-wide desired state. It must not choose an arbitrary Gateway record or silently select one Node's settings. Conflicting persisted per-Gateway source values must fail closed until an explicitly defined Environment-level authority resolves them.
+- Publication and CurrentVersion are Environment-wide. Every active Node retrieves, verifies, and applies the exact Publication selected by that Environment's CurrentVersion. An offline Node converges after reconnect/reconciliation.
+- Publication does not wait for every Node to be online. Inventory remains advisory and must not gate Publication. After rollback, CurrentVersion may point to an older Publication; Nodes apply that exact current pointer, not the chronologically latest Publication.
+
+### Node lifecycle and deferred provisioning
+
+- Temporary unavailability does not mean deletion. Retain the Gateway record and allow the same Node to re-register with the same GatewayId and a new process SessionId/fencing token.
+- Decommissioning is explicit: disable/fence future registration and activation before retirement. Deleting a record while its process may still be running is not valid decommissioning. Preserve historical identity/audit data according to retention.
+- Kubernetes-specific automatic identity provisioning, Pod replacement identity assignment, and autoscaling are deferred. Do not introduce Kubernetes assumptions or implementation into PE-06.01.

@@ -171,11 +171,9 @@ public class PluginEndToEndTests
         ConfigurationPluginCatalog catalog,
         string? configuration)
     {
-        return PluginAggregate.Install(
-            PluginIdValue,
-            "Rate Limiting",
-            "1.0.0",
-            configuration: configuration);
+        _ = catalog;
+        _ = configuration;
+        return TestPluginRegistration.Register(PluginIdValue);
     }
 
     private static ConfigurationPluginCatalog LoadCatalog() =>

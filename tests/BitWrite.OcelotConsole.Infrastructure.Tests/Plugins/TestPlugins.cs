@@ -83,3 +83,35 @@ internal static class TestPluginManifest
             Dependencies = dependencies
         };
 }
+
+internal static class TestPluginRegistration
+{
+    public static BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin Register(
+        string pluginId,
+        string version = "1.0.0") =>
+        BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin.Register(
+            BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId.From(pluginId),
+            Metadata(pluginId, version));
+
+    public static BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationMetadata Metadata(
+        string pluginId,
+        string version = "1.0.0") =>
+        new(
+            "1.0",
+            pluginId,
+            version,
+            null,
+            "BitWrite",
+            null,
+            null,
+            null,
+            $"{pluginId}.package",
+            "sha256:test",
+            BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute,
+            new BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginCompatibilityMetadata(
+                "1.0.0", ["net10.0"], ["20.0.0"]),
+            [],
+            [],
+            [],
+            null);
+}

@@ -367,6 +367,7 @@ public class PluginExecutionPlanBuilderTests
             digest,
             gatewayConfiguration,
             schema ?? Schema(),
+            (schema ?? Schema()) with { Scope = ConfigurationScope.Service },
             (schema ?? Schema()) with { Scope = ConfigurationScope.Gateway },
             provides ?? [],
             requires ?? []);

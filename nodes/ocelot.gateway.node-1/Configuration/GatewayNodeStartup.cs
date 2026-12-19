@@ -37,6 +37,10 @@ public static class GatewayNodeStartup
         services.AddSingleton<IOcelotConfigurationActivation, OcelotConfigurationActivation>();
 
         services.AddBitWriteGateway(context.Configuration);
+        services.AddSingleton(new GatewayIdentity(
+            ResolveProvisionedId(context.Configuration, "Gateway:GatewayId"),
+            published.Configured,
+            gatewayNodeId: ResolveProvisionedId(context.Configuration, "Gateway:NodeId")));
 
         // Non-dispatch readers see the same publication as dispatch, not a
         // second release state updated alongside it.
@@ -102,6 +106,18 @@ public static class GatewayNodeStartup
         services.AddHostedService<GatewayRegistrar>();
 
         services.AddHealthChecks();
+    }
+
+    private static string ResolveProvisionedId(IConfiguration configuration, string key)
+    {
+        var configured = configuration[key];
+        if (!Guid.TryParse(configured, out var parsed) || parsed == Guid.Empty)
+        {
+            throw new InvalidOperationException(
+                $"{key} must be a non-empty provisioned GUID.");
+        }
+
+        return parsed.ToString();
     }
 
     /// <summary>

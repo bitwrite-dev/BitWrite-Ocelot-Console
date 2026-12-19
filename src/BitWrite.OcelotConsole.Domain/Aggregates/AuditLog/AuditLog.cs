@@ -167,11 +167,9 @@ public class AuditLog
             Events.PublicationCompleted e => e.PublicationId.Value.ToString(),
             Events.PublicationFailed e => e.PublicationId.Value.ToString(),
             Events.PublicationRolledBack e => e.PublicationId.Value.ToString(),
-            Events.PluginInstalled e => e.PluginId.Value,
-            Events.PluginEnabled e => e.PluginId.Value,
-            Events.PluginDisabled e => e.PluginId.Value,
-            Events.PluginUpgraded e => e.PluginId.Value,
-            Events.PluginUninstalled e => e.PluginId.Value,
+            Events.PluginRegistered e => e.PluginId.Value,
+            Events.PluginRegistrationMetadataUpdated e => e.PluginId.Value,
+            Events.PluginRegistrationRemoved e => e.PluginId.Value,
             Events.RuntimeInstanceRegistered e => e.GatewayId.Value.ToString(),
             Events.RuntimeHeartbeatReceived e => e.GatewayId.Value.ToString(),
             _ => "Unknown"
@@ -195,8 +193,8 @@ public class AuditLog
                 or Events.SnapshotRolledBack or Events.SnapshotValidationFailed => "Snapshot",
             Events.PublicationStarted or Events.PublicationCompleted
                 or Events.PublicationFailed or Events.PublicationRolledBack => "Publication",
-            Events.PluginInstalled or Events.PluginEnabled or Events.PluginDisabled
-                or Events.PluginUpgraded or Events.PluginUninstalled => "Plugin",
+            Events.PluginRegistered or Events.PluginRegistrationMetadataUpdated
+                or Events.PluginRegistrationRemoved => "Plugin",
             Events.RuntimeInstanceRegistered or Events.RuntimeHeartbeatReceived => "Runtime",
             _ => "Unknown"
         };

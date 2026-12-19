@@ -102,7 +102,7 @@ Use these terms consistently:
 
 - **Discovered Plugin:** Manifest found in the Control Plane catalog. This does not mean registered or deployed.
 - **Registered Plugin:** Plugin identity and validated Manifest metadata stored by the Control Plane.
-- **Gateway Node:** One running/provisioned Gateway replica. Multiple Nodes can belong to one logical Gateway deployment in an Environment.
+- **Gateway Node:** One independently running/provisioned Ocelot Node represented by its own Gateway Aggregate Root record. Each Node has its own stable GatewayId; multiple Nodes in one Environment have multiple Gateway records.
 - **Gateway Runtime observation:** A fact reported by one Gateway Node for one Plugin.
 - **Desired Activation:** PE-04 decision. It is not a runtime observation.
 - **Active:** Release-specific runtime state. It is never inferred from package presence, registration, or desired Activation alone.
@@ -206,7 +206,7 @@ Current execution capture copies `plugin.Configuration` into `CapturedPlugin.Gat
 
 **Required target:**
 
-- Gateway Plugin configuration is stored in the logical Gateway's settings, scoped to the relevant Environment/deployment.
+- Gateway Plugin desired configuration is Environment-wide. It must not be independently owned by each Gateway Node; Snapshot capture must use one deterministic Environment-level source and fail closed on conflicting legacy per-Gateway values.
 - ServiceRoute Plugin configuration is stored only in Service and Route Plugin bindings.
 - Route Configuration replaces the complete Service Configuration for that Plugin.
 - There is no Plugin-wide configuration fallback.
@@ -265,7 +265,7 @@ The PE-04 Activation resolver and execution-plan builder already use the approve
 - Required/optional binding behavior must distinguish missing registration/Manifest/implementation from effective Activation. A required unresolved reference is a validation error; optional unresolved reference is an explicit warning/omission. Do not use package presence from live Node inventory as a Publication preflight.
 - Preserve the existing correct Activation resolver behavior and PE-04.06 plan ordering/validation.
 
-### GAP-007 — Gateway deployment identity and Gateway Node identity are conflated
+### GAP-007 — Gateway aggregate identity and process-session identity need Environment-scoped alignment
 
 **Severity:** P0  
 **Primary files:**
@@ -280,25 +280,23 @@ The PE-04 Activation resolver and execution-plan builder already use the approve
 - `src/BitWrite.OcelotConsole.Infrastructure/Repositories/GatewayRepository.cs`
 - `src/BitWrite.OcelotConsole.Infrastructure/Services/PluginExecutionConfigurationCaptureProvider.cs`
 
-The approved architecture distinguishes one logical Gateway deployment in an Environment from its independently starting/restarting Gateway Nodes. Current code has no NodeId in `GatewayIdentity`, `RuntimeInstance`, or session contracts. Gateway registration creates one Gateway record and one RuntimeInstance for each registration. Session state is keyed by GatewayId and permits one active session per GatewayId. The API registration request has no Environment field; `Gateway.Register` defaults to development. The Gateway index is global. Execution capture calls `GetAllAsync` and requires exactly one Gateway registration globally to obtain `GatewayDeploymentId`.
-
-This model cannot safely represent multiple Nodes sharing one logical Gateway deployment and cannot correctly resolve an Environment-specific deployment when multiple Environments exist.
+Current code has one Gateway record and one RuntimeInstance for each registration, with session state keyed by GatewayId. The target model confirms that this is the correct identity cardinality: one independently provisioned/running Node maps to one Gateway aggregate record. The required correction is to make Environment association explicit and enforce Environment-scoped NodeName uniqueness, while keeping GatewayId as the one stable Node identity.
 
 **Required target mapping:**
 
-- `GatewayId` identifies the logical Gateway deployment for an Environment, not an individual process/replica.
-- A separate stable `GatewayNodeId` identifies one provisioned Node/replica within that Gateway deployment.
-- A Node restart keeps its provisioned Node identity but acquires a new process `SessionId` and fencing token. A replaced Node may be registered with a new Node identity.
-- `GatewayIdentity` exposed to Runtime Plugins contains logical GatewayId, GatewayNodeId, and Environment; it contains no credentials.
-- Gateway-level desired Plugin Activation and Gateway Plugin Configuration belong to the logical Gateway/Environment, never to an individual Node.
-- RuntimeInstance or its replacement represents one Gateway Node's observed runtime state and is keyed by the logical GatewayId plus GatewayNodeId.
-- Gateway session state, heartbeat, inventory, and fencing are per Node. Multiple Nodes in one deployment must have independent sessions.
-- Node membership and indexes must be Environment-scoped and associated with the logical Gateway deployment.
-- Gateway registration must explicitly bind the logical deployment to its Environment. Do not silently default a production registration to development.
-- Execution capture resolves the one logical Gateway deployment for the active Environment; it must not count Node registrations or all Environments globally.
-- Environment-wide Publication still targets the Environment. Nodes independently converge to its CurrentVersion. Do not add per-Node Publication targeting or Activation overrides.
+- Each Gateway aggregate represents exactly one independently provisioned Gateway Node and owns a unique stable `GatewayId`.
+- The same provisioned Node retains its GatewayId across process restarts. A newly provisioned/replacement Node receives a new GatewayId.
+- Multiple Nodes in one Environment are represented by multiple Gateway aggregate records with distinct GatewayIds.
+- Do not introduce `GatewayId` or `NodeId`. Remove any such redundant stable identity from configuration, registration contracts, abstractions, Redis keys, indexes, and inventory correlation.
+- `GatewayIdentity` exposed to Runtime Plugins contains GatewayId and Environment, but no credentials or second stable Node identifier.
+- `SessionId` and fencing token identify the current process session and change on restart/re-registration. Session, heartbeat, inventory, and fencing are scoped directly by GatewayId.
+- Gateway registration must explicitly bind the aggregate to its Environment. NodeName must be unique within that Environment; do not silently default production registration to development.
+- RuntimeInstance represents observations for that GatewayId/Node, not a child Node beneath a shared logical Gateway.
+- Gateway aggregate records are independent identities, not independent desired-state targets. All active Nodes in an Environment consume the same Environment-wide desired Ocelot configuration, Gateway Plugin Activation/configuration, Plugin versions/content, and Plugin Execution Plan.
+- Snapshot capture must use a deterministic Environment-wide source. It must not select an arbitrary Gateway aggregate; conflicting per-Gateway desired values fail closed until an explicit Environment-level authority resolves them.
+- Publication and CurrentVersion remain Environment-wide. Nodes independently converge to the exact CurrentVersion Publication; no per-Node Publication targeting or Activation/configuration overrides are allowed.
 
-This is an implementation mapping of the approved Gateway/Node concepts, not a new Plugin architecture.
+This is an implementation mapping of the approved Gateway aggregate and Environment-wide convergence model, not a new Plugin architecture.
 
 ### GAP-008 — Gateway Runtime inventory contract has no exact Active Release correlation
 
@@ -370,7 +368,7 @@ Current session-aware heartbeat acceptance already validates RegistrationGenerat
 
 Corrections required:
 
-- Extend the existing fencing key/contract from one GatewayId to the logical GatewayId + GatewayNodeId pair.
+- Keep the existing fencing key/contract scoped directly by GatewayId; do not add a GatewayNodeId dimension.
 - Preserve atomic Lua acceptance for heartbeat, lease renewal, sequence, and reportId.
 - Keep reportId deterministic from registration generation, session identity, and sequence.
 - Keep Redis server time authoritative for lease and accepted timestamps.
@@ -581,7 +579,7 @@ Preserve the existing generation/session/token/lease and sequence-based stale-re
 | Runtime Plugin and Gateway Host contract | Gateway.Abstractions | Control Plane Domain |
 | Plugin registration and validated metadata | Domain Plugin aggregate | Gateway Node or Runtime catalog |
 | Desired Activation | PluginActivation / PluginActivationProfile / Service / Route | Plugin.IsEnabled |
-| Gateway Plugin Configuration | Logical Gateway settings for the Environment | Plugin.Configuration property |
+| Gateway Plugin Configuration | Environment-wide desired Gateway settings | Plugin.Configuration property |
 | ServiceRoute Configuration | Service/Route PluginBinding | Plugin.Configuration property |
 | Runtime Plugin observations | Gateway Node inventory contract + Application read projection + Infrastructure persistence | Plugin registration aggregate |
 | Active Release identity | Existing Publication/Snapshot activation chain and Gateway Node report | SnapshotVersion alone |
@@ -604,13 +602,14 @@ The exact key names can be adjusted to existing Redis naming conventions, but ow
 - No Plugin-wide IsEnabled or Plugin-wide Configuration field.
 - Registration index is independent from Gateway Node inventory.
 
-### 7.2 Gateway and Node identity
+### 7.2 Gateway aggregate and Node identity
 
-- Logical Gateway deployment is associated with an Environment.
-- Gateway Node membership/index is Environment-scoped.
-- Node session and Runtime observation records are keyed by logical GatewayId + GatewayNodeId.
-- A Node's SessionId and fencing token are process-session state, not the Node's permanent identity.
-- A Gateway deployment can have multiple active Nodes, each with independent session and inventory.
+- Each independently provisioned Gateway Node has one Gateway aggregate record and one unique stable GatewayId.
+- GatewayId remains stable across process restarts; a newly provisioned Node receives a new GatewayId.
+- Gateway records are explicitly associated with an Environment; NodeName is unique within that Environment.
+- There is no separate stable GatewayNodeId/NodeId. Registration, session, heartbeat, inventory, and fencing are keyed directly by GatewayId.
+- SessionId and fencing token are ephemeral process-session state and change on restart/re-registration.
+- Multiple Gateway records in one Environment have independent sessions and inventory, but share the same Environment-wide desired state and CurrentVersion Publication.
 
 ### 7.3 Per-Node inventory
 
@@ -639,7 +638,7 @@ The following is the target contract sequence. Implementation ownership remains 
 Deliver:
 
 - Plugin registration Domain model and persistence separation.
-- Gateway deployment/Node identity correction.
+- Gateway aggregate identity and process-session alignment.
 - Per-Node typed inventory persistence and read model.
 - Session-fenced observations and explicit freshness/Unknown semantics.
 - Exact active Publication/Snapshot correlation.
@@ -696,7 +695,7 @@ Deliver:
 
 Deliver:
 
-- Per-Environment logical Gateway and per-Node views.
+- Environment view with independently identified Gateway Node records.
 - Per-Node freshness and session evidence.
 - Independent package, registration, initialization, compatibility, health, and Active observations.
 - Exact active Publication/Snapshot identity.
@@ -746,8 +745,8 @@ Add/adjust tests proving:
 
 Add/adjust tests proving:
 
-- Multiple Nodes can belong to one logical Gateway deployment.
-- Nodes in different Environments are isolated.
+- Multiple Gateway aggregate records can belong to one Environment, each with a distinct stable GatewayId.
+- Gateway aggregates in different Environments are isolated.
 - Each Node has an independent session and lease.
 - A stale session cannot update inventory after a new session is acquired.
 - A lower/equal sequence in the same session is rejected/ignored.
@@ -819,10 +818,10 @@ The implementation is ready to begin only when the coding model can answer all o
 - [ ] PluginGroup is persisted with registration metadata.
 - [ ] Plugin-wide IsEnabled, PluginScope, and Plugin.Configuration are removed from the target model.
 - [ ] Existing PE-04 Activation model is preserved; PluginActivationScope is reused, not duplicated.
-- [ ] Gateway Plugin Configuration is owned by logical Gateway settings.
+- [ ] Gateway Plugin Configuration is owned by Environment-wide Gateway settings.
 - [ ] ServiceRoute Configuration remains Service/Route scoped with full Route replacement.
 - [ ] Configuration schemas are requested and validated at the correct scopes.
-- [ ] Logical Gateway deployment and Gateway Node identities are distinct.
+- [ ] GatewayId is the stable identity of one Gateway aggregate/Node; no second stable GatewayNodeId/NodeId exists.
 - [ ] Multiple Nodes can report independently under one Environment Gateway deployment.
 - [ ] Inventory is typed, per Node, freshness-aware, and fenced by current session/report identity.
 - [ ] Active state carries exact PublicationId/SnapshotId and route scope where applicable.
@@ -877,21 +876,22 @@ This section resolves the implementation-boundary questions that could otherwise
 
 ### 13.3 Gateway configuration ownership
 
-1. Gateway Plugin Configuration is desired configuration owned by the logical Gateway deployment in an Environment.
-2. It must be stored with the existing Gateway configuration/settings ownership and participate in the existing Snapshot capture/composition path. Do not create a new Plugin-wide configuration store, a second Gateway configuration aggregate, or an Ocelot GlobalConfiguration field for it.
-3. If the current Gateway aggregate/persistence shape cannot hold the required scoped configuration cleanly, extend the existing Gateway configuration/settings model rather than inventing another aggregate. Record the exact storage location and serialization contract in the PE-06.01 implementation notes/tests.
-4. Gateway Plugin Configuration is not per Node. All Nodes for the same Environment Gateway deployment consume the same desired configuration through the Environment Snapshot/Publication flow.
+1. Gateway Plugin Configuration is Environment-wide desired configuration. It is not independently owned by each Gateway aggregate/Node.
+2. Store it in the existing authoritative Environment-level Gateway configuration/settings source and include it in the existing Snapshot capture/composition path. Do not create a Plugin-wide configuration store, a second Gateway configuration aggregate, or an Ocelot GlobalConfiguration field for it.
+3. If current persistence stores Gateway Plugin Configuration on individual Gateway aggregates, do not choose one record arbitrarily. Conflicting per-Gateway values must fail closed until an explicit Environment-level authority resolves them. Record the exact storage location and serialization contract in PE-06.01 implementation notes/tests.
+4. All active Nodes in an Environment consume the same desired Gateway Plugin Configuration through the Environment Snapshot/Publication flow. Per-Node configuration overrides are prohibited.
 5. ServiceRoute Plugin Configuration remains on Service/Route Plugin bindings. Route fully replaces Service configuration for the same Plugin; no merge and no Plugin-wide fallback.
-6. Activation remains independent and uses the existing PE-04 model.
+6. Activation remains independent and uses the existing PE-04 hierarchy. Gateway Plugin Activation is Environment-wide, not a per-Node override.
 
-### 13.4 Gateway and Gateway Node identity
+### 13.4 Gateway aggregate and Node identity
 
-1. `GatewayId` identifies the logical Gateway deployment associated with an Environment.
-2. `GatewayNodeId` identifies one provisioned Gateway replica/node within that deployment. It is stable across process restarts of that provisioned Node.
-3. `SessionId` and fencing token identify a process session and change when that Node reconnects/restarts. They are not substitutes for GatewayNodeId.
-4. Multiple GatewayNodeIds may belong to one GatewayId. Each Node has independent heartbeat, lease, inventory, and session fencing.
-5. Node replacement is represented by a new GatewayNodeId; it must not impersonate an existing Node merely by reusing its session.
-6. Environment membership must be validated against the logical Gateway deployment. Never use a global Gateway count to resolve the active Environment's Gateway identity.
+1. Every independently running/provisioned Gateway Node is represented by its own Gateway Aggregate Root record in the Control Plane.
+2. Each record owns a unique stable `GatewayId`, explicit Environment, and `NodeName` unique within that Environment. GatewayId identifies that individual Gateway aggregate/Node.
+3. The same provisioned Node retains its GatewayId across process restarts. A newly provisioned/replacement Node receives a new GatewayId.
+4. `SessionId` and fencing token identify a process session and change on restart/re-registration. They are not stable Node identity.
+5. There is no separate stable `GatewayNodeId` or `NodeId`. Registration, session, heartbeat, inventory, and fencing are scoped directly by GatewayId.
+6. Multiple Gateway aggregates in one Environment have independent sessions and inventory but consume the same Environment-wide desired state and CurrentVersion Publication.
+7. Environment membership must be validated explicitly. Do not use a global Gateway count or an arbitrary Gateway aggregate to resolve Environment desired configuration.
 
 ### 13.5 Inventory observation semantics
 
@@ -936,7 +936,7 @@ The PE-06.01 PR description and implementation notes must include:
 - Final Domain model and ownership table.
 - Exact Manifest fields persisted and validation source.
 - Exact Redis key schema, TTL/retention rules, and atomic Lua fencing inputs.
-- GatewayId/GatewayNodeId/SessionId lifecycle and registration rules.
+- GatewayId/SessionId lifecycle and registration rules; explicitly confirm that no GatewayNodeId/NodeId exists.
 - Exact active Publication/Snapshot propagation path from the existing activation result to inventory report.
 - Configuration storage location and Snapshot capture path for Gateway Plugin settings.
 - Explicit development reset/manual remediation commands and affected data.
@@ -944,3 +944,16 @@ The PE-06.01 PR description and implementation notes must include:
 - Focused and full test commands/results, clearly distinguishing local results from CI.
 
 If any item cannot be implemented without changing an approved architectural invariant, stop and report the precise conflict. Do not silently invent a new model.
+
+
+## 14. Approved Gateway identity and Environment-wide convergence
+
+The normative model is integrated into GAP-007, Sections 6–9, and Section 13 above:
+
+- One Gateway aggregate/GatewayId per independently provisioned Node; no second stable NodeId.
+- GatewayId persists across process restarts; SessionId and fencing token are process-session identities.
+- Gateway records are per-Node identities, while desired configuration, Plugin Activation/configuration, Snapshot composition, Publication, and CurrentVersion are Environment-wide.
+- Snapshot composition must use a deterministic Environment-level source and fail closed on conflicting per-Gateway legacy data.
+- Every active Node follows the exact Environment CurrentVersion Publication. Offline Nodes converge after reconnect; rollback follows CurrentVersion even when it points to an older Publication.
+- Temporary outage is not deletion. Decommissioning must fence future registration and activation before retirement.
+- Kubernetes-specific provisioning and autoscaling are deferred and must not expand PE-06.01.

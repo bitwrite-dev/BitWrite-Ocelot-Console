@@ -329,7 +329,10 @@ public class RuntimeAdapter : BackgroundService
                     ActiveGatewayRelease.Create(
                         version.Value.ToString(),
                         snapshot.Content,
-                        verifiedPlan),
+                        verifiedPlan,
+                        desired.Environment,
+                        desired.PublicationId,
+                        desired.SnapshotId),
                     (configuration, token) => _configApplier.ApplyAsync(configuration, token),
                     cancellationToken);
 

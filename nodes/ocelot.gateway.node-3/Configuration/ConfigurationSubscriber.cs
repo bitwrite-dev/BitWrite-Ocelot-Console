@@ -292,7 +292,13 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         // Prepare the complete candidate execution before the Gate closes:
         // release + exact plan + its Gateway/Route dispatch chains.
-        var candidateRelease = ActiveGatewayRelease.Create(version, content, verification.Plan);
+        var candidateRelease = ActiveGatewayRelease.Create(
+            version,
+            content,
+            verification.Plan,
+            publication.Environment,
+            publication.PublicationId,
+            publication.SnapshotId);
         var candidateExecution = new ActiveReleaseExecution(
             candidateRelease,
             new PluginDispatchChainFactory(_services, _extensions.Middleware).Create(candidateRelease));

@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Runtime;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -34,7 +35,7 @@ public class UpdateGatewayStatusCommandHandler
         var statusValue = command.Status.Value;
         RuntimeStatus? previousStatus = null;
 
-        if (_sessions is not null)
+        if (_sessions is not null && command.GatewayNodeId is not null)
         {
             if (command.HasSessionCredentials &&
                 (command.RegistrationGeneration is null ||
@@ -46,13 +47,22 @@ public class UpdateGatewayStatusCommandHandler
                     "GATEWAY_SESSION_CREDENTIALS_INVALID");
             }
 
+            var inventory = command.Inventory;
+            if (inventory is not null &&
+                !command.InventoryInvalid &&
+                GatewayInventoryProjection.TryCreate(inventory.Json, out var projectionJson))
+            {
+                inventory = inventory with { ProjectionJson = projectionJson };
+            }
+
             var result = await _sessions.RecordHeartbeatAsync(
                 command.Id,
+                command.GatewayNodeId,
                 statusValue,
                 command.RegistrationGeneration,
                 command.SessionId,
                 command.SessionToken,
-                command.Inventory,
+                inventory,
                 command.InventoryInvalid,
                 cancellationToken);
 

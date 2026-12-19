@@ -113,6 +113,42 @@ public record GatewayId : ValueObject
     public static implicit operator string(GatewayId id) => id.Value.ToString();
 }
 
+public record GatewayNodeId : ValueObject
+{
+    public Guid Value { get; init; }
+
+    private GatewayNodeId(Guid value)
+    {
+        Value = value;
+    }
+
+    public static GatewayNodeId New() => new(Guid.NewGuid());
+
+    public static GatewayNodeId From(Guid value)
+    {
+        if (value == Guid.Empty)
+            throw new DomainException("GatewayNodeId cannot be empty", "INVALID_GATEWAY_NODE_ID");
+        return new GatewayNodeId(value);
+    }
+
+    public static GatewayNodeId From(string value)
+    {
+        if (!Guid.TryParse(value, out var guid))
+            throw new DomainException($"Invalid GatewayNodeId format: {value}", "INVALID_GATEWAY_NODE_ID_FORMAT");
+        return From(guid);
+    }
+
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        yield return Value;
+    }
+
+    public override string ToString() => Value.ToString();
+
+    public static implicit operator Guid(GatewayNodeId id) => id.Value;
+    public static implicit operator string(GatewayNodeId id) => id.Value.ToString();
+}
+
 public record SnapshotVersion : ValueObject, IComparable<SnapshotVersion>
 {
     public int Value { get; init; }

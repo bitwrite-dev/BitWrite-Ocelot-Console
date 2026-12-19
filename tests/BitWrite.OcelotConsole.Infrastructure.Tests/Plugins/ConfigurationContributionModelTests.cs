@@ -591,11 +591,10 @@ public class ConfigurationContributionModelTests
         string version,
         string? configuration = null)
     {
-        return PluginAggregate.Install(
-            pluginId,
-            name,
-            version,
-            configuration: configuration);
+        _ = catalog;
+        _ = name;
+        _ = configuration;
+        return TestPluginRegistration.Register(pluginId, version);
     }
 
     private static OcelotConfiguration Build(

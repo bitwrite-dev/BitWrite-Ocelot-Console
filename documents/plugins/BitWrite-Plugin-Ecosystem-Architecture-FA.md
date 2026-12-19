@@ -108,9 +108,10 @@ Pluginها درون فرایند Gateway اجرا می‌شوند و می‌تو
 مؤثر یکسانی داشته باشند.
 
 Release یک‌بار برای Environment منتشر می‌شود؛ محدوده Activation با فهرست
-دستی Nodeها محدود نمی‌شود. Gateway Nodeها می‌توانند مستقل افزوده، حذف،
-Restart یا جایگزین شوند، از جمله با Kubernetes Scaling، و باید به
-CurrentVersion همان Environment همگرا شوند. `CurrentVersion` لزوماً
+دستی Nodeها محدود نمی‌شود. هر Node هویت پایدار مستقل خود را دارد و می‌تواند Restart یا به‌صورت صریح
+Decommission شود. Offline موقت به معنی حذف Node نیست؛ Node پس از اتصال
+مجدد و Reconciliation باید به CurrentVersion همان Environment همگرا شود.
+Provisioning هویت Pod و Autoscaling مختص Kubernetes به طراحی بعدی موکول است. `CurrentVersion` لزوماً
 جدیدترین Publication از نظر زمانی نیست: پس از Rollback می‌تواند به
 Publication تاریخی قدیمی‌تری ارجاع دهد.
 
@@ -309,9 +310,10 @@ Plugin تعیین می‌شود و به جزء داخلی یا قابلیت اح
 -   ELK Logging
 -   Keycloak Provider
 
-این Pluginها فقط در بخش تنظیمات Gateway نمایش داده می‌شوند. در صفحه‌های
-Service و Route نمایش داده نمی‌شوند و از مدل ارث‌بری Service/Route استفاده
-نمی‌کنند.
+این Pluginها فقط در بخش تنظیمات مشترک Gateway در سطح Environment نمایش
+داده و پیکربندی می‌شوند. تنظیمات مؤثر آن‌ها بین تمام Gateway Nodeهای همان
+Environment یکسان است. در صفحه‌های Service و Route نمایش داده نمی‌شوند و از
+مدل ارث‌بری Service/Route استفاده نمی‌کنند.
 
 ### 4.2 Service/Route Plugins
 
@@ -352,9 +354,10 @@ Configuration قابل اعمال بر آن‌ها را تعریف می‌کند
 - **Gateway Plugins:** `Global → Gateway`
 - **ServiceRoute Plugins:** `Global → Gateway → Service → Route`
 
-`Global` ریشه سلسله‌مراتب Activation است. `Gateway` به کل استقرار مدیریت‌شده
-Gateway اشاره دارد، نه یک Gateway Node منفرد. Activation مستقل در سطح Node
-مجاز نیست.
+`Global` ریشه سلسله‌مراتب Activation است. `Gateway` Scope تنظیمات مطلوب
+و مشترک Gateway در سطح Environment است، نه هویت یک Node مستقل. هر Node اجراشونده
+رکورد Gateway و GatewayId پایدار خودش را دارد؛ بااین‌حال Activation مطلوب
+در سطح Node قابل Override مستقل نیست.
 
 وضعیت Activation در هر Scope یکی از موارد زیر است:
 
@@ -417,7 +420,7 @@ Route می‌تواند Pluginای را که در Service صریحاً غیرف�
 سلسله‌مراتب Activation به‌طور خودکار Scopeهای جدیدی برای Configuration
 ایجاد نمی‌کند. طبق قواعد فعلی:
 
-- Configuration مربوط به Gateway Plugin فقط در تنظیمات Gateway نگهداری می‌شود.
+- Configuration مربوط به Gateway Plugin فقط در منبع تنظیمات مشترک Gateway در سطح Environment نگهداری می‌شود و بین همه Nodeها یکسان است.
 - Configuration مربوط به ServiceRoute Plugin در سطح Service یا Route
   نگهداری می‌شود؛ Configuration سطح Route به‌طور کامل جایگزین Service است.
 - اگر هیچ‌یک از Scopeهای مجاز Configuration ارائه نکنند، قواعد موجود Schema
@@ -429,8 +432,9 @@ Gateway نیازمند تصمیم صریح جداگانه است و نباید �
 
 ### 5.5 Gateway Plugins
 
-Configuration مربوط به Gateway Plugin فقط در تنظیمات Gateway انجام می‌شود.
-Activation آن از زنجیره `Global → Gateway` پیروی می‌کند؛ اما هرگز وارد
+Configuration مربوط به Gateway Plugin فقط در منبع تنظیمات مشترک Gateway در
+سطح Environment انجام می‌شود. Activation آن از زنجیره `Global → Gateway`
+پیروی می‌کند و برای تمام Nodeهای همان Environment یکسان است؛ اما هرگز وارد
 ارث‌بری Service یا Route نمی‌شود.
 
 ------------------------------------------------------------------------
@@ -748,8 +752,9 @@ Runtime ترتیب مؤثر و اعتبارسنجی‌شده‌ای را که Co
 ترتیب کلی مشترکی بین دو گروه تعریف نمی‌شود. محل واقعی اجرای آن‌ها در
 Pipeline تابع Stageهای پشتیبانی‌شده Ocelot است.
 
-مدیر سیستم یک فهرست مرتب از Gateway Pluginها را در تنظیمات Gateway نگهداری
-می‌کند. برای ServiceRoute Pluginها، Control Plane یک فهرست مرتب و مشترک
+مدیر سیستم یک فهرست مرتب و مشترک از Gateway Pluginها را در منبع تنظیمات
+Gateway در سطح Environment نگهداری می‌کند؛ تمام Nodeها از همان ترتیب استفاده
+می‌کنند. برای ServiceRoute Pluginها، Control Plane یک فهرست مرتب و مشترک
 در سطح خود نگهداری می‌کند که برای تمام Routeها اعمال می‌شود. برای ساخت
 Plan هر Route، این فهرست به Pluginهای فعال همان Route محدود می‌شود و ترتیب
 نسبی انتخاب‌شده حفظ می‌شود. Plan نهایی هر Route کاملاً Materialize شده
@@ -946,9 +951,10 @@ Release تغییرناپذیر برای Environment ثبت می‌کند. Public
 مورد ارجاع `CurrentVersion` همگرا شوند. محدوده Publication خود
 Environment است، نه مجموعه Node انتخاب‌شده دستی. `TargetGatewayIds`
 نباید محدوده Activation عملیاتی را تعریف یا محدود کند. Gateway Nodeها
-می‌توانند مستقل افزوده، حذف، Restart یا جایگزین شوند، از جمله با
-Kubernetes Scaling. Node تازه‌شروع‌شده `PublicationId` را از
-`CurrentVersion` همان Environment بازیابی و فعال می‌کند. انتخاب Release
+به‌صورت مستقل Provision یا Restart می‌شوند و در صورت Offline بودن پس از
+اتصال مجدد همگرا می‌شوند. Node تازه‌شروع‌شده یا متصل‌شده
+`PublicationId` را از `CurrentVersion` همان Environment بازیابی و فعال
+می‌کند. Provisioning و Autoscaling مختص Kubernetes به آینده موکول است. انتخاب Release
 در سطح Node و Targeting دستی Rollout معرفی نمی‌شود.
 
 **یک Publication برای هر Snapshot در هر Environment.** هویت Snapshot به
@@ -1224,7 +1230,7 @@ Package قابل حذف است.
   گروه‌بندی                            هر Plugin دقیقاً یکی از دو گروه
                                       Gateway یا ServiceRoute را دارد
 
-  محل تنظیم Gateway Plugin            فقط تنظیمات Gateway
+  محل تنظیم Gateway Plugin            تنظیمات مشترک Gateway در سطح Environment
 
   محل تنظیم Service/Route Plugin      تنظیمات Service یا Route
 
@@ -1441,7 +1447,7 @@ Plugin خود را تعیین می‌کند؛ مدیر سیستم ترتیب ب�
     `DownstreamRoute.Key` خود را در Hook انتخاب‌شده ارائه می‌کند.
 
 تصمیم‌های تأییدشده‌ای که نباید دوباره باز شوند عبارت‌اند از: استقلال دو
-بخش Gateway و ServiceRoute؛ نگهداری ترتیب Gateway در تنظیمات Gateway؛
+بخش Gateway و ServiceRoute؛ نگهداری ترتیب Gateway در تنظیمات مشترک Gateway در سطح Environment؛
 نگهداری یک ترتیب مشترک ServiceRoute در سطح Control Plane؛ حضور دقیقاً یک‌باره
 هر Plugin فعال در فهرست ترتیب مربوط؛ شکست اعتبارسنجی برای ورودی تکراری یا
 ناشناخته؛ حذف Pluginهای شناخته‌شده اما غیرفعال از Plan مؤثر؛ وجود دقیقاً یک
@@ -1515,3 +1521,30 @@ Snapshot، نسخه‌بندی Schema، Plugin Lock و نمایش Artifactها،
 بسته‌بندی، نصب، پیکربندی، انتشار و اجرا مدیریت کند؛ Snapshot فقط وضعیت
 اجرایی فعال را توصیف کند و Plugin Repository مسئول نگهداری و توزیع کد
 اجرایی باشد.
+
+
+## هویت Gateway Aggregate و همگرایی در سطح Environment
+
+### هویت Aggregate و Node
+
+- هر Ocelot Gateway Node که به‌صورت مستقل اجرا یا Provision می‌شود، در Control Plane یک رکورد مستقل از Aggregate Root نوع Gateway دارد. چند Node در یک Environment به معنی چند Gateway aggregate مستقل است.
+- هر رکورد دارای GatewayId یکتا و پایدار، Environment صریح و NodeName است. GatewayId هویت همان Gateway aggregate/Node است و بین چند Node مشترک نیست.
+- یک Node مشخص در Restartهای Process همان GatewayId را حفظ می‌کند. Node جدید یا جایگزین‌شده GatewayId جدید دریافت می‌کند.
+- NodeName باید در محدوده Environment یکتا باشد.
+- SessionId و Fencing Token هویت Session جاری Process هستند و با Restart یا ثبت‌نام مجدد تغییر می‌کنند؛ هویت پایدار Node نیستند.
+- شناسه پایدار دوم با نام GatewayNodeId یا NodeId وجود ندارد. Registration، Session، Heartbeat، Fencing و Inventory مستقیماً با GatewayId محدوده‌بندی می‌شوند.
+
+### وضعیت مطلوب مشترک و Publication در سطح Environment
+
+- رکوردهای Gateway هویت مستقل Nodeها هستند، نه مقصدهای مستقل برای تنظیمات مطلوب.
+- تمام Gateway Nodeهای فعال یک Environment باید از نظر Configuration مؤثر Ocelot، Activation و Configuration مربوط به Gateway Pluginها، نسخه و محتوای دقیق Pluginها و Plugin Execution Plan کاملاً یکسان باشند.
+- هیچ Override مستقلی برای تنظیمات Ocelot، تنظیمات Plugin، Activation یا Publication در سطح یک Node مجاز نیست.
+- Snapshot باید از یک وضعیت مطلوب مشترک و قطعی در سطح Environment ساخته شود. انتخاب تصادفی یک Gateway یا انتخاب بی‌صدای تنظیمات یکی از Nodeها ممنوع است. تعارض داده‌های قدیمی ذخیره‌شده در Gatewayها باید باعث توقف Snapshot شود، مگر آنکه مرجع صریح Environment-level آن را حل کند.
+- هر Publication متعلق به کل Environment است. تمام Nodeهای فعال موظف‌اند دقیقاً Publication مشخص‌شده در CurrentVersion همان Environment را دریافت، اعتبارسنجی و Apply کنند. Node موقتاً Offline پس از اتصال مجدد و Reconciliation به Publication جاری همگرا می‌شود.
+- Publication نباید منتظر Online شدن تمام Nodeها بماند. Inventory جنبه Advisory دارد و نباید مانع Publication شود. پس از Rollback ممکن است CurrentVersion عمداً به Publication قدیمی‌تری اشاره کند؛ همه Nodeها باید همان Pointer جاری را Apply کنند، نه جدیدترین Publication زمانی را.
+
+### چرخه عمر Node و موارد موکول‌شده
+
+- موقتاً در دسترس نبودن Node به معنی حذف آن نیست. رکورد Gateway حفظ می‌شود و همان Node می‌تواند با همان GatewayId و SessionId/Fencing Token جدید دوباره ثبت‌نام کند.
+- Decommission کردن عملیاتی صریح است که باید ثبت‌نام و Activation بعدی آن Node را غیرفعال/محصور کند. حذف رکورد در حالی که احتمال اجرای Process وجود دارد، روش معتبر Decommission نیست. سوابق هویتی و ممیزی مطابق Retention حفظ شوند.
+- Provisioning خودکار هویت در Kubernetes، تعیین هویت هنگام جایگزینی Pod و رفتار Autoscaling به طراحی بعدی موکول هستند. در PE-06.01 هیچ فرض یا پیاده‌سازی مختص Kubernetes اضافه نشود.

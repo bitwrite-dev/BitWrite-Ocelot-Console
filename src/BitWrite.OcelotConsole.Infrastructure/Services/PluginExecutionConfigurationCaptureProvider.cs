@@ -69,7 +69,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             var services = await _serviceRepository.GetAllAsync(cancellationToken);
             var installedPlugins = await _pluginRepository.GetAllAsync(cancellationToken);
             var activationProfile = await _activationProfileRepository.GetAsync(cancellationToken);
-            var gatewayDeploymentId = await ResolveGatewayDeploymentIdAsync(cancellationToken);
+            var gateway = await ResolveGatewayAsync(cancellationToken);
 
             var r1 = await _revisionStore.GetCurrentAsync(cancellationToken);
 
@@ -78,7 +78,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                 return new PluginExecutionConfigurationCapture
                 {
                     SourceRevision = r0.ToString(),
-                    GatewayDeploymentId = gatewayDeploymentId,
+                    GatewayDeploymentId = gateway.Id.Value.ToString(),
                     ActivationProfile = activationProfile,
                     Routes = Array.AsReadOnly(routes
                         .Select(route => new CapturedRoute(
@@ -91,7 +91,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                             service.Id.Value.ToString(),
                             Array.AsReadOnly(service.PluginBindings.ToArray())))
                         .ToArray()),
-                    Plugins = BuildCapturedPlugins(installedPlugins),
+                    Plugins = BuildCapturedPlugins(installedPlugins, gateway),
                 };
             }
         }
@@ -99,16 +99,14 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         throw new ConfigurationRevisionChangedException(MaxAttempts);
     }
 
-    private async Task<string> ResolveGatewayDeploymentIdAsync(CancellationToken cancellationToken)
+    private async Task<Domain.Aggregates.Gateway.Gateway> ResolveGatewayAsync(
+        CancellationToken cancellationToken)
     {
-        // The product manages exactly one Gateway deployment. More than one
-        // registration would make the deployment identity ambiguous, so the
-        // capture fails closed rather than guessing.
         var gateways = await _gatewayRepository.GetAllAsync(cancellationToken);
 
         return gateways.Count switch
         {
-            1 => gateways[0].Id.Value.ToString(),
+            1 => gateways[0],
             0 => throw new InvalidOperationException(
                 "No Gateway is registered, so the execution plan has no deployment identity."),
             _ => throw new InvalidOperationException(
@@ -116,36 +114,30 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         };
     }
 
-    private IReadOnlyList<CapturedPlugin> BuildCapturedPlugins(IEnumerable<Domain.Aggregates.Plugin.Plugin> installed)
+    private IReadOnlyList<CapturedPlugin> BuildCapturedPlugins(
+        IEnumerable<Domain.Aggregates.Plugin.Plugin> registered,
+        Domain.Aggregates.Gateway.Gateway gateway)
     {
-        var manifests = _pluginCatalog.Manifests
-            .Where(manifest => manifest?.Id is not null)
-            .GroupBy(manifest => manifest.Id!, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-
         var captured = new List<CapturedPlugin>();
 
-        foreach (var plugin in installed)
+        foreach (var plugin in registered)
         {
-            if (!manifests.TryGetValue(plugin.Id.Value, out var manifest))
-            {
-                // No Manifest means no Group or Schema: it cannot participate in
-                // the plan, and the order/binding validation reports it.
-                continue;
-            }
-
             var implementation = _pluginCatalog.Find(plugin.Id.Value);
+            var metadata = plugin.Metadata;
 
             captured.Add(new CapturedPlugin(
-                PluginId.Create(manifest.Id!),
-                manifest.Group,
-                manifest.Version,
-                manifest.PackageDigest,
-                plugin.Configuration,
+                PluginId.Create(plugin.Id.Value),
+                metadata.Group == Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway
+                    ? PluginGroup.Gateway
+                    : PluginGroup.ServiceRoute,
+                metadata.Version,
+                metadata.PackageDigest,
+                gateway.GetPluginConfiguration(plugin.Id),
                 implementation?.GetSchema(ConfigurationScope.Route),
-                implementation?.GetSchema(ConfigurationScope.Global),
-                manifest.Provides ?? [],
-                manifest.Requires ?? []));
+                implementation?.GetSchema(ConfigurationScope.Service),
+                implementation?.GetSchema(ConfigurationScope.Gateway),
+                metadata.Provides,
+                metadata.Requires));
         }
 
         return Array.AsReadOnly(captured.ToArray());

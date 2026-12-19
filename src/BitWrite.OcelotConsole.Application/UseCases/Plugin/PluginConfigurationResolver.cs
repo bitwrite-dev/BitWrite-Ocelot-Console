@@ -34,7 +34,8 @@ public sealed record EffectivePluginConfiguration(
     PluginConfigurationSource Source,
     string? Json,
     ConfigurationRequirement Requirement,
-    IReadOnlyList<string> Diagnostics)
+    IReadOnlyList<string> Diagnostics,
+    ConfigurationSchema? Schema = null)
 {
     /// <summary>Whether an explicit or default configuration document exists.</summary>
     public bool HasConfiguration => Json is not null;
@@ -70,7 +71,9 @@ public static class PluginConfigurationResolver
     public static EffectivePluginConfiguration Resolve(
         PluginGroup group,
         DomainPluginId pluginId,
-        ConfigurationSchema? schema,
+        ConfigurationSchema? gatewaySchema,
+        ConfigurationSchema? serviceSchema,
+        ConfigurationSchema? routeSchema,
         string? gatewayConfiguration = null,
         IReadOnlyList<PluginBinding>? serviceBindings = null,
         IReadOnlyList<PluginBinding>? routeBindings = null)
@@ -78,8 +81,11 @@ public static class PluginConfigurationResolver
         ArgumentNullException.ThrowIfNull(pluginId);
 
         var diagnostics = new List<string>();
+        var (source, json, selectedSchema) = group == PluginGroup.Gateway
+            ? (PluginConfigurationSource.GatewaySettings, gatewayConfiguration, gatewaySchema)
+            : ResolveServiceRoute(pluginId, serviceSchema, routeSchema, serviceBindings, routeBindings);
 
-        if (schema is null)
+        if (selectedSchema is null)
         {
             diagnostics.Add(SchemaUnavailable);
             return new EffectivePluginConfiguration(
@@ -89,26 +95,24 @@ public static class PluginConfigurationResolver
                 diagnostics);
         }
 
-        if (schema.ConfigurationRequirement == ConfigurationRequirement.Unspecified)
+        if (selectedSchema.ConfigurationRequirement == ConfigurationRequirement.Unspecified)
         {
             diagnostics.Add(InvalidRequirement);
         }
 
-        var (source, json) = group == PluginGroup.Gateway
-            ? ResolveGateway(gatewayConfiguration)
-            : ResolveServiceRoute(pluginId, serviceBindings, routeBindings);
-
-        if (json is null && !string.IsNullOrWhiteSpace(schema.DefaultConfiguration))
+        if (string.IsNullOrWhiteSpace(json) &&
+            !string.IsNullOrWhiteSpace(selectedSchema.DefaultConfiguration))
         {
             source = PluginConfigurationSource.SchemaDefault;
-            json = schema.DefaultConfiguration;
+            json = selectedSchema.DefaultConfiguration;
         }
 
         return new EffectivePluginConfiguration(
             source,
-            json,
-            schema.ConfigurationRequirement,
-            diagnostics);
+            string.IsNullOrWhiteSpace(json) ? null : json,
+            selectedSchema.ConfigurationRequirement,
+            diagnostics,
+            selectedSchema);
     }
 
     private static (PluginConfigurationSource Source, string? Json) ResolveGateway(
@@ -117,24 +121,27 @@ public static class PluginConfigurationResolver
             ? (PluginConfigurationSource.None, null)
             : (PluginConfigurationSource.GatewaySettings, gatewayConfiguration);
 
-    private static (PluginConfigurationSource Source, string? Json) ResolveServiceRoute(
-        DomainPluginId pluginId,
-        IReadOnlyList<PluginBinding>? serviceBindings,
-        IReadOnlyList<PluginBinding>? routeBindings)
+    private static (PluginConfigurationSource Source, string? Json, ConfigurationSchema? Schema)
+        ResolveServiceRoute(
+            DomainPluginId pluginId,
+            ConfigurationSchema? serviceSchema,
+            ConfigurationSchema? routeSchema,
+            IReadOnlyList<PluginBinding>? serviceBindings,
+            IReadOnlyList<PluginBinding>? routeBindings)
     {
         var route = Find(routeBindings, pluginId);
         if (!string.IsNullOrWhiteSpace(route?.Configuration))
         {
-            return (PluginConfigurationSource.Route, route.Configuration);
+            return (PluginConfigurationSource.Route, route.Configuration, routeSchema);
         }
 
         var service = Find(serviceBindings, pluginId);
         if (!string.IsNullOrWhiteSpace(service?.Configuration))
         {
-            return (PluginConfigurationSource.Service, service.Configuration);
+            return (PluginConfigurationSource.Service, service.Configuration, serviceSchema);
         }
 
-        return (PluginConfigurationSource.None, null);
+        return (PluginConfigurationSource.None, null, routeSchema ?? serviceSchema);
     }
 
     private static PluginBinding? Find(

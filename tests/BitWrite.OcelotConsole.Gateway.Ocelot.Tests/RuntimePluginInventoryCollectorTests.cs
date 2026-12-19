@@ -196,9 +196,67 @@ public sealed class RuntimePluginInventoryCollectorTests
         plugin.Evaluations.Should().Be(2);
     }
 
+    [Fact]
+    public async Task Collect_CorrelatesActiveStateWithExactReleaseAndRouteKeys()
+    {
+        var plugin = new HealthPlugin("com.example.plugin");
+        var gatewayPlugin = new HealthPlugin("com.example.gateway");
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment",
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("com.example.gateway"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:g",
+                    RuntimeConfiguration.Empty),
+            ],
+            [
+                new ServiceRoutePluginPlan(
+                    "orders",
+                    [
+                        new PluginExecutionEntry(
+                            PluginId.Create("com.example.plugin"),
+                            SemanticVersion.Parse("1.0.0"),
+                            "sha256:a",
+                            RuntimeConfiguration.Empty),
+                    ]),
+            ]);
+        var publicationId = Guid.NewGuid().ToString();
+        var snapshotId = Guid.NewGuid().ToString();
+        var release = ActiveGatewayRelease.Create(
+            "2",
+            """{"Routes":[]}""",
+            plan,
+            "production",
+            publicationId,
+            snapshotId);
+        var collector = CreateCollector(
+            [plugin, gatewayPlugin],
+            out var lifecycle,
+            new FixedActiveReleaseProvider(release));
+
+        await lifecycle.StartAsync(CancellationToken.None);
+        var inventory = await collector.CollectAsync(CancellationToken.None);
+
+        inventory.EnvironmentId.Should().Be("production");
+        inventory.PublicationId.Should().Be(publicationId);
+        inventory.SnapshotId.Should().Be(snapshotId);
+        var serviceRoute = inventory.Plugins.Single(
+            entry => entry.PluginId.Value == "com.example.plugin");
+        serviceRoute.Active.Should().Be(RuntimeActiveState.Active);
+        serviceRoute.ActiveRouteKeys.Should().Equal("orders");
+
+        var gateway = inventory.Plugins.Single(
+            entry => entry.PluginId.Value == "com.example.gateway");
+        gateway.Active.Should().Be(RuntimeActiveState.Active);
+        gateway.ActiveRouteKeys.Should().BeEmpty();
+    }
+
     private static RuntimePluginInventoryCollector CreateCollector(
         IReadOnlyList<IRuntimePlugin> plugins,
-        out RuntimePluginLifecycle lifecycle)
+        out RuntimePluginLifecycle lifecycle,
+        IActiveGatewayReleaseProvider? activeRelease = null)
     {
         var catalog = RuntimePluginCatalog.Create(plugins);
         lifecycle = new RuntimePluginLifecycle(
@@ -214,7 +272,9 @@ public sealed class RuntimePluginInventoryCollectorTests
             catalog,
             lifecycle,
             TestGateway,
-            new NullServiceProvider(),
+            activeRelease is null
+                ? new NullServiceProvider()
+                : new ActiveReleaseServiceProvider(activeRelease),
             TimeProvider.System,
             ShortTimeout);
     }
@@ -390,4 +450,17 @@ public sealed class RuntimePluginInventoryCollectorTests
     {
         public object? GetService(Type serviceType) => null;
     }
+}
+
+internal sealed class FixedActiveReleaseProvider(ActiveGatewayRelease release)
+    : IActiveGatewayReleaseProvider
+{
+    public ActiveGatewayRelease? Current { get; } = release;
+}
+
+internal sealed class ActiveReleaseServiceProvider(IActiveGatewayReleaseProvider provider)
+    : IServiceProvider
+{
+    public object? GetService(Type serviceType) =>
+        serviceType == typeof(IActiveGatewayReleaseProvider) ? provider : null;
 }

@@ -14,15 +14,30 @@ public sealed class ActiveGatewayRelease : IEquatable<ActiveGatewayRelease>
     private ActiveGatewayRelease(
         string snapshotVersion,
         string ocelotConfiguration,
-        PluginExecutionPlan pluginExecutionPlan)
+        PluginExecutionPlan pluginExecutionPlan,
+        string? environmentId,
+        string? publicationId,
+        string? snapshotId)
     {
         SnapshotVersion = snapshotVersion;
         OcelotConfiguration = ocelotConfiguration;
         PluginExecutionPlan = pluginExecutionPlan;
+        EnvironmentId = environmentId;
+        PublicationId = publicationId;
+        SnapshotId = snapshotId;
     }
 
     /// <summary>The Snapshot identity this release was activated from.</summary>
     public string SnapshotVersion { get; }
+
+    /// <summary>The Environment that selected this Release, when known.</summary>
+    public string? EnvironmentId { get; }
+
+    /// <summary>The exact Publication identity, when known.</summary>
+    public string? PublicationId { get; }
+
+    /// <summary>The exact immutable Snapshot identity, when known.</summary>
+    public string? SnapshotId { get; }
 
     /// <summary>The standard Ocelot configuration.</summary>
     public string OcelotConfiguration { get; }
@@ -38,13 +53,22 @@ public sealed class ActiveGatewayRelease : IEquatable<ActiveGatewayRelease>
     public static ActiveGatewayRelease Create(
         string snapshotVersion,
         string ocelotConfiguration,
-        PluginExecutionPlan pluginExecutionPlan)
+        PluginExecutionPlan pluginExecutionPlan,
+        string? environmentId = null,
+        string? publicationId = null,
+        string? snapshotId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(snapshotVersion);
         ArgumentException.ThrowIfNullOrWhiteSpace(ocelotConfiguration);
         ArgumentNullException.ThrowIfNull(pluginExecutionPlan);
 
-        return new ActiveGatewayRelease(snapshotVersion, ocelotConfiguration, pluginExecutionPlan);
+        return new ActiveGatewayRelease(
+            snapshotVersion,
+            ocelotConfiguration,
+            pluginExecutionPlan,
+            environmentId,
+            publicationId,
+            snapshotId);
     }
 
     /// <inheritdoc />
@@ -52,6 +76,9 @@ public sealed class ActiveGatewayRelease : IEquatable<ActiveGatewayRelease>
         other is not null &&
         string.Equals(SnapshotVersion, other.SnapshotVersion, StringComparison.Ordinal) &&
         string.Equals(OcelotConfiguration, other.OcelotConfiguration, StringComparison.Ordinal) &&
+        string.Equals(EnvironmentId, other.EnvironmentId, StringComparison.Ordinal) &&
+        string.Equals(PublicationId, other.PublicationId, StringComparison.Ordinal) &&
+        string.Equals(SnapshotId, other.SnapshotId, StringComparison.Ordinal) &&
         PluginExecutionPlan.Equals(other.PluginExecutionPlan);
 
     /// <inheritdoc />
@@ -61,7 +88,10 @@ public sealed class ActiveGatewayRelease : IEquatable<ActiveGatewayRelease>
     public override int GetHashCode() => HashCode.Combine(
         SnapshotVersion,
         OcelotConfiguration,
-        PluginExecutionPlan);
+        PluginExecutionPlan,
+        EnvironmentId,
+        PublicationId,
+        SnapshotId);
 }
 
 /// <summary>

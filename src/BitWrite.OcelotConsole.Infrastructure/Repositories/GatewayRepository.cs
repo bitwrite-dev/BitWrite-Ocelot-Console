@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -67,12 +68,26 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             environment,
             ParseTimestamp(GetEntry(entries, "CreatedAt")),
             ParseTimestamp(GetEntry(entries, "UpdatedAt")),
-            ParseNullableTimestamp(GetEntry(entries, "LastHeartbeat")));
+            ParseNullableTimestamp(GetEntry(entries, "LastHeartbeat")),
+            ParsePluginConfigurations(GetEntry(entries, "PluginConfigurations")));
+    }
+
+    private static IReadOnlyDictionary<PluginId, string> ParsePluginConfigurations(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return new Dictionary<PluginId, string>();
+
+        var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
+            ?? new Dictionary<string, string>();
+
+        return stored
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+            .ToDictionary(pair => PluginId.From(pair.Key), pair => pair.Value);
     }
 
     public async Task<List<GatewayAggregate>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        var gatewayIds = await SetMembersAsync("ocelot:index:gateways");
+        var gatewayIds = await SetMembersAsync(RedisKeyHelper.IndexGateways(Environment));
         var gateways = new List<GatewayAggregate>();
 
         foreach (var id in gatewayIds)
@@ -113,11 +128,18 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             new("UpdatedAt", gateway.UpdatedAt.ToString("O")),
             gateway.LastHeartbeat.HasValue
                 ? new("LastHeartbeat", gateway.LastHeartbeat.Value.ToString("O"))
-                : new("LastHeartbeat", string.Empty)
+                : new("LastHeartbeat", string.Empty),
+            new(
+                "PluginConfigurations",
+                JsonSerializer.Serialize(gateway.PluginConfigurations.ToDictionary(
+                    pair => pair.Key.Value,
+                    pair => pair.Value))),
         };
 
         await SetHashAsync(key, entries);
-        await SetAddAsync("ocelot:index:gateways", gateway.Id.Value.ToString());
+        await SetAddAsync(
+            RedisKeyHelper.IndexGateways(gateway.Environment),
+            gateway.Id.Value.ToString());
     }
 
     public async Task UpdateAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default)
@@ -129,6 +151,6 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
     {
         var key = RedisKeyHelper.Gateway(id);
         await DeleteAsync(key);
-        await SetRemoveAsync("ocelot:index:gateways", id.Value.ToString());
+        await SetRemoveAsync(RedisKeyHelper.IndexGateways(Environment), id.Value.ToString());
     }
 }

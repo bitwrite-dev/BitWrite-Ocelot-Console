@@ -107,7 +107,13 @@ public class GatewaysController : BaseApiController
             var command = new AppGateway.RegisterGatewayCommand(
                 request.Name,
                 request.Description,
-                User.Identity?.Name ?? "system"
+                User.Identity?.Name ?? "system",
+                GatewayNodeId: string.IsNullOrWhiteSpace(request.NodeId)
+                    ? null
+                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId),
+                GatewayId: string.IsNullOrWhiteSpace(request.GatewayId)
+                    ? null
+                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayId.From(request.GatewayId)
             );
 
             var result = await _registerGatewayCommandHandler.HandleAsync(command);
@@ -225,7 +231,10 @@ public class GatewaysController : BaseApiController
                         request.InventorySequence.Value,
                         request.InventoryCollectedAtUtc.Value,
                         ReadDiagnosticCodes(request.Inventory.Value)),
-                InventoryIsInvalid(request)
+                InventoryIsInvalid(request),
+                string.IsNullOrWhiteSpace(request.NodeId)
+                    ? null
+                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId)
             );
 
             var result = await _updateGatewayStatusCommandHandler.HandleAsync(command);
@@ -249,6 +258,7 @@ public class GatewaysController : BaseApiController
             await _registerSecretHandler.HandleAsync(
                 new AppGateway.RegisterGatewayBootstrapSecretCommand(
                     GatewayId.From(id),
+                    BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId),
                     request.Secret,
                     request.Rotate,
                     User.Identity?.Name ?? "system"));
@@ -263,13 +273,16 @@ public class GatewaysController : BaseApiController
 
     [HttpDelete("{id}/bootstrap-secret")]
     [Authorize(Policy = "perm:gateways.manage")]
-    public async Task<IActionResult> RevokeBootstrapSecret(string id)
+    public async Task<IActionResult> RevokeBootstrapSecret(
+        string id,
+        [FromQuery] string nodeId)
     {
         try
         {
             await _revokeSecretHandler.HandleAsync(
                 new AppGateway.RevokeGatewayBootstrapSecretCommand(
                     GatewayId.From(id),
+                    BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(nodeId),
                     User.Identity?.Name ?? "system"));
 
             return NoContent();
@@ -297,6 +310,7 @@ public class GatewaysController : BaseApiController
             var result = await _acquireSessionHandler.HandleAsync(
                 new AppGateway.AcquireGatewaySessionCommand(
                     GatewayId.From(id),
+                    BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId),
                     secret,
                     request.RegistrationGeneration,
                     request.Nonce,

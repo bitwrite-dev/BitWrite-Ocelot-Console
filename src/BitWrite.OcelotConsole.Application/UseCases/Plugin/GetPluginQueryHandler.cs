@@ -17,23 +17,7 @@ public class GetPluginQueryHandler
     public async Task<PluginResponse?> HandleAsync(GetPluginQuery query, CancellationToken cancellationToken = default)
     {
         var plugin = await _pluginRepository.GetAsync(query.Id, cancellationToken);
-        return plugin != null ? MapToResponse(plugin) : null;
+        return plugin != null ? PluginApiProjection.FromRegistration(plugin) : null;
     }
 
-    private static PluginResponse MapToResponse(DomainPlugin plugin)
-    {
-        return new PluginResponse(
-            plugin.Id,
-            plugin.Name,
-            plugin.Version,
-            plugin.Description,
-            plugin.Scope,
-            plugin.IsEnabled,
-            plugin.InstalledAt,
-            plugin.LastUpdated,
-            plugin.LastEnabled,
-            plugin.LastDisabled,
-            plugin.Configuration
-        );
-    }
 }

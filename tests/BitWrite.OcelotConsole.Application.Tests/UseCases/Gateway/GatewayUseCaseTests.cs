@@ -60,6 +60,39 @@ public class RegisterGatewayCommandHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_ExistingLogicalGateway_InitializesANewNode()
+    {
+        var existing = DomainGateway.Register("Test Gateway");
+        var nodeId = GatewayNodeId.New();
+        _mockRepository.Setup(repository => repository.GetByNameAsync(
+                "Test Gateway",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        var sessions = new Mock<IGatewaySessionRepository>();
+        sessions.Setup(repository => repository.InitializeRegistrationAsync(
+                existing.Id,
+                nodeId,
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var handler = new RegisterGatewayCommandHandler(
+            _mockRepository.Object,
+            _mockRuntimeInstanceRepository.Object,
+            _mockEventDispatcher.Object,
+            sessions.Object);
+
+        await handler.HandleAsync(new RegisterGatewayCommand(
+            "Test Gateway", null, "test-user", GatewayNodeId: nodeId));
+
+        sessions.Verify(repository => repository.InitializeRegistrationAsync(
+            existing.Id,
+            nodeId,
+            It.IsAny<CancellationToken>()), Times.Once);
+        _mockRepository.Verify(repository => repository.AddAsync(
+            It.IsAny<DomainGateway>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task HandleAsync_ShouldThrowOnEmptyName()
     {
         // Arrange

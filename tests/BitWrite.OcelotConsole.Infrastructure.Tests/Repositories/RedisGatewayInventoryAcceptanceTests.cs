@@ -19,6 +19,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     private IConnectionMultiplexer _redis = null!;
     private IDatabase _database = null!;
     private RedisGatewaySessionRepository _repository = null!;
+    private readonly GatewayNodeId _nodeId = GatewayNodeId.New();
 
     public Task InitializeAsync()
     {
@@ -140,6 +141,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _nodeId,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -161,6 +163,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _nodeId,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -183,6 +186,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var stale = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _nodeId,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             "stale-session",
@@ -203,10 +207,11 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var now = await ServerUnixSecondsAsync();
         await _database.HashSetAsync(
-            RedisKeyHelper.Gateway(fixture.Id),
-            [new HashEntry("LeaseExpiresAtUnixMs", (now - 1).ToString(CultureInfo.InvariantCulture))]);
+            RedisKeyHelper.GatewayNode(fixture.Id, _nodeId),
+            [new HashEntry("LeaseExpiresAtUnixSeconds", (now - 1).ToString(CultureInfo.InvariantCulture))]);
         var second = await _repository.AcquireSessionAsync(
             fixture.Id,
+            _nodeId,
             "fingerprint",
             fixture.Generation,
             "nonce-2",
@@ -216,6 +221,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _nodeId,
             RuntimeStatus.Active.Value,
             second.RegistrationGeneration,
             second.SessionId!,
@@ -231,6 +237,19 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AcceptedInventoryPersistsItsTypedProjectionAtomically()
+    {
+        var fixture = await NewSessionAsync();
+        const string projection = "{\"outcome\":\"Complete\",\"plugins\":[]}";
+        var report = Inventory("Complete", 1, "[]", projection: projection);
+
+        await HeartbeatAsync(fixture, report);
+
+        (await FieldAsync(fixture.Id, "LastInventoryProjection")).Should().Be(projection);
+        (await FieldAsync(fixture.Id, "LastCompleteInventoryProjection")).Should().Be(projection);
+    }
+
+    [Fact]
     public async Task MissingInventory_DoesNotReplacePriorInventory()
     {
         var fixture = await NewSessionAsync();
@@ -239,6 +258,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _nodeId,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -284,7 +304,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
             .Should().Be($"{fixture.Generation}:{fixture.SessionId}:4");
         (await FieldAsync(fixture.Id, "LastInventoryCollectedAtUtc"))
             .Should().Be(collected.ToString("O", CultureInfo.InvariantCulture));
-        long.Parse((await FieldAsync(fixture.Id, "LastInventoryAcceptedAtUnixMs"))!)
+        long.Parse((await FieldAsync(fixture.Id, "LastInventoryAcceptedAtUnixSeconds"))!)
             .Should().BeGreaterThan(0);
         (await FieldAsync(fixture.Id, "LastHeartbeat")).Should().NotBeNullOrWhiteSpace();
     }
@@ -294,10 +314,11 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     {
         var id = GatewayId.From(Guid.NewGuid());
         await CreateGatewayAsync(id);
-        await _repository.InitializeRegistrationAsync(id, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(id, _nodeId, CancellationToken.None);
 
         var result = await _repository.RecordHeartbeatAsync(
             id,
+            _nodeId,
             RuntimeStatus.Active.Value,
             null,
             null,
@@ -312,11 +333,107 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
         (await FieldAsync(id, "LastInventorySequence")).Should().BeNull();
     }
 
+    [Fact]
+    public async Task RemovingANodeDoesNotRemoveTheLogicalGateway()
+    {
+        var gatewayId = GatewayId.From(Guid.NewGuid());
+        var nodeId = GatewayNodeId.New();
+        await CreateNodeAsync(gatewayId, nodeId);
+        await _repository.InitializeRegistrationAsync(gatewayId, nodeId, CancellationToken.None);
+        await _database.HashSetAsync(
+            RedisKeyHelper.Gateway(gatewayId),
+            [new HashEntry("Id", gatewayId.Value.ToString())]);
+
+        await _repository.RemoveNodeAsync(gatewayId, nodeId, CancellationToken.None);
+
+        (await _database.KeyExistsAsync(RedisKeyHelper.GatewayNode(gatewayId, nodeId)))
+            .Should()
+            .BeFalse();
+        (await _repository.GetNodeIdsAsync(gatewayId, CancellationToken.None))
+            .Should()
+            .BeEmpty();
+        (await _database.KeyExistsAsync(RedisKeyHelper.Gateway(gatewayId)))
+            .Should()
+            .BeTrue();
+    }
+
+    [Fact]
+    public async Task TwoNodesUnderOneGatewayKeepIndependentSessionsAndInventory()
+    {
+        var gatewayId = GatewayId.From(Guid.NewGuid());
+        var nodeA = GatewayNodeId.New();
+        var nodeB = GatewayNodeId.New();
+
+        await CreateNodeAsync(gatewayId, nodeA);
+        await CreateNodeAsync(gatewayId, nodeB);
+        await _repository.InitializeRegistrationAsync(gatewayId, nodeA, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(gatewayId, nodeB, CancellationToken.None);
+        (await _repository.GetNodeIdsAsync(gatewayId, CancellationToken.None))
+            .Should()
+            .BeEquivalentTo([nodeA, nodeB]);
+        await _database.HashSetAsync(
+            RedisKeyHelper.GatewayNode(gatewayId, nodeA),
+            [new HashEntry("BootstrapFingerprint", "fingerprint")]);
+        await _database.HashSetAsync(
+            RedisKeyHelper.GatewayNode(gatewayId, nodeB),
+            [new HashEntry("BootstrapFingerprint", "fingerprint")]);
+
+        var sessionA = await _repository.AcquireSessionAsync(
+            gatewayId, nodeA, "fingerprint", 1, "nonce-a", "session-a", CancellationToken.None);
+        var sessionB = await _repository.AcquireSessionAsync(
+            gatewayId, nodeB, "fingerprint", 1, "nonce-b", "session-b", CancellationToken.None);
+
+        sessionA.Succeeded.Should().BeTrue();
+        sessionB.Succeeded.Should().BeTrue();
+        sessionA.SessionId.Should().NotBe(sessionB.SessionId);
+
+        await _repository.RecordHeartbeatAsync(
+            gatewayId,
+            nodeA,
+            RuntimeStatus.Active.Value,
+            sessionA.RegistrationGeneration,
+            sessionA.SessionId,
+            sessionA.SessionToken,
+            Inventory("Complete", 1, "[{\"pluginId\":\"node-a-plugin\"}]"),
+            false,
+            CancellationToken.None);
+
+        (await _database.HashGetAsync(
+                RedisKeyHelper.GatewayNode(gatewayId, nodeA),
+                "LastAcceptedInventory"))
+            .ToString()
+            .Should()
+            .Contain("node-a-plugin");
+        (await _database.HashGetAsync(
+                RedisKeyHelper.GatewayNode(gatewayId, nodeB),
+                "LastAcceptedInventory"))
+            .IsNullOrEmpty
+            .Should()
+            .BeTrue();
+    }
+
+    private async Task CreateNodeAsync(GatewayId gatewayId, GatewayNodeId nodeId)
+    {
+        await _database.HashSetAsync(
+            RedisKeyHelper.GatewayNode(gatewayId, nodeId),
+            [
+                new HashEntry("Id", gatewayId.Value.ToString()),
+                new HashEntry("GatewayNodeId", nodeId.Value.ToString()),
+                new HashEntry("Name", "inventory-gateway"),
+                new HashEntry("Status", "Disconnected"),
+                new HashEntry("Environment", "development"),
+                new HashEntry("CreatedAt", DateTimeOffset.UtcNow.ToString("O")),
+                new HashEntry("UpdatedAt", DateTimeOffset.UtcNow.ToString("O")),
+                new HashEntry("LastHeartbeat", ""),
+            ]);
+    }
+
     private Task<GatewayHeartbeatResult> HeartbeatAsync(
         (GatewayId Id, long Generation, string SessionId, long Token) fixture,
         GatewayInventoryReport report) =>
         _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _nodeId,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -329,13 +446,14 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     {
         var id = GatewayId.From(Guid.NewGuid());
         await CreateGatewayAsync(id);
-        await _repository.InitializeRegistrationAsync(id, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(id, _nodeId, CancellationToken.None);
         await _database.HashSetAsync(
-            RedisKeyHelper.Gateway(id),
+            RedisKeyHelper.GatewayNode(id, _nodeId),
             [new HashEntry("BootstrapFingerprint", "fingerprint")]);
 
         var acquisition = await _repository.AcquireSessionAsync(
             id,
+            _nodeId,
             "fingerprint",
             1,
             Guid.NewGuid().ToString("N"),
@@ -350,7 +468,8 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
         string outcome,
         long sequence,
         string plugins,
-        string? diagnostic = null)
+        string? diagnostic = null,
+        string? projection = null)
     {
         var diagnostics = diagnostic is null
             ? "[]"
@@ -361,13 +480,14 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
             outcome,
             sequence,
             DateTimeOffset.UtcNow,
-            diagnostic is null ? [] : [diagnostic]);
+            diagnostic is null ? [] : [diagnostic],
+            projection);
     }
 
     private async Task CreateGatewayAsync(GatewayId id)
     {
         await _database.HashSetAsync(
-            RedisKeyHelper.Gateway(id),
+            RedisKeyHelper.GatewayNode(id, _nodeId),
             [
                 new HashEntry("Id", id.Value.ToString()),
                 new HashEntry("Name", "inventory-gateway"),
@@ -382,13 +502,13 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
     private async Task<string?> FieldAsync(GatewayId id, string field)
     {
-        var value = await _database.HashGetAsync(RedisKeyHelper.Gateway(id), field);
+        var value = await _database.HashGetAsync(RedisKeyHelper.GatewayNode(id, _nodeId), field);
         return value.IsNullOrEmpty ? null : value.ToString();
     }
 
     private async Task<Dictionary<string, string>> HashAsync(GatewayId id)
     {
-        var entries = await _database.HashGetAllAsync(RedisKeyHelper.Gateway(id));
+        var entries = await _database.HashGetAllAsync(RedisKeyHelper.GatewayNode(id, _nodeId));
         return entries.ToDictionary(
             entry => entry.Name.ToString(),
             entry => entry.Value.ToString(),

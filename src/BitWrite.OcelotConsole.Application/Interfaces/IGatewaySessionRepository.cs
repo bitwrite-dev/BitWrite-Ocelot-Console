@@ -27,6 +27,7 @@ public enum GatewayProtocolMode
 /// <param name="BootstrapFingerprint">The stored HMAC fingerprint, when present.</param>
 public sealed record GatewaySessionState(
     GatewayId GatewayId,
+    GatewayNodeId GatewayNodeId,
     GatewayProtocolMode ProtocolMode,
     long RegistrationGeneration,
     string? ActiveSessionId,
@@ -66,7 +67,8 @@ public sealed record GatewayInventoryReport(
     string Outcome,
     long Sequence,
     DateTimeOffset CollectedAtUtc,
-    IReadOnlyList<string> DiagnosticCodes);
+    IReadOnlyList<string> DiagnosticCodes,
+    string? ProjectionJson = null);
 
 /// <summary>
 /// The outcome of a heartbeat attempt.
@@ -96,6 +98,18 @@ public interface IGatewaySessionRepository
     /// <param name="cancellationToken">The cancellation token.</param>
     Task InitializeRegistrationAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
+        CancellationToken cancellationToken);
+
+    /// <summary>Lists the provisioned Nodes registered under one logical Gateway.</summary>
+    Task<IReadOnlyList<GatewayNodeId>> GetNodeIdsAsync(
+        GatewayId gatewayId,
+        CancellationToken cancellationToken);
+
+    /// <summary>Removes one Node without removing its logical Gateway.</summary>
+    Task RemoveNodeAsync(
+        GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken);
 
     /// <summary>Gets the persisted session state.</summary>
@@ -104,6 +118,7 @@ public interface IGatewaySessionRepository
     /// <returns>The state, or <see langword="null"/> when the registration does not exist.</returns>
     Task<GatewaySessionState?> GetAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -116,6 +131,7 @@ public interface IGatewaySessionRepository
     /// <returns><see langword="true"/> when the fingerprint was stored.</returns>
     Task<bool> RegisterSecretAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         string fingerprint,
         bool rotate,
         CancellationToken cancellationToken);
@@ -129,6 +145,7 @@ public interface IGatewaySessionRepository
     /// <returns><see langword="true"/> when a registration was updated.</returns>
     Task<bool> RevokeSecretAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -144,6 +161,7 @@ public interface IGatewaySessionRepository
     /// <returns>The acquisition outcome.</returns>
     Task<GatewaySessionAcquisitionResult> AcquireSessionAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         string fingerprint,
         long registrationGeneration,
         string nonce,
@@ -163,6 +181,7 @@ public interface IGatewaySessionRepository
     /// <returns>The heartbeat outcome.</returns>
     Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         string status,
         long? registrationGeneration,
         string? sessionId,
@@ -184,6 +203,7 @@ public interface IGatewaySessionRepository
     /// <returns>The heartbeat outcome.</returns>
     Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
         string status,
         long? registrationGeneration,
         string? sessionId,
