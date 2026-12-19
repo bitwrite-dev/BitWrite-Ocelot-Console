@@ -49,16 +49,16 @@ public sealed class SnapshotValidator : ISnapshotValidator
 
     private readonly IConfigurationPluginCatalog _catalog;
     private readonly IConfigurationConsistencyValidator _consistencyValidator;
-    private readonly IOcelotCapabilityResolver _capabilityResolver;
+    private readonly IOcelotFeatureResolver _featureResolver;
 
     public SnapshotValidator(
         IConfigurationPluginCatalog catalog,
         IConfigurationConsistencyValidator consistencyValidator,
-        IOcelotCapabilityResolver capabilityResolver)
+        IOcelotFeatureResolver featureResolver)
     {
         _catalog = catalog;
         _consistencyValidator = consistencyValidator;
-        _capabilityResolver = capabilityResolver;
+        _featureResolver = featureResolver;
     }
 
     /// <inheritdoc />
@@ -795,7 +795,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
 
         foreach (var feature in features.Distinct(StringComparer.Ordinal))
         {
-            if (!_capabilityResolver.IsCapabilitySupported(feature, ocelotVersion))
+            if (!_featureResolver.IsFeatureSupported(feature, ocelotVersion))
             {
                 Add(
                     diagnostics,

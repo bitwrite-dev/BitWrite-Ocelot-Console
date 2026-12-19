@@ -270,49 +270,49 @@ public class ConfigurationBuilderTests
     }
 }
 
-public class OcelotCapabilityResolverTests
+public class OcelotFeatureResolverTests
 {
-    private readonly OcelotCapabilityResolver _resolver = new();
+    private readonly OcelotFeatureResolver _resolver = new();
 
     [Fact]
-    public void IsCapabilitySupported_ShouldReturnTrue_ForSupportedCapability()
+    public void IsFeatureSupported_ShouldReturnTrue_ForSupportedFeature()
     {
-        _resolver.IsCapabilitySupported("http", OcelotVersion.V20_0).Should().BeTrue();
+        _resolver.IsFeatureSupported("http", OcelotVersion.V20_0).Should().BeTrue();
     }
 
     [Fact]
-    public void IsCapabilitySupported_ShouldReturnFalse_ForUnsupportedCapability()
+    public void IsFeatureSupported_ShouldReturnFalse_ForUnsupportedFeature()
     {
-        _resolver.IsCapabilitySupported("nonexistent", OcelotVersion.V20_0).Should().BeFalse();
+        _resolver.IsFeatureSupported("nonexistent", OcelotVersion.V20_0).Should().BeFalse();
     }
 
     [Fact]
-    public void IsCapabilitySupported_ShouldReturnTrue_ForNewerVersion()
+    public void IsFeatureSupported_ShouldReturnTrue_ForNewerVersion()
     {
-        _resolver.IsCapabilitySupported("grpc", OcelotVersion.V19_0).Should().BeTrue();
+        _resolver.IsFeatureSupported("grpc", OcelotVersion.V19_0).Should().BeTrue();
     }
 
     [Fact]
-    public void GetSupportedCapabilities_ShouldReturnCorrectCapabilities()
+    public void GetSupportedFeatures_ShouldReturnCorrectCapabilities()
     {
-        var capabilities = _resolver.GetSupportedCapabilities(OcelotVersion.V20_0);
+        var capabilities = _resolver.GetSupportedFeatures(OcelotVersion.V20_0);
 
         capabilities.Should().Contain(c => c.Value == "http");
         capabilities.Should().Contain(c => c.Value == "https");
     }
 
     [Fact]
-    public void GetSupportedCapabilities_ShouldIncludeGrpc_ForV19()
+    public void GetSupportedFeatures_ShouldIncludeGrpc_ForV19()
     {
-        var capabilities = _resolver.GetSupportedCapabilities(OcelotVersion.V19_0);
+        var capabilities = _resolver.GetSupportedFeatures(OcelotVersion.V19_0);
 
         capabilities.Should().Contain(c => c.Value == "grpc");
     }
 
     [Fact]
-    public void GetCapabilityDefinition_ShouldReturnDefinition_WhenExists()
+    public void GetOcelotFeatureDefinition_ShouldReturnDefinition_WhenExists()
     {
-        var definition = _resolver.GetCapabilityDefinition("http");
+        var definition = _resolver.GetOcelotFeatureDefinition("http");
 
         definition.Should().NotBeNull();
         definition!.Key.Should().Be("http");
@@ -320,20 +320,20 @@ public class OcelotCapabilityResolverTests
     }
 
     [Fact]
-    public void GetCapabilityDefinition_ShouldReturnNull_WhenNotExists()
+    public void GetOcelotFeatureDefinition_ShouldReturnNull_WhenNotExists()
     {
-        var definition = _resolver.GetCapabilityDefinition("nonexistent");
+        var definition = _resolver.GetOcelotFeatureDefinition("nonexistent");
 
         definition.Should().BeNull();
     }
 
     [Fact]
-    public void ResolveEffectiveCapabilities_ShouldReturnBuiltInCapabilities()
+    public void ResolveEffectiveFeatures_ShouldReturnBuiltInCapabilities()
     {
-        var capabilities = _resolver.ResolveEffectiveCapabilities(OcelotVersion.V20_0);
+        var capabilities = _resolver.ResolveEffectiveFeatures(OcelotVersion.V20_0);
 
         capabilities.Should().NotBeEmpty();
-        capabilities.Should().BeEquivalentTo(_resolver.GetSupportedCapabilities(OcelotVersion.V20_0));
+        capabilities.Should().BeEquivalentTo(_resolver.GetSupportedFeatures(OcelotVersion.V20_0));
     }
 }
 

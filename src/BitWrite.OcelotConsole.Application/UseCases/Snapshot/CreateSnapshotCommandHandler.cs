@@ -27,7 +27,7 @@ public class CreateSnapshotCommandHandler
     private readonly IConfigurationBuilder _configurationBuilder;
     private readonly IRouteConflictDetector _routeConflictDetector;
     private readonly IConfigurationConsistencyValidator _consistencyValidator;
-    private readonly IOcelotCapabilityResolver _ocelotCapabilityResolver;
+    private readonly IOcelotFeatureResolver _ocelotFeatureResolver;
     private readonly IConfigurationCanonicalizer _canonicalizer;
     private readonly ISystemSettingsRepository _systemSettings;
     private readonly ISnapshotIntegrityVerifier _integrityVerifier;
@@ -47,7 +47,7 @@ public class CreateSnapshotCommandHandler
         IConfigurationBuilder configurationBuilder,
         IRouteConflictDetector routeConflictDetector,
         IConfigurationConsistencyValidator consistencyValidator,
-        IOcelotCapabilityResolver ocelotCapabilityResolver,
+        IOcelotFeatureResolver ocelotFeatureResolver,
         IConfigurationCanonicalizer canonicalizer,
         ISystemSettingsRepository systemSettings,
         ISnapshotIntegrityVerifier integrityVerifier,
@@ -66,7 +66,7 @@ public class CreateSnapshotCommandHandler
         _configurationBuilder = configurationBuilder;
         _routeConflictDetector = routeConflictDetector;
         _consistencyValidator = consistencyValidator;
-        _ocelotCapabilityResolver = ocelotCapabilityResolver;
+        _ocelotFeatureResolver = ocelotFeatureResolver;
         _canonicalizer = canonicalizer;
         _systemSettings = systemSettings;
         _integrityVerifier = integrityVerifier;

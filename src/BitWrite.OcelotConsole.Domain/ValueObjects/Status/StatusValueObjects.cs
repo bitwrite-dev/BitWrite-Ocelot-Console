@@ -198,27 +198,27 @@ public record PluginScope : ValueObject
     public static implicit operator string(PluginScope scope) => scope.Value;
 }
 
-public record CapabilityKey : ValueObject
+public record OcelotFeatureKey : ValueObject
 {
     public string Value { get; init; }
 
     private static readonly Regex ValidKeyPattern = new(@"^[a-z][a-z0-9.-]*$", RegexOptions.Compiled);
 
-    private CapabilityKey(string value)
+    private OcelotFeatureKey(string value)
     {
         Value = value.ToLowerInvariant();
     }
 
-    public static CapabilityKey From(string value)
+    public static OcelotFeatureKey From(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
-            throw new DomainException("CapabilityKey cannot be empty", "INVALID_CAPABILITY_KEY");
+            throw new DomainException("OcelotFeatureKey cannot be empty", "INVALID_CAPABILITY_KEY");
 
         var normalized = value.ToLowerInvariant().Trim();
         if (!ValidKeyPattern.IsMatch(normalized))
-            throw new DomainException($"Invalid CapabilityKey format: {value}", "INVALID_CAPABILITY_KEY_FORMAT");
+            throw new DomainException($"Invalid OcelotFeatureKey format: {value}", "INVALID_CAPABILITY_KEY_FORMAT");
 
-        return new CapabilityKey(normalized);
+        return new OcelotFeatureKey(normalized);
     }
 
     protected override IEnumerable<object> GetEqualityComponents()
@@ -228,7 +228,7 @@ public record CapabilityKey : ValueObject
 
     public override string ToString() => Value;
 
-    public static implicit operator string(CapabilityKey key) => key.Value;
+    public static implicit operator string(OcelotFeatureKey key) => key.Value;
 }
 
 public record LicenseStatus : ValueObject

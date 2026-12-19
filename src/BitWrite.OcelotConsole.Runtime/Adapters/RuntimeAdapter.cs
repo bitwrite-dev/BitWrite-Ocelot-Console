@@ -297,12 +297,12 @@ public class RuntimeAdapter : BackgroundService
                 var features = ExtractFeaturesFromSnapshot(snapshot.Content);
 
                 // Resolve capability resolver from scope
-                var capabilityResolver = scope.ServiceProvider.GetRequiredService<IOcelotCapabilityResolver>();
+                var featureResolver = scope.ServiceProvider.GetRequiredService<IOcelotFeatureResolver>();
 
                 // For now, just check if any features are incompatible
                 foreach (var feature in features)
                 {
-                    if (!capabilityResolver.IsCapabilitySupported(feature, ocelotVersion))
+                    if (!featureResolver.IsFeatureSupported(feature, ocelotVersion))
                     {
                         throw new InvalidOperationException($"Feature {feature} not supported by Ocelot {ocelotVersion}");
                     }
