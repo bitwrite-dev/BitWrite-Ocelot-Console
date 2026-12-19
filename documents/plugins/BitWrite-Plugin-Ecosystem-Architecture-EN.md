@@ -112,9 +112,10 @@ desired Release), with identical exact Package versions and Package
 content, and the same effective Plugin configuration.
 
 A Release is published once for the Environment; activation scope is not
-restricted by a manually selected Node list. Gateway Nodes may be added,
-removed, restarted, or replaced independently, including through
-Kubernetes scaling, and must converge to the Environment CurrentVersion.
+restricted by a manually selected Node list. Gateway Nodes may be provisioned, restarted, or decommissioned independently.
+A temporarily offline Node remains registered and must converge to the
+Environment CurrentVersion after reconnect/reconciliation. Kubernetes-specific
+Pod identity provisioning, replacement, and autoscaling are deferred.
 CurrentVersion is not necessarily the chronologically latest Publication:
 after Rollback it may reference an older historical Publication.
 
@@ -371,9 +372,10 @@ The activation model has four scopes: `Global`, `Gateway`, `Service`, and
 - **Gateway Plugins:** `Global → Gateway`.
 - **ServiceRoute Plugins:** `Global → Gateway → Service → Route`.
 
-`Global` is the root activation scope. `Gateway` means the single managed
-Gateway deployment, not an individual Gateway Node. Activation cannot be
-overridden independently by Nodes.
+`Global` is the root activation scope. `Gateway` is the Gateway-level Activation scope for the Environment-wide
+Gateway desired state; it is not an individual Gateway Node identity.
+Every independently provisioned Node has its own Gateway aggregate/GatewayId,
+but Nodes do not have independent desired Activation overrides.
 
 The activation state at a scope is one of:
 
@@ -1055,10 +1057,10 @@ configuration and exact Plugin Execution Plan of one Snapshot. Every
 Gateway Node in that Environment must converge to the Publication
 referenced by `CurrentVersion`. Publication scope is the Environment, not
 a manually selected Node set. `TargetGatewayIds` must not define or
-restrict operational activation scope. Gateway Nodes may be added,
-removed, restarted, or replaced independently, including through
-Kubernetes scaling. A newly started Node retrieves and activates the
-PublicationId from the Environment `CurrentVersion`. Per-Node Release
+restrict operational activation scope. Gateway Nodes are independently identified by GatewayId. A newly started
+or reconnected Node retrieves and activates the PublicationId from the
+Environment `CurrentVersion`. Kubernetes-specific provisioning and autoscaling
+are deferred. Per-Node Release
 selection and manual rollout targeting are not introduced.
 
 **One Publication per Snapshot per Environment.** Snapshot identity is
@@ -1679,29 +1681,25 @@ while the Plugin Repository owns executable package storage and
 distribution.
 
 
-## Normative clarification — Gateway Node identity and Environment-wide convergence (2026-12-19)
-
-This section is authoritative and supersedes any inconsistent description elsewhere in this document or in earlier implementation notes.
-
 ### Gateway aggregate and Node identity
-- Every independently running/provisioned Ocelot Gateway Node is represented by its own Gateway Aggregate Root record in the Control Plane. Three Nodes in one Environment mean three Gateway aggregate records.
-- Each record has its own unique, stable GatewayId, explicit Environment, and NodeName. GatewayId identifies that individual Gateway aggregate/Node; it is not shared by multiple Nodes.
-- The same provisioned Node retains its GatewayId across process restarts. A newly provisioned Node receives a new GatewayId.
-- NodeName is the human-readable Node identity and must be unique within its Environment.
-- SessionId and the fencing token identify the current process session and change on restart/re-registration. They are not stable Node identity.
-- There is no second stable GatewayNodeId/NodeId. Do not add it to configuration, registration contracts, abstractions, Redis keys, or inventory correlation. Scope Node/session/inventory records by GatewayId.
+
+- Every independently running/provisioned Ocelot Gateway Node is represented by its own Gateway Aggregate Root record in the Control Plane. Multiple Nodes in one Environment mean multiple Gateway aggregate records.
+- Each record has a unique stable GatewayId, an explicit Environment, and a NodeName unique within that Environment. GatewayId identifies that individual Gateway aggregate/Node and is not shared by multiple Nodes.
+- The same provisioned Node retains its GatewayId across process restarts. A newly provisioned/replacement Node receives a new GatewayId.
+- SessionId and fencing token identify the current process session and change on restart/re-registration. They are not stable Node identity.
+- There is no second stable GatewayNodeId/NodeId. Registration, session, heartbeat, fencing, and inventory are scoped directly by GatewayId.
 
 ### Environment-wide desired state and publication
+
 - Gateway aggregate records are independent Node identities, not independent desired-configuration targets.
 - All active Gateway Nodes in one Environment must have identical effective Ocelot configuration, Gateway Plugin Activation and Configuration, exact Plugin versions/content, and Plugin Execution Plan.
-- No per-Node override of desired Ocelot settings, Plugin configuration, activation, or Publication is permitted.
-- Snapshot composition must use one deterministic Environment-wide desired state. It must not choose an arbitrary Gateway record or silently select one Node's settings. Conflicting persisted per-Gateway source values must be rejected or resolved through an explicitly defined Environment-level authority before a Snapshot can be produced.
-- A Publication is Environment-wide. Every active Node is required to retrieve, verify, and apply the exact Publication selected by that Environment's CurrentVersion. A Node temporarily offline must converge to the current Publication after reconnect/reconciliation.
-- Publication does not wait for every Node to be online. Inventory remains advisory and must not gate Publication. After rollback, CurrentVersion may intentionally point to an older Publication; Nodes must apply that exact current pointer, not the chronologically latest Publication.
+- No per-Node override of desired Ocelot settings, Plugin configuration, Activation, or Publication is permitted.
+- Snapshot composition must use one deterministic Environment-wide desired state. It must not choose an arbitrary Gateway record or silently select one Node's settings. Conflicting persisted per-Gateway source values must fail closed until an explicitly defined Environment-level authority resolves them.
+- Publication and CurrentVersion are Environment-wide. Every active Node retrieves, verifies, and applies the exact Publication selected by that Environment's CurrentVersion. An offline Node converges after reconnect/reconciliation.
+- Publication does not wait for every Node to be online. Inventory remains advisory and must not gate Publication. After rollback, CurrentVersion may point to an older Publication; Nodes apply that exact current pointer, not the chronologically latest Publication.
 
-### Node lifecycle
-- Temporary unavailability does not mean deletion: retain the Gateway record and allow the same Node to re-register with the same GatewayId and a new process SessionId/fencing token.
-- Decommissioning is an explicit lifecycle action that disables/fences further registration and activation for that Node. Deleting a record while its process may still be running is not a valid decommissioning mechanism. Preserve historical identity/audit data according to retention policy.
+### Node lifecycle and deferred provisioning
 
-### Explicitly deferred
-Kubernetes-specific automatic identity provisioning, Pod replacement identity assignment, and autoscaling behavior are deferred to a later design. Do not introduce Kubernetes assumptions or implementation into PE-06.01.
+- Temporary unavailability does not mean deletion. Retain the Gateway record and allow the same Node to re-register with the same GatewayId and a new process SessionId/fencing token.
+- Decommissioning is explicit: disable/fence future registration and activation before retirement. Deleting a record while its process may still be running is not valid decommissioning. Preserve historical identity/audit data according to retention.
+- Kubernetes-specific automatic identity provisioning, Pod replacement identity assignment, and autoscaling are deferred. Do not introduce Kubernetes assumptions or implementation into PE-06.01.
