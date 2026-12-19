@@ -32,7 +32,9 @@ public class ListAvailablePluginsQueryHandler
                     manifest.Name!,
                     manifest.Version!,
                     manifest.Description,
-                    manifest.Group,
+                    manifest.Group == PluginGroup.Gateway
+                        ? PluginScope.Global
+                        : PluginScope.Route,
                     schema?.JsonSchema,
                     schema?.DefaultConfiguration);
             })

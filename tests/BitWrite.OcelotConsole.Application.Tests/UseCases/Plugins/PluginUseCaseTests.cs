@@ -31,7 +31,7 @@ public class ListAvailablePluginsQueryHandlerTests
         result.Should().ContainSingle();
         result[0].Id.Should().Be("plugin-rate-limiting");
         result[0].Name.Should().Be("Rate Limiting");
-        result[0].Group.Should().Be(PluginGroup.ServiceRoute);
+        result[0].Scope.Should().Be(PluginScope.Route);
         result[0].DefaultConfiguration.Should().Be("""{"limit":100,"period":"Minute"}""");
     }
 }
@@ -48,7 +48,7 @@ public class InstallPluginCommandHandlerTests
         _catalog.Setup(c => c.Find("plugin-unknown")).Returns((IConfigurationPlugin?)null);
         var handler = new InstallPluginCommandHandler(_repository.Object, _dispatcher.Object, _catalog.Object);
 
-        var act = () => handler.HandleAsync(new InstallPluginCommand("plugin-unknown"));
+        var act = () => handler.HandleAsync(new InstallPluginCommand("plugin-unknown", "Unknown", "1.0.0"));
 
         var exception = await act.Should().ThrowAsync<DomainException>();
         exception.Which.ErrorCode.Should().Be("PLUGIN_MANIFEST_NOT_AVAILABLE");
@@ -74,12 +74,14 @@ public class InstallPluginCommandHandlerTests
 
         var handler = new InstallPluginCommandHandler(_repository.Object, _dispatcher.Object, _catalog.Object);
 
-        var result = await handler.HandleAsync(new InstallPluginCommand(plugin.Manifest.Id!));
+        var result = await handler.HandleAsync(new InstallPluginCommand(plugin.Manifest.Id!, plugin.Manifest.Name!, plugin.Manifest.Version!));
 
         result.Id.Value.Should().Be(plugin.Manifest.Id);
         result.Name.Should().Be(plugin.Manifest.Name);
         result.Version.Should().Be(plugin.Manifest.Version);
-        result.Group.Should().Be(PluginRegistrationGroup.ServiceRoute);
+        result.Scope.Should().Be(PluginScope.Route);
+        result.IsEnabled.Should().BeFalse(
+            "the legacy API projection must not invent a Plugin-wide lifecycle flag");
     }
 
     [Fact]
@@ -96,7 +98,7 @@ public class InstallPluginCommandHandlerTests
         var handler = new InstallPluginCommandHandler(_repository.Object, _dispatcher.Object, _catalog.Object);
 
         var act = () => handler.HandleAsync(
-            new InstallPluginCommand(plugin.Manifest.Id!));
+            new InstallPluginCommand(plugin.Manifest.Id!, plugin.Manifest.Name!, plugin.Manifest.Version!));
 
         await act.Should().ThrowAsync<InvalidOperationException>();
     }

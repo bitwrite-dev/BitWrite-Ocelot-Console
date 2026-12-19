@@ -82,20 +82,6 @@ public class InstallPluginCommandHandler
                 "Success"),
             cancellationToken);
 
-        return MapToResponse(plugin);
+        return PluginApiProjection.FromRegistration(plugin);
     }
-
-    internal static PluginResponse MapToResponse(DomainPlugin plugin) =>
-        new(
-            plugin.Id,
-            plugin.Metadata.Name,
-            plugin.Metadata.Version,
-            plugin.Metadata.Description,
-            plugin.Metadata.Group,
-            plugin.Metadata.ManifestVersion,
-            plugin.Metadata.Publisher,
-            plugin.Metadata.PackageId,
-            plugin.Metadata.PackageDigest,
-            plugin.RegisteredAt,
-            plugin.UpdatedAt);
 }

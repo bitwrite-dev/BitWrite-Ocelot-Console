@@ -26,7 +26,7 @@ public class ListPluginsQueryHandler
             .ToList();
 
         var response = new PluginListResponse(
-            pagedPlugins.Select(InstallPluginCommandHandler.MapToResponse).ToList(),
+            pagedPlugins.Select(PluginApiProjection.FromRegistration).ToList(),
             totalCount,
             query.Page,
             query.PageSize

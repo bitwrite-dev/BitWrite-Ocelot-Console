@@ -84,7 +84,7 @@ public class PluginsController : BaseApiController
                     plugin.Name,
                     plugin.Version,
                     plugin.Description,
-                    plugin.Group.ToString(),
+                    plugin.Scope.Value,
                     plugin.ConfigurationSchemaJson,
                     plugin.DefaultConfiguration)).ToList());
 
@@ -102,8 +102,15 @@ public class PluginsController : BaseApiController
     {
         try
         {
+            var scope = PluginScope.From(request.Scope);
+
             var command = new AppPlugin.InstallPluginCommand(
                 request.Id,
+                request.Name,
+                request.Version,
+                request.Description,
+                scope,
+                request.Configuration,
                 User.Identity?.Name ?? "system"
             );
 
@@ -250,13 +257,13 @@ public class PluginsController : BaseApiController
             plugin.Name,
             plugin.Version,
             plugin.Description,
-            plugin.Group.ToString(),
-            plugin.ManifestVersion,
-            plugin.Publisher,
-            plugin.PackageId,
-            plugin.PackageDigest,
-            plugin.RegisteredAt,
-            plugin.UpdatedAt);
+            plugin.Scope.Value,
+            plugin.IsEnabled,
+            plugin.InstalledAt,
+            plugin.LastUpdated,
+            plugin.LastEnabled,
+            plugin.LastDisabled,
+            plugin.Configuration);
     }
 }
 
