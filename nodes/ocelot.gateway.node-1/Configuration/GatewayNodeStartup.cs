@@ -39,8 +39,7 @@ public static class GatewayNodeStartup
         services.AddBitWriteGateway(context.Configuration);
         services.AddSingleton(new GatewayIdentity(
             ResolveProvisionedId(context.Configuration, "Gateway:GatewayId"),
-            published.Configured,
-            gatewayNodeId: ResolveProvisionedId(context.Configuration, "Gateway:NodeId")));
+            published.Configured));
 
         // Non-dispatch readers see the same publication as dispatch, not a
         // second release state updated alongside it.
