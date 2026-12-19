@@ -67,7 +67,7 @@ public class GetAllGatewaysQueryHandler
                 instance.LastConfigApplied,
                 runtimeInfoDict,
                 activeRoutesList,
-                _inventory is null ? [] : await _inventory.ReadAllAsync(instance.GatewayId, cancellationToken)
+                _inventory is null ? null : await _inventory.GetAsync(instance.GatewayId, cancellationToken)
             ));
         }
 

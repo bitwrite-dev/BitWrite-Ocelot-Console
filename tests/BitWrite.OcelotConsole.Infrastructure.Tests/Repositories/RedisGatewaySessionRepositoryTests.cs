@@ -20,7 +20,6 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
     private IConnectionMultiplexer _redis = null!;
     private IDatabase _database = null!;
     private RedisGatewaySessionRepository _repository = null!;
-    private readonly GatewayNodeId _nodeId = GatewayNodeId.New();
 
     public Task InitializeAsync()
     {
@@ -56,8 +55,8 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         var id = NewId();
         await CreateGatewayAsync(id);
 
-        await _repository.InitializeRegistrationAsync(id, _nodeId, CancellationToken.None);
-        var state = await _repository.GetAsync(id, _nodeId, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(id, CancellationToken.None);
+        var state = await _repository.GetAsync(id, CancellationToken.None);
 
         state!.ProtocolMode.Should().Be(GatewayProtocolMode.Legacy);
         state.RegistrationGeneration.Should().Be(1);
@@ -65,7 +64,6 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         var heartbeat = await _repository.RecordHeartbeatAsync(
             id,
-            _nodeId,
             RuntimeStatus.Active.Value,
             null,
             null,
@@ -74,6 +72,22 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         heartbeat.Accepted.Should().BeTrue();
         heartbeat.ProtocolMode.Should().Be(GatewayProtocolMode.Legacy);
+    }
+
+    [Fact]
+    public async Task DecommissionedGatewayCannotAcquireASession()
+    {
+        var id = NewId();
+        await CreateGatewayAsync(id);
+        await SetFingerprintAsync(id, "fingerprint");
+        await _database.HashSetAsync(
+            RedisKeyHelper.Gateway(id),
+            [new HashEntry("IsDecommissioned", "true")]);
+
+        var result = await AcquireAsync(id, 1, "nonce-1", "session-1");
+
+        result.Succeeded.Should().BeFalse();
+        result.RejectedCode.Should().Be("GATEWAY_DECOMMISSIONED");
     }
 
     [Fact]
@@ -91,7 +105,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         result.ProtocolMode.Should().Be(GatewayProtocolMode.SessionAware);
         result.LeaseExpiresAtUtc.Should().NotBeNull();
 
-        var state = await _repository.GetAsync(id, _nodeId, CancellationToken.None);
+        var state = await _repository.GetAsync(id, CancellationToken.None);
         state!.ProtocolMode.Should().Be(GatewayProtocolMode.SessionAware);
     }
 
@@ -119,7 +133,6 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         var legacy = await _repository.RecordHeartbeatAsync(
             id,
-            _nodeId,
             RuntimeStatus.Active.Value,
             null,
             null,
@@ -131,7 +144,6 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         var sessionAware = await _repository.RecordHeartbeatAsync(
             id,
-            _nodeId,
             RuntimeStatus.Active.Value,
             session.RegistrationGeneration,
             session.SessionId,
@@ -150,7 +162,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
         var now = await ServerUnixSecondsAsync();
         await _database.HashSetAsync(
-            RedisKeyHelper.GatewayNode(id, _nodeId),
+            RedisKeyHelper.Gateway(id),
             [new HashEntry("LeaseExpiresAtUnixSeconds", (now - 1).ToString(CultureInfo.InvariantCulture))]);
 
         var second = await AcquireAsync(id, 1, "nonce-2", "session-2");
@@ -169,14 +181,14 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         await SetFingerprintAsync(id, "fingerprint");
         await AcquireAsync(id, 1, "nonce-1", "session-1");
 
-        (await _repository.RegisterSecretAsync(id, _nodeId, "new-fingerprint", true, CancellationToken.None)).Should().BeTrue();
-        var afterRotation = await _repository.GetAsync(id, _nodeId, CancellationToken.None);
+        (await _repository.RegisterSecretAsync(id, "new-fingerprint", true, CancellationToken.None)).Should().BeTrue();
+        var afterRotation = await _repository.GetAsync(id, CancellationToken.None);
         afterRotation!.ProtocolMode.Should().Be(GatewayProtocolMode.SessionAware);
         afterRotation.RegistrationGeneration.Should().Be(1);
         afterRotation.ActiveSessionId.Should().BeNull();
 
-        (await _repository.RevokeSecretAsync(id, _nodeId, CancellationToken.None)).Should().BeTrue();
-        var afterRevoke = await _repository.GetAsync(id, _nodeId, CancellationToken.None);
+        (await _repository.RevokeSecretAsync(id, CancellationToken.None)).Should().BeTrue();
+        var afterRevoke = await _repository.GetAsync(id, CancellationToken.None);
         afterRevoke!.ProtocolMode.Should().Be(GatewayProtocolMode.SessionAware);
         afterRevoke.BootstrapFingerprint.Should().BeNull();
     }
@@ -204,7 +216,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         await AcquireAsync(id, 1, "nonce-1", "session-1");
 
         await _database.HashDeleteAsync(
-            RedisKeyHelper.GatewayNode(id, _nodeId),
+            RedisKeyHelper.Gateway(id),
             "ActiveSessionId");
 
         var replay = await AcquireAsync(id, 1, "nonce-1", "session-2");
@@ -288,7 +300,6 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         string sessionId) =>
         _repository.AcquireSessionAsync(
             id,
-            _nodeId,
             "fingerprint",
             generation,
             nonce,
@@ -297,7 +308,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
     private async Task CreateGatewayAsync(GatewayId id)
     {
-        var key = RedisKeyHelper.GatewayNode(id, _nodeId);
+        var key = RedisKeyHelper.Gateway(id);
         await _database.HashSetAsync(
             key,
             [
@@ -314,7 +325,7 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
 
     private Task SetFingerprintAsync(GatewayId id, string fingerprint) =>
         _database.HashSetAsync(
-            RedisKeyHelper.GatewayNode(id, _nodeId),
+            RedisKeyHelper.Gateway(id),
             [new HashEntry("BootstrapFingerprint", fingerprint)]);
 
     private async Task<long> ServerUnixSecondsAsync()

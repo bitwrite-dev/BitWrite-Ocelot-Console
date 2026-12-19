@@ -240,7 +240,7 @@ public class SnapshotCompositionWorkflowTests
             ocelotBuilder.Object,
             ConflictDetector(),
             ConsistencyValidator(),
-            Mock.Of<IOcelotCapabilityResolver>(),
+            Mock.Of<IOcelotFeatureResolver>(),
             canonicalizer.Object,
             systemSettings.Object,
             new IntegrityVerifierAdapter(),

@@ -23,7 +23,6 @@ namespace BitWrite.OcelotConsole.Gateway.Tests.Configuration;
 /// </remarks>
 public class GatewayRegistrarTests
 {
-    private const string TestNodeId = "11111111-1111-1111-1111-111111111111";
     private const string TestGatewayId = "0a1b2c3d-0000-4000-8000-000000000001";
     private readonly Dictionary<string, RedisValue> _store = new(StringComparer.Ordinal);
     private readonly Mock<IDatabase> _database = new();
@@ -70,7 +69,6 @@ public class GatewayRegistrarTests
         var configured = settings.ToDictionary(pair => pair.Key, pair => pair.Value);
         if (includeIdentityDefaults)
         {
-            configured.TryAdd("Gateway:NodeId", TestNodeId);
             configured.TryAdd("Gateway:GatewayId", TestGatewayId);
         }
 
@@ -85,13 +83,11 @@ public class GatewayRegistrarTests
     }
 
     [Theory]
-    [InlineData("Gateway:NodeId")]
     [InlineData("Gateway:GatewayId")]
     public void MissingIdentityConfiguration_IsRejected(string missingKey)
     {
         var settings = new Dictionary<string, string>
         {
-            ["Gateway:NodeId"] = TestNodeId,
             ["Gateway:GatewayId"] = TestGatewayId,
         };
         settings.Remove(missingKey);
@@ -104,7 +100,6 @@ public class GatewayRegistrarTests
     }
 
     [Theory]
-    [InlineData("Gateway:NodeId", "not-a-guid")]
     [InlineData("Gateway:GatewayId", "")]
     public void InvalidIdentityConfiguration_IsRejected(string key, string value)
     {
@@ -320,7 +315,6 @@ public class GatewayRegistrarTests
             string nodeName,
             string? description,
             string gatewayId,
-            string nodeId,
             CancellationToken cancellationToken)
         {
             if (RegistrationFailure is not null)
@@ -334,7 +328,6 @@ public class GatewayRegistrarTests
 
         public Task ReportStatusAsync(
             string gatewayId,
-            string nodeId,
             string status,
             CancellationToken cancellationToken)
         {
@@ -347,7 +340,6 @@ public class GatewayRegistrarTests
 
         public Task<GatewaySessionCredentials> AcquireSessionAsync(
             string gatewayId,
-            string nodeId,
             long registrationGeneration,
             string nonce,
             string sessionId,
@@ -361,7 +353,6 @@ public class GatewayRegistrarTests
 
         public Task ReportSessionStatusAsync(
             string gatewayId,
-            string nodeId,
             string status,
             GatewaySessionCredentials session,
             GatewayInventoryWire? inventory,

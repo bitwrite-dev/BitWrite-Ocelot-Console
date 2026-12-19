@@ -35,7 +35,7 @@ public class UpdateGatewayStatusCommandHandler
         var statusValue = command.Status.Value;
         RuntimeStatus? previousStatus = null;
 
-        if (_sessions is not null && command.GatewayNodeId is not null)
+        if (_sessions is not null)
         {
             if (command.HasSessionCredentials &&
                 (command.RegistrationGeneration is null ||
@@ -57,7 +57,6 @@ public class UpdateGatewayStatusCommandHandler
 
             var result = await _sessions.RecordHeartbeatAsync(
                 command.Id,
-                command.GatewayNodeId,
                 statusValue,
                 command.RegistrationGeneration,
                 command.SessionId,

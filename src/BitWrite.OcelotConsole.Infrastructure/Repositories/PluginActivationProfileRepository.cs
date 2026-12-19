@@ -47,7 +47,12 @@ public class RedisPluginActivationProfileRepository :
             ToPluginIds(document.ServiceRoutePluginOrder),
             document.IsDraft,
             DateTimeOffset.Parse(document.CreatedAt),
-            DateTimeOffset.Parse(document.UpdatedAt));
+            DateTimeOffset.Parse(document.UpdatedAt),
+            (document.GatewayPluginConfigurations ?? [])
+                .Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+                .Select(pair => new KeyValuePair<PluginId, string>(
+                    PluginId.From(pair.Key),
+                    pair.Value)));
     }
 
     public async Task MarkCapturedAsync(CancellationToken cancellationToken = default)
@@ -88,7 +93,10 @@ public class RedisPluginActivationProfileRepository :
             profile.ServiceRoutePluginOrder.Select(pluginId => pluginId.Value).ToList(),
             profile.IsDraft,
             profile.CreatedAt.ToString("O"),
-            profile.UpdatedAt.ToString("O"));
+            profile.UpdatedAt.ToString("O"),
+            profile.GatewayPluginConfigurations.ToDictionary(
+                pair => pair.Key.Value,
+                pair => pair.Value));
     }
 
     private static IEnumerable<PluginActivationBinding> ToBindings(
@@ -115,5 +123,6 @@ public class RedisPluginActivationProfileRepository :
         List<string>? ServiceRoutePluginOrder,
         bool IsDraft,
         string CreatedAt,
-        string UpdatedAt);
+        string UpdatedAt,
+        Dictionary<string, string>? GatewayPluginConfigurations = null);
 }

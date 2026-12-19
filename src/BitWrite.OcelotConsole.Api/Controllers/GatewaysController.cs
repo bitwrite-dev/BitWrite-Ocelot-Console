@@ -21,7 +21,6 @@ public class GatewaysController : BaseApiController
     private readonly AppGateway.UpdateGatewayStatusCommandHandler _updateGatewayStatusCommandHandler;
     private readonly AppGateway.DeleteGatewayCommandHandler _deleteGatewayCommandHandler;
     private readonly AppGateway.GetGatewayDeletionEligibilityQueryHandler _deletionEligibilityQueryHandler;
-    private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly AppGateway.RegisterGatewayBootstrapSecretCommandHandler _registerSecretHandler;
     private readonly AppGateway.RevokeGatewayBootstrapSecretCommandHandler _revokeSecretHandler;
     private readonly AppGateway.AcquireGatewaySessionCommandHandler _acquireSessionHandler;
@@ -34,7 +33,6 @@ public class GatewaysController : BaseApiController
         AppGateway.UpdateGatewayStatusCommandHandler updateGatewayStatusCommandHandler,
         AppGateway.DeleteGatewayCommandHandler deleteGatewayCommandHandler,
         AppGateway.GetGatewayDeletionEligibilityQueryHandler deletionEligibilityQueryHandler,
-        IRuntimeInstanceRepository runtimeInstanceRepository,
         AppGateway.RegisterGatewayBootstrapSecretCommandHandler registerSecretHandler,
         AppGateway.RevokeGatewayBootstrapSecretCommandHandler revokeSecretHandler,
         AppGateway.AcquireGatewaySessionCommandHandler acquireSessionHandler)
@@ -46,7 +44,6 @@ public class GatewaysController : BaseApiController
         _updateGatewayStatusCommandHandler = updateGatewayStatusCommandHandler;
         _deleteGatewayCommandHandler = deleteGatewayCommandHandler;
         _deletionEligibilityQueryHandler = deletionEligibilityQueryHandler;
-        _runtimeInstanceRepository = runtimeInstanceRepository;
         _registerSecretHandler = registerSecretHandler;
         _revokeSecretHandler = revokeSecretHandler;
         _acquireSessionHandler = acquireSessionHandler;
@@ -108,9 +105,6 @@ public class GatewaysController : BaseApiController
                 request.Name,
                 request.Description,
                 User.Identity?.Name ?? "system",
-                GatewayNodeId: string.IsNullOrWhiteSpace(request.NodeId)
-                    ? null
-                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId),
                 GatewayId: string.IsNullOrWhiteSpace(request.GatewayId)
                     ? null
                     : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayId.From(request.GatewayId)
@@ -148,12 +142,11 @@ public class GatewaysController : BaseApiController
     }
 
     /// <summary>
-    /// Removes a gateway that has never been a publication target.
+    /// Decommissions one Gateway Node identity.
     /// </summary>
     /// <remarks>
-    /// Refused once a publication has been addressed to it, since the publication
-    /// history is keyed by gateway id. The gateway is not deadlocked by then — it
-    /// is simply history, and history is not deletable.
+    /// The record and history are retained. A decommissioned Node cannot register,
+    /// acquire a session, or activate again.
     /// </remarks>
     [HttpDelete("{id}")]
     [Authorize(Policy = "perm:gateways.manage")]
@@ -165,11 +158,6 @@ public class GatewaysController : BaseApiController
                 new AppGateway.DeleteGatewayCommand(
                     GatewayId.From(id),
                     User.Identity?.Name ?? "system"));
-
-            // Also remove the runtime instance so the Overview page stops
-            // showing this gateway in the Gateway state section.
-            var gatewayId = GatewayId.From(id);
-            await _runtimeInstanceRepository.DeleteAsync(gatewayId);
 
             return deleted ? NoContent() : NotFound();
         }
@@ -231,10 +219,7 @@ public class GatewaysController : BaseApiController
                         request.InventorySequence.Value,
                         request.InventoryCollectedAtUtc.Value,
                         ReadDiagnosticCodes(request.Inventory.Value)),
-                InventoryIsInvalid(request),
-                string.IsNullOrWhiteSpace(request.NodeId)
-                    ? null
-                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId)
+                InventoryIsInvalid(request)
             );
 
             var result = await _updateGatewayStatusCommandHandler.HandleAsync(command);
@@ -258,7 +243,6 @@ public class GatewaysController : BaseApiController
             await _registerSecretHandler.HandleAsync(
                 new AppGateway.RegisterGatewayBootstrapSecretCommand(
                     GatewayId.From(id),
-                    BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId),
                     request.Secret,
                     request.Rotate,
                     User.Identity?.Name ?? "system"));
@@ -273,16 +257,13 @@ public class GatewaysController : BaseApiController
 
     [HttpDelete("{id}/bootstrap-secret")]
     [Authorize(Policy = "perm:gateways.manage")]
-    public async Task<IActionResult> RevokeBootstrapSecret(
-        string id,
-        [FromQuery] string nodeId)
+    public async Task<IActionResult> RevokeBootstrapSecret(string id)
     {
         try
         {
             await _revokeSecretHandler.HandleAsync(
                 new AppGateway.RevokeGatewayBootstrapSecretCommand(
                     GatewayId.From(id),
-                    BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(nodeId),
                     User.Identity?.Name ?? "system"));
 
             return NoContent();
@@ -310,7 +291,6 @@ public class GatewaysController : BaseApiController
             var result = await _acquireSessionHandler.HandleAsync(
                 new AppGateway.AcquireGatewaySessionCommand(
                     GatewayId.From(id),
-                    BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayNodeId.From(request.NodeId),
                     secret,
                     request.RegistrationGeneration,
                     request.Nonce,

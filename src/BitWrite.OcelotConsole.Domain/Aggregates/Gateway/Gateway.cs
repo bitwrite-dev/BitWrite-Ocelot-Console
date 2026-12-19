@@ -13,7 +13,6 @@ namespace BitWrite.OcelotConsole.Domain.Aggregates.Gateway;
 public class Gateway
 {
     private readonly List<DomainEvent> _domainEvents = new();
-    private readonly Dictionary<PluginId, string> _pluginConfigurations = new();
 
     public GatewayId Id { get; private set; } = null!;
     public string Name { get; private set; } = string.Empty;
@@ -24,9 +23,8 @@ public class Gateway
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? LastHeartbeat { get; private set; }
-
-    public IReadOnlyDictionary<PluginId, string> PluginConfigurations =>
-        _pluginConfigurations;
+    public bool IsDecommissioned { get; private set; }
+    public DateTimeOffset? DecommissionedAt { get; private set; }
 
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
@@ -89,12 +87,13 @@ public class Gateway
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
         DateTimeOffset? lastHeartbeat = null,
-        IReadOnlyDictionary<PluginId, string>? pluginConfigurations = null)
+        bool isDecommissioned = false,
+        DateTimeOffset? decommissionedAt = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new DomainException("Gateway name cannot be empty", "INVALID_GATEWAY_NAME");
 
-        var gateway = new Gateway
+        return new Gateway
         {
             Id = id,
             Name = name.Trim(),
@@ -103,16 +102,10 @@ public class Gateway
             Environment = environment,
             CreatedAt = createdAt,
             UpdatedAt = updatedAt,
-            LastHeartbeat = lastHeartbeat
+            LastHeartbeat = lastHeartbeat,
+            IsDecommissioned = isDecommissioned,
+            DecommissionedAt = decommissionedAt
         };
-
-        foreach (var pair in pluginConfigurations ?? new Dictionary<PluginId, string>())
-        {
-            if (!string.IsNullOrWhiteSpace(pair.Value))
-                gateway._pluginConfigurations[pair.Key] = pair.Value;
-        }
-
-        return gateway;
     }
 
     /// <summary>
@@ -137,34 +130,23 @@ public class Gateway
     }
 
     /// <summary>
-    /// Gets the desired Gateway-scope configuration for one Plugin.
-    /// </summary>
-    public string? GetPluginConfiguration(PluginId pluginId) =>
-        _pluginConfigurations.TryGetValue(pluginId, out var configuration)
-            ? configuration
-            : null;
-
-    /// <summary>
-    /// Sets the desired Gateway-scope configuration for one Plugin.
+    /// Permanently retires this Gateway Node identity.
     /// </summary>
     /// <remarks>
-    /// This is desired configuration for the logical Gateway deployment, not a
-    /// per-Node setting and not package presence. A blank value removes it.
+    /// The record and audit history are retained. A decommissioned identity
+    /// cannot register again, acquire a session, or activate a Release.
     /// </remarks>
-    public void SetPluginConfiguration(
-        PluginId pluginId,
-        string? configuration,
-        string correlationId = "")
+    public void Decommission(string correlationId = "")
     {
-        if (pluginId is null)
-            throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
+        if (IsDecommissioned)
+            return;
 
-        if (string.IsNullOrWhiteSpace(configuration))
-            _pluginConfigurations.Remove(pluginId);
-        else
-            _pluginConfigurations[pluginId] = configuration;
+        IsDecommissioned = true;
+        DecommissionedAt = DateTimeOffset.UtcNow;
+        UpdatedAt = DecommissionedAt.Value;
+        Status = RuntimeStatus.Disconnected;
 
-        UpdatedAt = DateTimeOffset.UtcNow;
+        AddDomainEvent(new GatewayDecommissioned(Id));
     }
 
     /// <summary>
@@ -227,40 +209,6 @@ public class Gateway
     {
         Description = description?.Trim();
         UpdatedAt = DateTimeOffset.UtcNow;
-    }
-
-    /// <summary>
-    /// Marks the gateway for removal.
-    /// </summary>
-    /// <remarks>
-    /// Deletion is refused once a publication has been addressed to this
-    /// gateway, because <c>Publication.GatewayStates</c> is keyed by
-    /// <see cref="GatewayId"/> and the history would refer to a gateway that no
-    /// longer exists. The check is on the caller because the aggregate cannot see
-    /// publications.
-    /// <para>
-    /// The refusal lives here rather than in a use case so there is no other way
-    /// to reach a deletion — this aggregate had no delete at all, and the
-    /// repository method that would have removed one was never called.
-    /// </para>
-    /// </remarks>
-    /// <param name="hasBeenPublishedTo">
-    /// True when any publication has carried this gateway's id.
-    /// </param>
-    /// <exception cref="DomainException">
-    /// When the gateway has already been a publication target.
-    /// </exception>
-    public void Delete(bool hasBeenPublishedTo, string correlationId = "")
-    {
-        if (hasBeenPublishedTo)
-        {
-            throw new DomainException(
-                "A gateway that has been published to cannot be deleted, because publication history refers to it",
-                "GATEWAY_HAS_PUBLICATION_HISTORY");
-        }
-
-        UpdatedAt = DateTimeOffset.UtcNow;
-        AddDomainEvent(new GatewayDeleted(Id, Name));
     }
 
     /// <summary>

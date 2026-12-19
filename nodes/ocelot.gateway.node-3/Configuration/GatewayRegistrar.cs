@@ -38,7 +38,6 @@ public sealed class GatewayRegistrar : BackgroundService
     private readonly IConfiguration _configuration;
     private readonly ILogger<GatewayRegistrar> _logger;
     private readonly string? _bootstrapSecret;
-    private readonly string _nodeId;
     private readonly string _gatewayId;
     private readonly string _nonce = Guid.NewGuid().ToString("N");
     private readonly IRuntimePluginInventoryCollector? _inventoryCollector;
@@ -59,15 +58,6 @@ public sealed class GatewayRegistrar : BackgroundService
         _configuration = configuration;
         _logger = logger;
         _bootstrapSecret = configuration["Gateway:BootstrapSecret"];
-        var configuredNodeId = configuration["Gateway:NodeId"];
-        if (!Guid.TryParse(configuredNodeId, out _))
-        {
-            throw new InvalidOperationException(
-                "Gateway:NodeId must be a stable provisioned GUID.");
-        }
-
-        _nodeId = configuredNodeId!;
-
         var configuredGatewayId = configuration["Gateway:GatewayId"];
         if (!Guid.TryParse(configuredGatewayId, out var gatewayGuid) || gatewayGuid == Guid.Empty)
         {
@@ -169,7 +159,6 @@ public sealed class GatewayRegistrar : BackgroundService
         {
             await _controlPlane.ReportStatusAsync(
                 gatewayId,
-                _nodeId,
                 "Active",
                 cancellationToken);
             return;
@@ -179,7 +168,6 @@ public sealed class GatewayRegistrar : BackgroundService
         {
             _session = await _controlPlane.AcquireSessionAsync(
                 gatewayId,
-                _nodeId,
                 1,
                 _nonce,
                 Guid.NewGuid().ToString("N"),
@@ -193,7 +181,6 @@ public sealed class GatewayRegistrar : BackgroundService
         {
             await _controlPlane.ReportSessionStatusAsync(
                 gatewayId,
-                _nodeId,
                 "Active",
                 _session,
                 inventory,
@@ -290,7 +277,6 @@ public sealed class GatewayRegistrar : BackgroundService
             nodeName,
             $"Registered by the node itself, serving {_environment.KeySegment}",
             _gatewayId,
-            _nodeId,
             cancellationToken);
 
         // Double-check: another gateway might have been registered with the same

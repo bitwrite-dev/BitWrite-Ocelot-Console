@@ -28,6 +28,7 @@ public class PluginActivationProfile
     private readonly List<PluginActivationBinding> _gatewayBindings = new();
     private readonly List<PluginId> _gatewayPluginOrder = new();
     private readonly List<PluginId> _serviceRoutePluginOrder = new();
+    private readonly Dictionary<PluginId, string> _gatewayPluginConfigurations = new();
 
     /// <summary>
     /// Explicit activation at the Global root scope.
@@ -48,6 +49,17 @@ public class PluginActivationProfile
     /// The one shared administrator-maintained order of ServiceRoute Plugins.
     /// </summary>
     public IReadOnlyList<PluginId> ServiceRoutePluginOrder => _serviceRoutePluginOrder.AsReadOnly();
+
+    /// <summary>
+    /// Environment-wide Gateway-scope configuration, keyed by Plugin.
+    /// </summary>
+    /// <remarks>
+    /// This is desired configuration for the Environment, not per-Gateway
+    /// override state and not Runtime observation. It is independent of
+    /// Activation.
+    /// </remarks>
+    public IReadOnlyDictionary<PluginId, string> GatewayPluginConfigurations =>
+        _gatewayPluginConfigurations;
 
     /// <summary>
     /// Whether this profile has changed since a snapshot last captured it.
@@ -81,7 +93,8 @@ public class PluginActivationProfile
         IEnumerable<PluginId>? serviceRoutePluginOrder,
         bool isDraft,
         DateTimeOffset createdAt,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        IEnumerable<KeyValuePair<PluginId, string>>? gatewayPluginConfigurations = null)
     {
         var profile = new PluginActivationProfile
         {
@@ -106,6 +119,12 @@ public class PluginActivationProfile
 
         profile._gatewayPluginOrder.AddRange(ValidateOrder(gatewayPluginOrder, "Gateway"));
         profile._serviceRoutePluginOrder.AddRange(ValidateOrder(serviceRoutePluginOrder, "ServiceRoute"));
+
+        foreach (var pair in gatewayPluginConfigurations ?? [])
+        {
+            if (pair.Key is not null && !string.IsNullOrWhiteSpace(pair.Value))
+                profile._gatewayPluginConfigurations[pair.Key] = pair.Value;
+        }
 
         return profile;
     }
@@ -154,6 +173,28 @@ public class PluginActivationProfile
     public PluginActivationBinding? Find(PluginActivationScope scope, PluginId pluginId) =>
         BindingsFor(scope).FirstOrDefault(binding =>
             string.Equals(binding.PluginId.Value, pluginId.Value, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Sets the Environment-wide Gateway-scope configuration for one Plugin.
+    /// </summary>
+    public void SetGatewayPluginConfiguration(PluginId pluginId, string? configuration)
+    {
+        if (pluginId is null)
+            throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
+
+        if (string.IsNullOrWhiteSpace(configuration))
+            _gatewayPluginConfigurations.Remove(pluginId);
+        else
+            _gatewayPluginConfigurations[pluginId] = configuration;
+
+        MarkDirty();
+    }
+
+    /// <summary>The Environment-wide Gateway-scope configuration for one Plugin.</summary>
+    public string? GetGatewayPluginConfiguration(PluginId pluginId) =>
+        _gatewayPluginConfigurations.TryGetValue(pluginId, out var configuration)
+            ? configuration
+            : null;
 
     public void SetGatewayPluginOrder(IReadOnlyList<PluginId>? order)
     {

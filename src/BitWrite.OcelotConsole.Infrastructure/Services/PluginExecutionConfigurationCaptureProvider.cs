@@ -34,7 +34,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
     private readonly IPluginRepository _pluginRepository;
     private readonly IPluginActivationProfileRepository _activationProfileRepository;
     private readonly IConfigurationPluginCatalog _pluginCatalog;
-    private readonly IGatewayRepository _gatewayRepository;
+    private readonly IEnvironmentContext _environmentContext;
     private readonly IConfigurationRevisionStore _revisionStore;
 
     public PluginExecutionConfigurationCaptureProvider(
@@ -43,7 +43,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         IPluginRepository pluginRepository,
         IPluginActivationProfileRepository activationProfileRepository,
         IConfigurationPluginCatalog pluginCatalog,
-        IGatewayRepository gatewayRepository,
+        IEnvironmentContext environmentContext,
         IConfigurationRevisionStore revisionStore)
     {
         _routeRepository = routeRepository;
@@ -51,7 +51,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         _pluginRepository = pluginRepository;
         _activationProfileRepository = activationProfileRepository;
         _pluginCatalog = pluginCatalog;
-        _gatewayRepository = gatewayRepository;
+        _environmentContext = environmentContext;
         _revisionStore = revisionStore;
     }
 
@@ -69,7 +69,6 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             var services = await _serviceRepository.GetAllAsync(cancellationToken);
             var installedPlugins = await _pluginRepository.GetAllAsync(cancellationToken);
             var activationProfile = await _activationProfileRepository.GetAsync(cancellationToken);
-            var gateway = await ResolveGatewayAsync(cancellationToken);
 
             var r1 = await _revisionStore.GetCurrentAsync(cancellationToken);
 
@@ -78,7 +77,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                 return new PluginExecutionConfigurationCapture
                 {
                     SourceRevision = r0.ToString(),
-                    GatewayDeploymentId = gateway.Id.Value.ToString(),
+                    GatewayDeploymentId = _environmentContext.Current.Value,
                     ActivationProfile = activationProfile,
                     Routes = Array.AsReadOnly(routes
                         .Select(route => new CapturedRoute(
@@ -91,7 +90,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                             service.Id.Value.ToString(),
                             Array.AsReadOnly(service.PluginBindings.ToArray())))
                         .ToArray()),
-                    Plugins = BuildCapturedPlugins(installedPlugins, gateway),
+                    Plugins = BuildCapturedPlugins(installedPlugins, activationProfile),
                 };
             }
         }
@@ -99,24 +98,9 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         throw new ConfigurationRevisionChangedException(MaxAttempts);
     }
 
-    private async Task<Domain.Aggregates.Gateway.Gateway> ResolveGatewayAsync(
-        CancellationToken cancellationToken)
-    {
-        var gateways = await _gatewayRepository.GetAllAsync(cancellationToken);
-
-        return gateways.Count switch
-        {
-            1 => gateways[0],
-            0 => throw new InvalidOperationException(
-                "No Gateway is registered, so the execution plan has no deployment identity."),
-            _ => throw new InvalidOperationException(
-                "More than one Gateway is registered; the managed Gateway deployment is ambiguous."),
-        };
-    }
-
     private IReadOnlyList<CapturedPlugin> BuildCapturedPlugins(
         IEnumerable<Domain.Aggregates.Plugin.Plugin> registered,
-        Domain.Aggregates.Gateway.Gateway gateway)
+        PluginActivationProfile activationProfile)
     {
         var captured = new List<CapturedPlugin>();
 
@@ -132,7 +116,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                     : PluginGroup.ServiceRoute,
                 metadata.Version,
                 metadata.PackageDigest,
-                gateway.GetPluginConfiguration(plugin.Id),
+                activationProfile.GetGatewayPluginConfiguration(plugin.Id),
                 implementation?.GetSchema(ConfigurationScope.Route),
                 implementation?.GetSchema(ConfigurationScope.Service),
                 implementation?.GetSchema(ConfigurationScope.Gateway),

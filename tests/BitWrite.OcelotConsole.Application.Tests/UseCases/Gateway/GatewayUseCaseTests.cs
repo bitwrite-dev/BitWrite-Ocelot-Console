@@ -60,10 +60,9 @@ public class RegisterGatewayCommandHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_ExistingLogicalGateway_InitializesANewNode()
+    public async Task HandleAsync_ExistingGateway_InitializesItsSession()
     {
         var existing = DomainGateway.Register("Test Gateway");
-        var nodeId = GatewayNodeId.New();
         _mockRepository.Setup(repository => repository.GetByNameAsync(
                 "Test Gateway",
                 It.IsAny<CancellationToken>()))
@@ -71,7 +70,6 @@ public class RegisterGatewayCommandHandlerTests
         var sessions = new Mock<IGatewaySessionRepository>();
         sessions.Setup(repository => repository.InitializeRegistrationAsync(
                 existing.Id,
-                nodeId,
                 It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         var handler = new RegisterGatewayCommandHandler(
@@ -81,15 +79,35 @@ public class RegisterGatewayCommandHandlerTests
             sessions.Object);
 
         await handler.HandleAsync(new RegisterGatewayCommand(
-            "Test Gateway", null, "test-user", GatewayNodeId: nodeId));
+            "Test Gateway", null, "test-user"));
 
         sessions.Verify(repository => repository.InitializeRegistrationAsync(
             existing.Id,
-            nodeId,
             It.IsAny<CancellationToken>()), Times.Once);
         _mockRepository.Verify(repository => repository.AddAsync(
             It.IsAny<DomainGateway>(),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleAsync_DecommissionedGatewayCannotRegisterAgain()
+    {
+        var existing = DomainGateway.Register("Test Gateway");
+        existing.Decommission();
+        _mockRepository.Setup(repository => repository.GetByNameAsync(
+                "Test Gateway",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        var handler = new RegisterGatewayCommandHandler(
+            _mockRepository.Object,
+            _mockRuntimeInstanceRepository.Object,
+            _mockEventDispatcher.Object);
+
+        var act = () => handler.HandleAsync(new RegisterGatewayCommand(
+            "Test Gateway", null, "test-user"));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("GATEWAY_DECOMMISSIONED");
     }
 
     [Fact]

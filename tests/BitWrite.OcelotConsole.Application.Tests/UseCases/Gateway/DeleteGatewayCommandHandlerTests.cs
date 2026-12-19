@@ -18,7 +18,6 @@ namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Gateway;
 public class DeleteGatewayCommandHandlerTests
 {
     private readonly Mock<IGatewayRepository> _gateways = new();
-    private readonly Mock<IPublicationRepository> _publications = new();
     private readonly Mock<IDomainEventDispatcher> _events = new();
     private readonly DeleteGatewayCommandHandler _handler;
 
@@ -27,11 +26,11 @@ public class DeleteGatewayCommandHandlerTests
         _events.Setup(d => d.DispatchAsync(
                 It.IsAny<DomainEvent>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
-        _gateways.Setup(g => g.DeleteAsync(It.IsAny<GatewayId>(), It.IsAny<CancellationToken>()))
+        _gateways.Setup(g => g.UpdateAsync(It.IsAny<DomainGateway>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
         _handler = new DeleteGatewayCommandHandler(
-            _gateways.Object, _publications.Object, _events.Object);
+            _gateways.Object, _events.Object);
     }
 
     private static DomainGateway RegisteredGateway()
@@ -45,56 +44,32 @@ public class DeleteGatewayCommandHandlerTests
         _gateways.Setup(g => g.GetAsync(gateway.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(gateway);
 
-    private void NoPublicationHistory() =>
-        _publications.Setup(p => p.HasGatewayBeenPublishedToAsync(
-                It.IsAny<GatewayId>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
     [Fact]
-    public async Task ShouldDelete_GatewayThatWasNeverPublishedTo()
+    public async Task ShouldDecommissionTheGatewayAndRetainItsRecord()
     {
         var gateway = RegisteredGateway();
         Store(gateway);
-        NoPublicationHistory();
 
         var result = await _handler.HandleAsync(
             new DeleteGatewayCommand(gateway.Id, "admin"));
 
         result.Should().BeTrue();
-        _gateways.Verify(g => g.DeleteAsync(gateway.Id, It.IsAny<CancellationToken>()), Times.Once);
+        gateway.IsDecommissioned.Should().BeTrue();
+        _gateways.Verify(g => g.UpdateAsync(gateway, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task ShouldRaiseTheDeletionEvent()
+    public async Task ShouldRaiseTheDecommissionEvent()
     {
         var gateway = RegisteredGateway();
         Store(gateway);
-        NoPublicationHistory();
 
         await _handler.HandleAsync(new DeleteGatewayCommand(gateway.Id, "admin"));
 
         _events.Verify(d => d.DispatchAsync(
-            It.Is<DomainEvent>(e => e is GatewayDeleted), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<DomainEvent>(e => e is GatewayDecommissioned), It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(d => d.DispatchAsync(
             It.Is<DomainEvent>(e => e is AuditRecorded), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task ShouldRefuse_GatewayThatHasBeenPublishedTo()
-    {
-        var gateway = RegisteredGateway();
-        Store(gateway);
-        _publications.Setup(p => p.HasGatewayBeenPublishedToAsync(
-                gateway.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
-        var act = () => _handler.HandleAsync(new DeleteGatewayCommand(gateway.Id, "admin"));
-
-        await act.Should().ThrowAsync<DomainException>();
-        // The refusal has to happen before the repository is reached, or the
-        // history would be left pointing at something that no longer exists.
-        _gateways.Verify(g => g.DeleteAsync(
-            It.IsAny<GatewayId>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -109,29 +84,6 @@ public class DeleteGatewayCommandHandlerTests
         result.Should().BeFalse();
         _gateways.Verify(g => g.DeleteAsync(
             It.IsAny<GatewayId>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public void TheAggregate_ShouldRefuseDeletion_WhenToldItHasHistory()
-    {
-        // The rule is on the aggregate, so no caller can bypass it by not asking.
-        var gateway = RegisteredGateway();
-
-        var act = () => gateway.Delete(hasBeenPublishedTo: true);
-
-        act.Should().Throw<DomainException>()
-            .Which.ErrorCode.Should().Be("GATEWAY_HAS_PUBLICATION_HISTORY");
-    }
-
-    [Fact]
-    public void TheAggregate_ShouldAllowDeletion_WhenItHasNoHistory()
-    {
-        var gateway = RegisteredGateway();
-
-        gateway.Delete(hasBeenPublishedTo: false);
-
-        gateway.DomainEvents.Should().ContainSingle()
-            .Which.Should().BeOfType<GatewayDeleted>();
     }
 
     [Fact]

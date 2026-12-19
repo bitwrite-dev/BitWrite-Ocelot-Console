@@ -24,21 +24,12 @@ public sealed class GatewayInventoryReadService : IGatewayInventoryReadService
         _database = connectionMultiplexer.GetDatabase();
     }
 
-    public async Task<IReadOnlyList<GatewayNodeId>> GetNodeIdsAsync(
-        GatewayId gatewayId,
-        CancellationToken cancellationToken)
-    {
-        var ids = await _database.SetMembersAsync(RedisKeyHelper.GatewayNodesIndex(gatewayId));
-        return ids.Select(id => GatewayNodeId.From(id.ToString())).ToArray();
-    }
-
     public async Task<GatewayInventoryReadModel?> GetAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken)
     {
         var entries = await _database.HashGetAllAsync(
-            RedisKeyHelper.GatewayNode(gatewayId, gatewayNodeId));
+            RedisKeyHelper.Gateway(gatewayId));
         if (entries.Length == 0)
         {
             return null;
@@ -84,7 +75,6 @@ public sealed class GatewayInventoryReadService : IGatewayInventoryReadService
 
         return new GatewayInventoryReadModel(
             gatewayId,
-            gatewayNodeId,
             Read(fields, "ActiveSessionId") ?? string.Empty,
             Read(fields, "ProtocolMode") ?? "Legacy",
             outcome,

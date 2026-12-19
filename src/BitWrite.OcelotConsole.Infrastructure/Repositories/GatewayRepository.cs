@@ -1,4 +1,3 @@
-using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -12,6 +11,15 @@ namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 
 public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
 {
+    private const string AddGatewayScript = """
+        local existing = redis.call('GET', KEYS[1])
+        if existing and existing ~= ARGV[1] then return 0 end
+        redis.call('HSET', KEYS[2], unpack(ARGV, 2))
+        redis.call('SADD', KEYS[3], ARGV[1])
+        redis.call('SET', KEYS[1], ARGV[1])
+        return 1
+        """;
+
     public RedisGatewayRepository(IConnectionMultiplexer connectionMultiplexer, IEnvironmentContext environmentContext)
         : base(connectionMultiplexer, environmentContext)
     {
@@ -69,20 +77,8 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             ParseTimestamp(GetEntry(entries, "CreatedAt")),
             ParseTimestamp(GetEntry(entries, "UpdatedAt")),
             ParseNullableTimestamp(GetEntry(entries, "LastHeartbeat")),
-            ParsePluginConfigurations(GetEntry(entries, "PluginConfigurations")));
-    }
-
-    private static IReadOnlyDictionary<PluginId, string> ParsePluginConfigurations(string json)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-            return new Dictionary<PluginId, string>();
-
-        var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
-            ?? new Dictionary<string, string>();
-
-        return stored
-            .Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
-            .ToDictionary(pair => PluginId.From(pair.Key), pair => pair.Value);
+            string.Equals(GetEntry(entries, "IsDecommissioned"), "true", StringComparison.OrdinalIgnoreCase),
+            ParseNullableTimestamp(GetEntry(entries, "DecommissionedAt")));
     }
 
     public async Task<List<GatewayAggregate>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -129,17 +125,27 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             gateway.LastHeartbeat.HasValue
                 ? new("LastHeartbeat", gateway.LastHeartbeat.Value.ToString("O"))
                 : new("LastHeartbeat", string.Empty),
-            new(
-                "PluginConfigurations",
-                JsonSerializer.Serialize(gateway.PluginConfigurations.ToDictionary(
-                    pair => pair.Key.Value,
-                    pair => pair.Value))),
+            new("IsDecommissioned", gateway.IsDecommissioned.ToString()),
+            new("DecommissionedAt", gateway.DecommissionedAt?.ToString("O") ?? string.Empty),
         };
 
-        await SetHashAsync(key, entries);
-        await SetAddAsync(
-            RedisKeyHelper.IndexGateways(gateway.Environment),
-            gateway.Id.Value.ToString());
+        var arguments = new List<RedisValue> { gateway.Id.Value.ToString() };
+        arguments.AddRange(entries.SelectMany(entry => new[] { entry.Name, entry.Value }));
+
+        var added = await Database.ScriptEvaluateAsync(
+            AddGatewayScript,
+            [
+                RedisKeyHelper.GatewayName(gateway.Environment, gateway.Name),
+                key,
+                RedisKeyHelper.IndexGateways(gateway.Environment),
+            ],
+            arguments.ToArray());
+
+        if ((long)added != 1)
+        {
+            throw new InvalidOperationException(
+                $"Gateway name '{gateway.Name}' is already registered in environment '{gateway.Environment}'.");
+        }
     }
 
     public async Task UpdateAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default)

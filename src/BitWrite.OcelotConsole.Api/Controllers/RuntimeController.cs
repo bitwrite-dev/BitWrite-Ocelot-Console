@@ -180,11 +180,11 @@ public class RuntimeController : BaseApiController
         }
     }
 
-    private static List<ApiDtos.GatewayInventoryResponse> MapInventories(
-        IReadOnlyList<AppRuntime.GatewayInventoryReadModel> inventories) =>
-        inventories.Select(inventory =>
-            new ApiDtos.GatewayInventoryResponse(
-                inventory.GatewayNodeId.Value.ToString(),
+    private static ApiDtos.GatewayInventoryResponse? MapInventory(
+        AppRuntime.GatewayInventoryReadModel? inventory) =>
+        inventory is null
+            ? null
+            : new ApiDtos.GatewayInventoryResponse(
                 inventory.SessionId,
                 inventory.ProtocolMode,
                 inventory.CollectionOutcome,
@@ -211,7 +211,7 @@ public class RuntimeController : BaseApiController
                 inventory.LastAcceptedInventory,
                 inventory.LastCompleteInventory,
                 inventory.LastCollectionAttempt,
-                inventory.DiagnosticCodes.ToList())).ToList();
+                inventory.DiagnosticCodes.ToList());
 
     private static ApiDtos.RuntimeStatusResponse MapToResponse(AppRuntime.RuntimeStatusResponse runtime)
     {
@@ -226,7 +226,7 @@ public class RuntimeController : BaseApiController
             runtime.LastConfigApplied,
             runtime.RuntimeInfo.ToDictionary(k => k.Key, v => v.Value),
             runtime.ActiveRoutes.ToList(),
-            MapInventories(runtime.Inventories)
+            MapInventory(runtime.Inventory)
         );
     }
 
@@ -243,7 +243,7 @@ public class RuntimeController : BaseApiController
             runtime.LastConfigApplied,
             runtime.RuntimeInfo.ToDictionary(k => k.Key, v => v.Value),
             runtime.ActiveRoutes.ToList(),
-            MapInventories(runtime.Inventories)
+            MapInventory(runtime.Inventory)
         );
     }
 }

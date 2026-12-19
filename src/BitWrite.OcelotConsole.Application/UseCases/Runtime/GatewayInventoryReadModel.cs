@@ -33,7 +33,6 @@ public sealed record GatewayPluginObservation(
 
 public sealed record GatewayInventoryReadModel(
     GatewayId GatewayId,
-    GatewayNodeId GatewayNodeId,
     string SessionId,
     string ProtocolMode,
     string? CollectionOutcome,
@@ -58,39 +57,10 @@ public sealed record GatewayInventoryReadModel(
 /// </summary>
 public interface IGatewayInventoryReadService
 {
-    /// <summary>Lists provisioned Nodes under one logical Gateway.</summary>
-    Task<IReadOnlyList<GatewayNodeId>> GetNodeIdsAsync(
-        GatewayId gatewayId,
-        CancellationToken cancellationToken);
-
     /// <summary>
     /// Gets the latest inventory observation for one Gateway Node.
     /// </summary>
     Task<GatewayInventoryReadModel?> GetAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken);
-}
-
-public static class GatewayInventoryReadExtensions
-{
-    public static async Task<IReadOnlyList<GatewayInventoryReadModel>> ReadAllAsync(
-        this IGatewayInventoryReadService service,
-        GatewayId gatewayId,
-        CancellationToken cancellationToken)
-    {
-        var nodeIds = await service.GetNodeIdsAsync(gatewayId, cancellationToken);
-        var inventories = new List<GatewayInventoryReadModel>(nodeIds.Count);
-
-        foreach (var nodeId in nodeIds)
-        {
-            var inventory = await service.GetAsync(gatewayId, nodeId, cancellationToken);
-            if (inventory is not null)
-            {
-                inventories.Add(inventory);
-            }
-        }
-
-        return inventories;
-    }
 }

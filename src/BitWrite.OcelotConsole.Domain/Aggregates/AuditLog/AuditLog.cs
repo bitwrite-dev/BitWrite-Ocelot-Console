@@ -154,6 +154,7 @@ public class AuditLog
             Events.ServiceHostRemoved e => $"{e.ServiceId.Value}:{e.Host}:{e.Port}",
             Events.GatewayRegistered e => e.GatewayId.Value.ToString(),
             Events.GatewayUpdated e => e.GatewayId.Value.ToString(),
+            Events.GatewayDecommissioned e => e.GatewayId.Value.ToString(),
             Events.GatewayStatusChanged e => e.GatewayId.Value.ToString(),
             Events.GatewayConfigurationApplied e => e.GatewayId.Value.ToString(),
             Events.GatewaySynchronizationFailed e => e.GatewayId.Value.ToString(),
@@ -187,6 +188,7 @@ public class AuditLog
             Events.ServiceCreated or Events.ServiceUpdated or Events.ServiceDeleted
                 or Events.ServiceHostAdded or Events.ServiceHostRemoved => "Service",
             Events.GatewayRegistered or Events.GatewayUpdated or Events.GatewayStatusChanged
+                or Events.GatewayDecommissioned
                 or Events.GatewayConfigurationApplied or Events.GatewaySynchronizationFailed => "Gateway",
             Events.GlobalConfigurationUpdated => "GlobalConfiguration",
             Events.SnapshotCreated or Events.SnapshotValidated or Events.SnapshotArchived

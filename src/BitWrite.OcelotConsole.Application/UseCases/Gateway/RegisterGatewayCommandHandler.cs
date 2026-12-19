@@ -43,6 +43,13 @@ public class RegisterGatewayCommandHandler
             var byId = await _gatewayRepository.GetAsync(requestedId, cancellationToken);
             if (byId is not null)
             {
+                if (byId.IsDecommissioned)
+                {
+                    throw new DomainException(
+                        $"Gateway {requestedId} has been decommissioned and cannot register again.",
+                        "GATEWAY_DECOMMISSIONED");
+                }
+
                 if (byId.Environment != environment)
                 {
                     throw new DomainException(
@@ -50,7 +57,7 @@ public class RegisterGatewayCommandHandler
                         "GATEWAY_ENVIRONMENT_MISMATCH");
                 }
 
-                await InitializeNodeAsync(byId.Id, command.GatewayNodeId, cancellationToken);
+                await InitializeSessionAsync(byId.Id, cancellationToken);
                 return MapToResponse(byId);
             }
         }
@@ -58,6 +65,13 @@ public class RegisterGatewayCommandHandler
         var existing = await _gatewayRepository.GetByNameAsync(command.Name, cancellationToken);
         if (existing is not null)
         {
+            if (existing.IsDecommissioned)
+            {
+                throw new DomainException(
+                    $"Gateway '{command.Name}' has been decommissioned and cannot register again.",
+                    "GATEWAY_DECOMMISSIONED");
+            }
+
             if (command.GatewayId is { } configuredId && configuredId != existing.Id)
             {
                 throw new DomainException(
@@ -72,7 +86,7 @@ public class RegisterGatewayCommandHandler
                     "GATEWAY_ENVIRONMENT_MISMATCH");
             }
 
-            await InitializeNodeAsync(existing.Id, command.GatewayNodeId, cancellationToken);
+            await InitializeSessionAsync(existing.Id, cancellationToken);
             return MapToResponse(existing);
         }
 
@@ -83,7 +97,7 @@ public class RegisterGatewayCommandHandler
             id: command.GatewayId);
 
         await _gatewayRepository.AddAsync(gateway, cancellationToken);
-        await InitializeNodeAsync(gateway.Id, command.GatewayNodeId, cancellationToken);
+        await InitializeSessionAsync(gateway.Id, cancellationToken);
 
         var runtimeInstance = RuntimeInstance.Register(gateway.Id, command.Name);
         await _runtimeInstanceRepository.AddAsync(runtimeInstance, cancellationToken);
@@ -112,17 +126,13 @@ public class RegisterGatewayCommandHandler
         return MapToResponse(gateway);
     }
 
-    private async Task InitializeNodeAsync(
+    private async Task InitializeSessionAsync(
         GatewayId gatewayId,
-        GatewayNodeId? nodeId,
         CancellationToken cancellationToken)
     {
-        if (_sessions is not null && nodeId is not null)
+        if (_sessions is not null)
         {
-            await _sessions.InitializeRegistrationAsync(
-                gatewayId,
-                nodeId,
-                cancellationToken);
+            await _sessions.InitializeRegistrationAsync(gatewayId, cancellationToken);
         }
     }
 

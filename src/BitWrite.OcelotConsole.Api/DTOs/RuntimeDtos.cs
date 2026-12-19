@@ -14,7 +14,7 @@ public record RuntimeStatusResponse(
     DateTimeOffset? LastConfigApplied,
     Dictionary<string, string> RuntimeInfo,
     List<string> ActiveRoutes,
-    List<GatewayInventoryResponse> Inventories
+    GatewayInventoryResponse? Inventory = null
 );
 
 public record RuntimeGatewaysResponse(
@@ -68,7 +68,6 @@ public record ReconcileResponse(
 /// Gateway-reported inventory with the separately retained CP snapshots.
 /// </summary>
 public record GatewayInventoryResponse(
-    string GatewayNodeId,
     string SessionId,
     string ProtocolMode,
     string? CollectionOutcome,

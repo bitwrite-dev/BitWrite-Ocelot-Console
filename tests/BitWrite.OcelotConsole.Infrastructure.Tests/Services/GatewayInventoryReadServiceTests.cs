@@ -14,7 +14,6 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
     private IConnectionMultiplexer _redis = null!;
     private IDatabase _database = null!;
     private GatewayInventoryReadService _service = null!;
-    private readonly GatewayNodeId _nodeId = GatewayNodeId.New();
 
     public Task InitializeAsync()
     {
@@ -47,7 +46,7 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
     [Fact]
     public async Task UnknownGateway_ReturnsNull()
     {
-        var result = await _service.GetAsync(GatewayId.From(Guid.NewGuid()), _nodeId, CancellationToken.None);
+        var result = await _service.GetAsync(GatewayId.From(Guid.NewGuid()), CancellationToken.None);
 
         result.Should().BeNull();
     }
@@ -57,13 +56,13 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
     {
         var id = await CreateGatewayAsync();
         await _database.HashSetAsync(
-            RedisKeyHelper.GatewayNode(id, _nodeId),
+            RedisKeyHelper.Gateway(id),
             [
                 new HashEntry("ProtocolMode", "Legacy"),
                 new HashEntry("LastHeartbeat", DateTimeOffset.UtcNow.ToString("O")),
             ]);
 
-        var result = (await _service.GetAsync(id, _nodeId, CancellationToken.None))!;
+        var result = (await _service.GetAsync(id, CancellationToken.None))!;
 
         result.CollectionOutcome.Should().BeNull();
         result.LastAcceptedInventory.Should().BeNull();
@@ -80,7 +79,7 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
         const string partial = "{\"outcome\":\"Partial\",\"plugins\":[{\"pluginId\":\"p2\"}]}";
 
         await _database.HashSetAsync(
-            RedisKeyHelper.GatewayNode(id, _nodeId),
+            RedisKeyHelper.Gateway(id),
             [
                 new HashEntry("ProtocolMode", "SessionAware"),
                 new HashEntry("LastCollectionOutcome", "Partial"),
@@ -94,7 +93,7 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
                 new HashEntry("LastCollectionAttempt", "{\"outcome\":\"Partial\",\"diagnosticCodes\":[\"code.one\"]}"),
             ]);
 
-        var result = (await _service.GetAsync(id, _nodeId, CancellationToken.None))!;
+        var result = (await _service.GetAsync(id, CancellationToken.None))!;
 
         result.Sequence.Should().Be(4);
         result.ReportId.Should().Be("1:session:4");
@@ -133,7 +132,7 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
             ]);
 
         await _database.HashSetAsync(
-            RedisKeyHelper.GatewayNode(id, _nodeId),
+            RedisKeyHelper.Gateway(id),
             [
                 new HashEntry("ProtocolMode", "SessionAware"),
                 new HashEntry("LastCollectionOutcome", "Partial"),
@@ -146,7 +145,7 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
                 new HashEntry("LastCompleteInventoryProjection", JsonSerializer.Serialize(complete)),
             ]);
 
-        var result = (await _service.GetAsync(id, _nodeId, CancellationToken.None))!;
+        var result = (await _service.GetAsync(id, CancellationToken.None))!;
 
         result.PublicationId.Should().Be(accepted.PublicationId);
         result.Plugins.Select(plugin => plugin.PluginId.Value)
@@ -161,14 +160,14 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
         var old = DateTimeOffset.UtcNow.AddMinutes(-5);
 
         await _database.HashSetAsync(
-            RedisKeyHelper.GatewayNode(id, _nodeId),
+            RedisKeyHelper.Gateway(id),
             [
                 new HashEntry("LastHeartbeat", old.ToString("O")),
                 new HashEntry("LastInventoryCollectedAtUtc", old.ToString("O")),
                 new HashEntry("LastInventoryAcceptedAtUnixSeconds", old.ToUnixTimeSeconds().ToString()),
             ]);
 
-        var result = (await _service.GetAsync(id, _nodeId, CancellationToken.None))!;
+        var result = (await _service.GetAsync(id, CancellationToken.None))!;
 
         result.IsStale.Should().BeTrue();
     }
@@ -177,7 +176,7 @@ public sealed class GatewayInventoryReadServiceTests : IAsyncLifetime
     {
         var id = GatewayId.From(Guid.NewGuid());
         await _database.HashSetAsync(
-            RedisKeyHelper.GatewayNode(id, _nodeId),
+            RedisKeyHelper.Gateway(id),
             [
                 new HashEntry("Id", id.Value.ToString()),
                 new HashEntry("Name", "query-gateway"),

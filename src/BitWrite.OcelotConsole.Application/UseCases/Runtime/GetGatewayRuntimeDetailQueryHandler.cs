@@ -78,7 +78,7 @@ public class GetGatewayRuntimeDetailQueryHandler
             runtimeInfoDict,
             activeRoutesList,
             routeDetails,
-            _inventory is null ? [] : await _inventory.ReadAllAsync(query.GatewayId, cancellationToken)
+            _inventory is null ? null : await _inventory.GetAsync(query.GatewayId, cancellationToken)
         );
     }
 }

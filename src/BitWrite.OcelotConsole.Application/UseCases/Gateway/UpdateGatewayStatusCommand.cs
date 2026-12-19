@@ -16,7 +16,6 @@ namespace BitWrite.OcelotConsole.Application.UseCases.Gateway;
 /// <param name="SessionToken">The fencing token, when session-aware.</param>
 /// <param name="Inventory">The Gateway-reported inventory, when present.</param>
 /// <param name="InventoryInvalid">Whether the inventory failed structural validation.</param>
-/// <param name="GatewayNodeId">The stable Gateway Node identity, when supplied.</param>
 public sealed record UpdateGatewayStatusCommand(
     GatewayId Id,
     RuntimeStatus Status,
@@ -25,8 +24,7 @@ public sealed record UpdateGatewayStatusCommand(
     string? SessionId = null,
     long? SessionToken = null,
     GatewayInventoryReport? Inventory = null,
-    bool InventoryInvalid = false,
-    GatewayNodeId? GatewayNodeId = null)
+    bool InventoryInvalid = false)
 {
     /// <summary>Whether any session credential was supplied.</summary>
     public bool HasSessionCredentials =>

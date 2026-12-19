@@ -48,10 +48,10 @@ public sealed class GatewayInventoryQueryContractTests
     }
 
     [Fact]
-    public void RuntimeStatusResponseCarriesPerNodeInventories()
+    public void RuntimeStatusResponseCarriesTheGatewayNodeInventory()
     {
         typeof(RuntimeStatusResponse)
-            .GetProperty("Inventories")!
-            .PropertyType.Should().Be<List<GatewayInventoryResponse>>();
+            .GetProperty("Inventory")!
+            .PropertyType.Should().Be<GatewayInventoryResponse?>();
     }
 }

@@ -77,15 +77,11 @@ public class PluginExecutionConfigurationCaptureProviderTests
         var services = new Mock<IServiceRepository>();
         services.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([service]);
-        var gateways = new Mock<IGatewayRepository>();
-        gateways.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([GatewayAggregate.Register("edge")]);
-
-        var capture = await CreateProvider(revision.Object, routes.Object, services.Object, gateways.Object)
+        var capture = await CreateProvider(revision.Object, routes.Object, services.Object)
             .CaptureAsync();
 
         capture.SourceRevision.Should().Be("7");
-        capture.GatewayDeploymentId.Should().NotBeNullOrWhiteSpace();
+        capture.GatewayDeploymentId.Should().Be("development");
         capture.Routes.Should().ContainSingle()
             .Which.RouteKey.Should().Be("orders-route");
         capture.Services.Should().ContainSingle()
@@ -143,23 +139,7 @@ public class PluginExecutionConfigurationCaptureProviderTests
     }
 
     [Fact]
-    public async Task Capture_FailsClosedWhenNoGatewayDeploymentExists()
-    {
-        var revision = new Mock<IConfigurationRevisionStore>();
-        revision.Setup(store => store.GetCurrentAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ConfigurationRevision.From(1));
-
-        var noGateways = new Mock<IGatewayRepository>();
-        noGateways.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<GatewayAggregate>());
-
-        var act = () => CreateProvider(revision.Object, gateways: noGateways.Object).CaptureAsync();
-
-        await act.Should().ThrowAsync<InvalidOperationException>();
-    }
-
-    [Fact]
-    public async Task Capture_ReadsGatewayPluginConfigurationFromTheLogicalGateway()
+    public async Task Capture_ReadsGatewayPluginConfigurationFromTheEnvironmentProfile()
     {
         var revision = new Mock<IConfigurationRevisionStore>();
         revision.Setup(store => store.GetCurrentAsync(It.IsAny<CancellationToken>()))
@@ -174,17 +154,12 @@ public class PluginExecutionConfigurationCaptureProviderTests
         var plugins = new Mock<IPluginRepository>();
         plugins.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([registered]);
-        var gateway = GatewayAggregate.Register(
-            "edge",
-            environment: EnvironmentName.From("development"));
-        gateway.SetPluginConfiguration(pluginId, """{"limit":5}""");
-        var gateways = new Mock<IGatewayRepository>();
-        gateways.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([gateway]);
+        var profile = PluginActivationProfile.Create();
+        profile.SetGatewayPluginConfiguration(pluginId, """{"limit":5}""");
 
         var capture = await CreateProvider(
                 revision.Object,
-                gateways: gateways.Object,
+                activationProfile: profile,
                 pluginRepository: plugins.Object)
             .CaptureAsync();
 
@@ -197,17 +172,14 @@ public class PluginExecutionConfigurationCaptureProviderTests
         IConfigurationRevisionStore revision,
         IRouteRepository? routes = null,
         IServiceRepository? services = null,
-        IGatewayRepository? gateways = null,
         PluginActivationProfile? activationProfile = null,
-        IPluginRepository? pluginRepository = null)
+        IPluginRepository? pluginRepository = null,
+        IEnvironmentContext? environmentContext = null)
     {
         var routeRepository = routes ?? Mock.Of<IRouteRepository>(
             repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<Route>()));
         var serviceRepository = services ?? Mock.Of<IServiceRepository>(
             repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<Service>()));
-        var gatewayRepository = gateways ?? Mock.Of<IGatewayRepository>(
-            repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<GatewayAggregate> { GatewayAggregate.Register("edge") }));
-
         return new PluginExecutionConfigurationCaptureProvider(
             routeRepository,
             serviceRepository,
@@ -217,7 +189,7 @@ public class PluginExecutionConfigurationCaptureProviderTests
                 repository => repository.GetAsync(It.IsAny<CancellationToken>()) == Task.FromResult(activationProfile ?? PluginActivationProfile.Create())),
             Mock.Of<IConfigurationPluginCatalog>(
                 catalog => catalog.Manifests == Array.Empty<BitWrite.OcelotConsole.Plugin.Abstractions.PluginManifest>()),
-            gatewayRepository,
+            environmentContext ?? new FixedEnvironmentContext(EnvironmentName.From("development")),
             revision);
     }
 }

@@ -21,7 +21,6 @@ public interface IControlPlaneClient
         string nodeName,
         string? description,
         string gatewayId,
-        string nodeId,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -36,14 +35,12 @@ public interface IControlPlaneClient
     /// <summary>Reports that the node is still serving.</summary>
     Task ReportStatusAsync(
         string gatewayId,
-        string nodeId,
         string status,
         CancellationToken cancellationToken);
 
     /// <summary>Acquires a Runtime Session for this process startup.</summary>
     Task<GatewaySessionCredentials> AcquireSessionAsync(
         string gatewayId,
-        string nodeId,
         long registrationGeneration,
         string nonce,
         string sessionId,
@@ -53,7 +50,6 @@ public interface IControlPlaneClient
     /// <summary>Reports status with session credentials.</summary>
     Task ReportSessionStatusAsync(
         string gatewayId,
-        string nodeId,
         string status,
         GatewaySessionCredentials session,
         GatewayInventoryWire? inventory,
@@ -112,7 +108,6 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
         string nodeName,
         string? description,
         string gatewayId,
-        string nodeId,
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/gateways")
@@ -122,7 +117,6 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
                 name = nodeName,
                 description,
                 gatewayId,
-                nodeId,
             }),
         };
         request.Headers.Add("X-Environment", _environment.KeySegment);
@@ -153,14 +147,13 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
 
     public async Task ReportStatusAsync(
         string gatewayId,
-        string nodeId,
         string status,
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Patch, $"api/v1/gateways/{Uri.EscapeDataString(gatewayId)}/status")
         {
-            Content = JsonContent.Create(new { status, nodeId }),
+            Content = JsonContent.Create(new { status }),
         };
         request.Headers.Add("X-Environment", _environment.KeySegment);
 
@@ -202,7 +195,6 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
     }
     public async Task<GatewaySessionCredentials> AcquireSessionAsync(
         string gatewayId,
-        string nodeId,
         long registrationGeneration,
         string nonce,
         string sessionId,
@@ -215,7 +207,6 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
         {
             Content = JsonContent.Create(new
             {
-                nodeId,
                 registrationGeneration,
                 nonce,
                 sessionId,
@@ -239,7 +230,6 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
 
     public async Task ReportSessionStatusAsync(
         string gatewayId,
-        string nodeId,
         string status,
         GatewaySessionCredentials session,
         GatewayInventoryWire? inventory,
@@ -252,7 +242,6 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
             Content = JsonContent.Create(new
             {
                 status,
-                nodeId,
                 registrationGeneration = session.RegistrationGeneration,
                 sessionId = session.SessionId,
                 sessionToken = session.SessionToken,

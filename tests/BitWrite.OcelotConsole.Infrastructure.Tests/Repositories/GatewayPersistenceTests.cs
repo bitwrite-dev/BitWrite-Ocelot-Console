@@ -43,6 +43,23 @@ public class GatewayPersistenceTests
         _db.Setup(d => d.SetAddAsync(
                 It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<CommandFlags>()))
             .ReturnsAsync(true);
+
+        _db.Setup(d => d.ScriptEvaluateAsync(
+                It.IsAny<string>(),
+                It.IsAny<RedisKey[]>(),
+                It.IsAny<RedisValue[]>(),
+                It.IsAny<CommandFlags>()))
+            .ReturnsAsync((string _, RedisKey[] keys, RedisValue[] values, CommandFlags _) =>
+            {
+                var entries = new List<HashEntry>();
+                for (var index = 1; index < values.Length; index += 2)
+                {
+                    entries.Add(new HashEntry(values[index].ToString(), values[index + 1].ToString()));
+                }
+
+                _store[keys[1].ToString()!] = entries.ToArray();
+                return RedisResult.Create((RedisValue)1);
+            });
     }
 
     private IGatewayRepository NewGateways()

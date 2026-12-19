@@ -23,7 +23,6 @@ public sealed class RedisGatewaySessionRepository : IGatewaySessionRepository
 redis.call('HSETNX', KEYS[1], 'ProtocolMode', 'Legacy')
 redis.call('HSETNX', KEYS[1], 'RegistrationGeneration', '1')
 redis.call('HSETNX', KEYS[1], 'SessionToken', '0')
-redis.call('SADD', KEYS[2], ARGV[1])
 return 1";
 
     private const string RegisterSecretScript = @"
@@ -43,6 +42,7 @@ return 'OK'";
 
     private const string AcquireScript = @"
 if redis.call('EXISTS', KEYS[1]) == 0 then return 'NOT_FOUND' end
+if redis.call('HGET', KEYS[1], 'IsDecommissioned') == 'true' then return 'DECOMMISSIONED' end
 local now = tonumber(redis.call('TIME')[1])
 local generation = tonumber(redis.call('HGET', KEYS[1], 'RegistrationGeneration') or '1')
 local fingerprint = redis.call('HGET', KEYS[1], 'BootstrapFingerprint')
@@ -72,6 +72,7 @@ return 'OK|' .. ARGV[3] .. '|' .. token .. '|' .. generation .. '|' .. expires";
 
     private const string HeartbeatScript = @"
 if redis.call('EXISTS', KEYS[1]) == 0 then return 'NOT_FOUND' end
+if redis.call('HGET', KEYS[1], 'IsDecommissioned') == 'true' then return 'DECOMMISSIONED' end
 local now = tonumber(redis.call('TIME')[1])
 local mode = redis.call('HGET', KEYS[1], 'ProtocolMode') or 'Legacy'
 local generation = tonumber(redis.call('HGET', KEYS[1], 'RegistrationGeneration') or '1')
@@ -140,46 +141,20 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task InitializeRegistrationAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken)
     {
         _ = await ExecuteAsync(
             InitializeScript,
-            [
-                GatewayKey(gatewayId, gatewayNodeId),
-                RedisKeyHelper.GatewayNodesIndex(gatewayId),
-            ],
-            [gatewayNodeId.Value.ToString()],
+            [GatewayKey(gatewayId)],
+            [],
             cancellationToken);
-    }
-
-    public async Task<IReadOnlyList<GatewayNodeId>> GetNodeIdsAsync(
-        GatewayId gatewayId,
-        CancellationToken cancellationToken)
-    {
-        var ids = await _database.SetMembersAsync(RedisKeyHelper.GatewayNodesIndex(gatewayId));
-        return ids
-            .Select(id => GatewayNodeId.From(id.ToString()))
-            .ToArray();
-    }
-
-    public async Task RemoveNodeAsync(
-        GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
-        CancellationToken cancellationToken)
-    {
-        await _database.KeyDeleteAsync(RedisKeyHelper.GatewayNode(gatewayId, gatewayNodeId));
-        await _database.SetRemoveAsync(
-            RedisKeyHelper.GatewayNodesIndex(gatewayId),
-            gatewayNodeId.Value.ToString());
     }
 
     public async Task<GatewaySessionState?> GetAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken)
     {
-        var values = await _database.HashGetAllAsync(GatewayKey(gatewayId, gatewayNodeId));
+        var values = await _database.HashGetAllAsync(GatewayKey(gatewayId));
         if (values.Length == 0)
         {
             return null;
@@ -192,7 +167,6 @@ return 'OK|' .. mode .. '||' .. previous";
 
         return new GatewaySessionState(
             gatewayId,
-            gatewayNodeId,
             ParseMode(Read(fields, "ProtocolMode")),
             ParseLong(Read(fields, "RegistrationGeneration"), 1),
             NullIfEmpty(Read(fields, "ActiveSessionId")),
@@ -203,14 +177,13 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<bool> RegisterSecretAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         string fingerprint,
         bool rotate,
         CancellationToken cancellationToken)
     {
         var result = await ExecuteAsync(
             RegisterSecretScript,
-            [GatewayKey(gatewayId, gatewayNodeId)],
+            [GatewayKey(gatewayId)],
             [fingerprint, rotate ? "1" : "0"],
             cancellationToken);
 
@@ -219,12 +192,11 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<bool> RevokeSecretAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         CancellationToken cancellationToken)
     {
         var result = await ExecuteAsync(
             RevokeSecretScript,
-            [GatewayKey(gatewayId, gatewayNodeId)],
+            [GatewayKey(gatewayId)],
             [],
             cancellationToken);
 
@@ -233,7 +205,6 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<GatewaySessionAcquisitionResult> AcquireSessionAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         string fingerprint,
         long registrationGeneration,
         string nonce,
@@ -244,7 +215,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
         var result = await ExecuteAsync(
             AcquireScript,
-            [GatewayKey(gatewayId, gatewayNodeId), nonceKey],
+            [GatewayKey(gatewayId), nonceKey],
             [
                 fingerprint,
                 registrationGeneration.ToString(CultureInfo.InvariantCulture),
@@ -290,13 +261,13 @@ return 'OK|' .. mode .. '||' .. previous";
                 "SECRET_CONFLICT" => "GATEWAY_BOOTSTRAP_SECRET_INVALID",
                 "NO_SECRET_CONFLICT" => "GATEWAY_BOOTSTRAP_SECRET_MISSING",
                 "NOT_FOUND" => "GATEWAY_NOT_FOUND",
+                "DECOMMISSIONED" => "GATEWAY_DECOMMISSIONED",
                 _ => "GATEWAY_SESSION_CONFLICT",
             });
     }
 
     public Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         string status,
         long? registrationGeneration,
         string? sessionId,
@@ -304,7 +275,6 @@ return 'OK|' .. mode .. '||' .. previous";
         CancellationToken cancellationToken) =>
         RecordHeartbeatAsync(
             gatewayId,
-            gatewayNodeId,
             status,
             registrationGeneration,
             sessionId,
@@ -315,7 +285,6 @@ return 'OK|' .. mode .. '||' .. previous";
 
     public async Task<GatewayHeartbeatResult> RecordHeartbeatAsync(
         GatewayId gatewayId,
-        GatewayNodeId gatewayNodeId,
         string status,
         long? registrationGeneration,
         string? sessionId,
@@ -354,7 +323,7 @@ return 'OK|' .. mode .. '||' .. previous";
 
         var result = await ExecuteAsync(
             HeartbeatScript,
-            [GatewayKey(gatewayId, gatewayNodeId)],
+            [GatewayKey(gatewayId)],
             values.Select(static value => (RedisValue)value).ToArray(),
             cancellationToken);
 
@@ -384,6 +353,7 @@ return 'OK|' .. mode .. '||' .. previous";
                 "GENERATION_CONFLICT" => "GATEWAY_GENERATION_CONFLICT",
                 "SESSION_CONFLICT" => "GATEWAY_SESSION_NOT_ACTIVE_CONFLICT",
                 "NOT_FOUND" => "GATEWAY_NOT_FOUND",
+                "DECOMMISSIONED" => "GATEWAY_DECOMMISSIONED",
                 _ => "GATEWAY_HEARTBEAT_CONFLICT",
             });
     }
@@ -400,8 +370,8 @@ return 'OK|' .. mode .. '||' .. previous";
         return result.IsNull ? string.Empty : result.ToString()!;
     }
 
-    private static string GatewayKey(GatewayId gatewayId, GatewayNodeId gatewayNodeId) =>
-        RedisKeyHelper.GatewayNode(gatewayId, gatewayNodeId);
+    private static string GatewayKey(GatewayId gatewayId) =>
+        RedisKeyHelper.Gateway(gatewayId);
 
     private static GatewayProtocolMode ParseMode(string? value) =>
         string.Equals(value, "SessionAware", StringComparison.OrdinalIgnoreCase)
