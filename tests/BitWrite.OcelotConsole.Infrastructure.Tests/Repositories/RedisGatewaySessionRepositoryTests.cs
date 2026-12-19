@@ -2,6 +2,7 @@ using System.Globalization;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using BitWrite.OcelotConsole.Infrastructure.Repositories;
 using FluentAssertions;
@@ -275,7 +276,9 @@ public sealed class RedisGatewaySessionRepositoryTests : IAsyncLifetime
         var result = await AcquireAsync(id, 1, "nonce-1", "session-1");
         var after = await ServerUnixSecondsAsync();
 
-        result.LeaseExpiresAtUtc!.Value.ToUnixTimeSeconds().Should().BeInRange(before + 120, after + 120);
+        result.LeaseExpiresAtUtc!.Value.ToUnixTimeSeconds().Should().BeInRange(
+            before + GatewayObservationPolicy.SessionLeaseSeconds,
+            after + GatewayObservationPolicy.SessionLeaseSeconds);
     }
 
     private Task<GatewaySessionAcquisitionResult> AcquireAsync(

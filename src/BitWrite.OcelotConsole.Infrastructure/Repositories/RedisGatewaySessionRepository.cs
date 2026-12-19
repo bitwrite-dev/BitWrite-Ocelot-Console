@@ -3,6 +3,7 @@ using System.Text;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using StackExchange.Redis;
 
@@ -18,9 +19,6 @@ namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 /// </remarks>
 public sealed class RedisGatewaySessionRepository : IGatewaySessionRepository
 {
-    private const long LeaseSeconds = 120;
-    private const long NonceRetentionSeconds = 420;
-
     private const string InitializeScript = @"
 redis.call('HSETNX', KEYS[1], 'ProtocolMode', 'Legacy')
 redis.call('HSETNX', KEYS[1], 'RegistrationGeneration', '1')
@@ -66,10 +64,10 @@ local active = redis.call('HGET', KEYS[1], 'ActiveSessionId')
 local lease = tonumber(redis.call('HGET', KEYS[1], 'LeaseExpiresAtUnixSeconds') or '0')
 if active and active ~= '' and lease > now then return 'ALREADY_CONFLICT' end
 local token = tonumber(redis.call('HGET', KEYS[1], 'SessionToken') or '0') + 1
-local expires = now + 120
+local expires = now + tonumber(ARGV[4])
 redis.call('HSET', KEYS[1], 'ActiveSessionId', ARGV[3], 'SessionToken', token,
   'LeaseExpiresAtUnixSeconds', expires, 'ProtocolMode', 'SessionAware')
-redis.call('PSETEX', KEYS[2], 420000, ARGV[3] .. '|' .. token .. '|' .. expires)
+redis.call('PSETEX', KEYS[2], ARGV[5], ARGV[3] .. '|' .. token .. '|' .. expires)
 return 'OK|' .. ARGV[3] .. '|' .. token .. '|' .. generation .. '|' .. expires";
 
     private const string HeartbeatScript = @"
@@ -85,7 +83,7 @@ if mode == 'SessionAware' then
   local token = redis.call('HGET', KEYS[1], 'SessionToken') or '0'
   local lease = tonumber(redis.call('HGET', KEYS[1], 'LeaseExpiresAtUnixSeconds') or '0')
   if ARGV[3] ~= active or ARGV[4] ~= token or lease <= now then return 'SESSION_CONFLICT' end
-  local expires = now + 120
+  local expires = now + tonumber(ARGV[13])
   redis.call('HSET', KEYS[1], 'Status', ARGV[1], 'UpdatedAt', ARGV[5],
     'LastHeartbeat', ARGV[5], 'LeaseExpiresAtUnixSeconds', expires)
   local accepted = 'NO_INVENTORY'
@@ -165,6 +163,17 @@ return 'OK|' .. mode .. '||' .. previous";
             .ToArray();
     }
 
+    public async Task RemoveNodeAsync(
+        GatewayId gatewayId,
+        GatewayNodeId gatewayNodeId,
+        CancellationToken cancellationToken)
+    {
+        await _database.KeyDeleteAsync(RedisKeyHelper.GatewayNode(gatewayId, gatewayNodeId));
+        await _database.SetRemoveAsync(
+            RedisKeyHelper.GatewayNodesIndex(gatewayId),
+            gatewayNodeId.Value.ToString());
+    }
+
     public async Task<GatewaySessionState?> GetAsync(
         GatewayId gatewayId,
         GatewayNodeId gatewayNodeId,
@@ -236,7 +245,14 @@ return 'OK|' .. mode .. '||' .. previous";
         var result = await ExecuteAsync(
             AcquireScript,
             [GatewayKey(gatewayId, gatewayNodeId), nonceKey],
-            [fingerprint, registrationGeneration.ToString(CultureInfo.InvariantCulture), sessionId],
+            [
+                fingerprint,
+                registrationGeneration.ToString(CultureInfo.InvariantCulture),
+                sessionId,
+                GatewayObservationPolicy.SessionLeaseSeconds.ToString(CultureInfo.InvariantCulture),
+                (GatewayObservationPolicy.NonceRetentionSeconds * 1000L)
+                    .ToString(CultureInfo.InvariantCulture),
+            ],
             cancellationToken);
 
         var parts = result.Split('|');
@@ -333,6 +349,7 @@ return 'OK|' .. mode .. '||' .. previous";
             attempt,
             inventoryInvalid ? "1" : "0",
             inventory?.ProjectionJson ?? string.Empty,
+            GatewayObservationPolicy.SessionLeaseSeconds.ToString(CultureInfo.InvariantCulture),
         };
 
         var result = await ExecuteAsync(
