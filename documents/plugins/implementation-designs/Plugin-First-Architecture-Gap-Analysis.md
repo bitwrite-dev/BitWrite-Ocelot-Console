@@ -849,3 +849,98 @@ The analysis specifically inspected the following representative source areas (t
 - Tests: Plugin Activation/Configuration/Plan tests, Plugin binding/discovery/end-to-end tests, Runtime inventory collector tests, Redis Gateway inventory/session tests, Gateway inventory API contract tests, and package-boundary tests.
 
 The above list is an evidence index, not permission to limit implementation searches to these files. Before changing or deleting any symbol, search all production, test, sample, DI, project-reference, and documentation usages.
+
+
+---
+
+## 13. Normative implementation decisions — PE-06.01 boundary clarification
+
+This section resolves the implementation-boundary questions that could otherwise cause an implementation model to invent transitional architecture. It is normative and takes precedence over any softer wording elsewhere in this document. It does not supersede the canonical architecture or the PE-06 issue ownership.
+
+### 13.1 Persistence transition: no dual model
+
+1. PE-06.01 introduces and uses the new registration and per-Node observation persistence model for the code paths it owns.
+2. PE-06.01 must not implement dual-read, dual-write, fallback, or a long-lived compatibility adapter between legacy Plugin fields and the new model.
+3. Do not reinterpret legacy `IsEnabled`, `InstalledAt`, `Scope`, or Plugin-wide `Configuration` as package or Gateway Runtime observations.
+4. The development environment may be reset. Before switching a development deployment to the new schema, document the exact Redis reset/manual remediation steps and their impact. Do not silently flush Redis as part of application startup, tests, or deployment.
+5. Existing immutable Snapshot/Publication artifacts and their Plugin locks must not be rewritten or mutated. If old development data prevents a clean transition, document the explicit reset required; do not fabricate new Manifest or package facts from old records.
+6. PE-06.07 owns the final removal/replacement sweep for obsolete Plugin records and Route binding persistence. PE-02.08 owns the final repository-wide residual cleanup. These later issues do not mean PE-06.01 should retain legacy runtime behavior in the new code paths.
+
+### 13.2 API boundary: foundation contracts only in PE-06.01
+
+1. PE-06.01 may change internal Application read models, persistence models, Gateway reporting contracts, and the minimum API DTO/endpoint surface strictly required to expose and test the new typed inventory and exact active Release correlation.
+2. PE-06.01 must not redesign the Plugin management endpoint lifecycle. Existing Install/Enable/Disable/Upgrade/Uninstall endpoint redesign, route naming, request/response semantics, and catalog-versus-registration UX belong to PE-06.02.
+3. PE-06.01 must not add new package deployment operations or imply that an API call deploys a package.
+4. Where an existing endpoint cannot truthfully represent the new model, PE-06.01 must not preserve a misleading response by inventing data. Either introduce a clearly scoped additive foundation contract needed for the issue's acceptance criteria or leave the lifecycle endpoint change to PE-06.02 and record the dependency explicitly.
+5. SDK DTO changes in PE-06.01 are limited to matching the foundation inventory/read contracts introduced in this issue. Full Plugin catalog/registration client redesign belongs to PE-06.02.
+6. No Dashboard work is included in PE-06.01.
+
+### 13.3 Gateway configuration ownership
+
+1. Gateway Plugin Configuration is desired configuration owned by the logical Gateway deployment in an Environment.
+2. It must be stored with the existing Gateway configuration/settings ownership and participate in the existing Snapshot capture/composition path. Do not create a new Plugin-wide configuration store, a second Gateway configuration aggregate, or an Ocelot GlobalConfiguration field for it.
+3. If the current Gateway aggregate/persistence shape cannot hold the required scoped configuration cleanly, extend the existing Gateway configuration/settings model rather than inventing another aggregate. Record the exact storage location and serialization contract in the PE-06.01 implementation notes/tests.
+4. Gateway Plugin Configuration is not per Node. All Nodes for the same Environment Gateway deployment consume the same desired configuration through the Environment Snapshot/Publication flow.
+5. ServiceRoute Plugin Configuration remains on Service/Route Plugin bindings. Route fully replaces Service configuration for the same Plugin; no merge and no Plugin-wide fallback.
+6. Activation remains independent and uses the existing PE-04 model.
+
+### 13.4 Gateway and Gateway Node identity
+
+1. `GatewayId` identifies the logical Gateway deployment associated with an Environment.
+2. `GatewayNodeId` identifies one provisioned Gateway replica/node within that deployment. It is stable across process restarts of that provisioned Node.
+3. `SessionId` and fencing token identify a process session and change when that Node reconnects/restarts. They are not substitutes for GatewayNodeId.
+4. Multiple GatewayNodeIds may belong to one GatewayId. Each Node has independent heartbeat, lease, inventory, and session fencing.
+5. Node replacement is represented by a new GatewayNodeId; it must not impersonate an existing Node merely by reusing its session.
+6. Environment membership must be validated against the logical Gateway deployment. Never use a global Gateway count to resolve the active Environment's Gateway identity.
+
+### 13.5 Inventory observation semantics
+
+For each Node and Plugin, preserve independent dimensions:
+
+- Package presence: `Installed`, `NotInstalled`, or `Unknown`.
+- Runtime catalog registration: `Registered`, `NotRegistered`, or `Unknown`.
+- Initialization: `Initialized`, `NotInitialized`, `Failed`, or `Unknown`.
+- Compatibility: `Compatible`, `Incompatible`, `NotEvaluated`, or `Unknown`.
+- Health: `Healthy`, `Unhealthy`, `Degraded`, or `Unknown`.
+- Active Release membership: `Active`, `Inactive`, or `Unknown`, always correlated to exact PublicationId and SnapshotId. For ServiceRoute Plugins, include the Route.Key set for which Active is established.
+
+These are conceptual value sets; reuse existing contract enums/value objects where semantically identical. Do not duplicate types simply to match these words.
+
+Rules:
+
+- Absence from a partial report is not negative evidence.
+- A failed or invalid collection attempt does not erase the last accepted observation.
+- A complete report may establish NotRegistered only if its contract guarantees a complete view of the relevant Runtime catalog. It cannot prove package absence unless the package source itself is authoritative and complete.
+- Package presence remains Unknown until a real package-presence source is implemented. Do not infer it from Runtime catalog registration or assembly load.
+- Compatibility remains NotEvaluated/Unknown until all facts required by the compatibility declaration are available and evaluated.
+- Active cannot be inferred from SnapshotVersion, Plugin registration, package presence, or Activation intent. If exact active Publication/Snapshot identity is unavailable, Active is Unknown.
+- Staleness is metadata about evidence freshness and does not overwrite the last observed value. API/UI may present an old value with Stale freshness, but must not convert it to a new negative fact.
+
+### 13.6 PE-05 invariants are regression boundaries
+
+PE-06.01 must not change:
+
+- Environment-wide Publication registration and CurrentVersion semantics.
+- Latest Publication versus CurrentVersion distinction.
+- Rollback selecting an existing valid Publication with atomic CurrentVersion compare-and-swap.
+- Snapshot artifact immutability, Plugin lock, provenance, and aggregate hash.
+- RequestGate, release dispatch cache, per-release immutable dispatch chain, and last-known-good activation behavior.
+- Gateway activation/reconciliation retry semantics and Publication status ownership.
+
+The only allowed PE-05-facing changes are additive identity/observation fields needed to report which exact already-active Publication and Snapshot a Node is running. They must not alter publication or activation decisions.
+
+### 13.7 Required PE-06.01 delivery notes
+
+The PE-06.01 PR description and implementation notes must include:
+
+- Final Domain model and ownership table.
+- Exact Manifest fields persisted and validation source.
+- Exact Redis key schema, TTL/retention rules, and atomic Lua fencing inputs.
+- GatewayId/GatewayNodeId/SessionId lifecycle and registration rules.
+- Exact active Publication/Snapshot propagation path from the existing activation result to inventory report.
+- Configuration storage location and Snapshot capture path for Gateway Plugin settings.
+- Explicit development reset/manual remediation commands and affected data.
+- API/SDK contract changes included in PE-06.01 and endpoint redesign deferred to PE-06.02.
+- Focused and full test commands/results, clearly distinguishing local results from CI.
+
+If any item cannot be implemented without changing an approved architectural invariant, stop and report the precise conflict. Do not silently invent a new model.
