@@ -67,6 +67,11 @@ public class PluginRegistrationUseCasesTests
                 existing.Id,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
+        _plugins.Setup(repository => repository.TryUpdateAsync(
+                existing,
+                1,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         var handler = new ReplacePluginRegistrationCommandHandler(
             _plugins.Object,
             _catalog.Object,
@@ -77,9 +82,43 @@ public class PluginRegistrationUseCasesTests
 
         result.RegistrationRevision.Should().Be(1);
         _plugins.Verify(repository => repository.TryUpdateAsync(
-            It.IsAny<DomainPlugin>(),
-            It.IsAny<long>(),
-            It.IsAny<CancellationToken>()), Times.Never);
+            existing,
+            1,
+            It.IsAny<CancellationToken>()), Times.Once);
+
+    }
+
+    [Fact]
+    public async Task Replace_RejectsAStaleRevisionEvenWhenMetadataIsIdentical()
+    {
+        var fake = new FakePlugin();
+        var existing = DomainPlugin.Register(
+            DomainPluginId.From(fake.Manifest.Id!),
+            PluginRegistrationMapper.FromManifest(fake.Manifest));
+        _catalog.Setup(catalog => catalog.Find(fake.Manifest.Id!)).Returns(fake);
+        _plugins.Setup(repository => repository.GetAsync(
+                existing.Id,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        _plugins.Setup(repository => repository.TryUpdateAsync(
+                existing,
+                0,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        var handler = new ReplacePluginRegistrationCommandHandler(
+            _plugins.Object,
+            _catalog.Object,
+            _events.Object);
+
+        var act = () => handler.HandleAsync(
+            new ReplacePluginRegistrationCommand(fake.Manifest.Id!, 0));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_REVISION_CONFLICT");
+        _plugins.Verify(repository => repository.TryUpdateAsync(
+            existing,
+            0,
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
