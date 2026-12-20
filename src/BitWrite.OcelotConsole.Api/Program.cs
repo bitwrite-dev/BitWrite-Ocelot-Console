@@ -64,11 +64,17 @@ namespace BitWrite.OcelotConsole.Api
                     .WithOrigins(dashboardOrigins)
                     .AllowAnyHeader()
                     .AllowAnyMethod()
-                    .WithExposedHeaders("X-Correlation-Id"));
+                    .WithExposedHeaders(
+                        "X-Correlation-Id",
+                        "ETag",
+                        "Deprecation",
+                        "Link",
+                        "Sunset"));
             });
 
             // Add services to the container.
             builder.Services.AddControllers();
+            builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddFluentValidationAutoValidation();
             builder.Services.AddFluentValidationClientsideAdapters();
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Configuration;
 
@@ -24,11 +25,39 @@ public sealed class PluginLegacyEndpointAttribute(string? replacement) : Attribu
         ActionExecutingContext context,
         ActionExecutionDelegate next)
     {
-        Apply(context.HttpContext, Replacement);
+        var now = context.HttpContext.RequestServices
+            .GetService<TimeProvider>()?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+
+        if (Apply(context.HttpContext, Replacement, now))
+        {
+            context.Result = new ObjectResult(new
+            {
+                correlationId = context.HttpContext.TraceIdentifier,
+                error = "This Plugin lifecycle endpoint has been retired.",
+                type = "Gone",
+                errorCode = "PLUGIN_ENDPOINT_RETIRED",
+                details = new
+                {
+                    replacement = Replacement,
+                    issue = "#806",
+                },
+            })
+            {
+                StatusCode = StatusCodes.Status410Gone,
+            };
+            return;
+        }
+
         await next();
     }
 
-    public static void Apply(HttpContext context, string? replacement)
+    public static void Apply(HttpContext context, string? replacement) =>
+        Apply(context, replacement, DateTimeOffset.UtcNow);
+
+    public static bool Apply(
+        HttpContext context,
+        string? replacement,
+        DateTimeOffset now)
     {
         context.Response.Headers["Deprecation"] = "true";
         if (!string.IsNullOrWhiteSpace(replacement))
@@ -38,14 +67,17 @@ public sealed class PluginLegacyEndpointAttribute(string? replacement) : Attribu
 
         var configured = context.RequestServices
             .GetService<IConfiguration>()?[SunsetConfigurationKey];
-        if (!string.IsNullOrWhiteSpace(configured) &&
-            DateTimeOffset.TryParse(
+        if (string.IsNullOrWhiteSpace(configured) ||
+            !DateTimeOffset.TryParse(
                 configured,
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
                 out var sunset))
         {
-            context.Response.Headers["Sunset"] = sunset.ToString("R", CultureInfo.InvariantCulture);
+            return false;
         }
+
+        context.Response.Headers["Sunset"] = sunset.ToString("R", CultureInfo.InvariantCulture);
+        return now >= sunset;
     }
 }
