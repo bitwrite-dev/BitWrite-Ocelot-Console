@@ -1,0 +1,162 @@
+using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
+using BitWrite.OcelotConsole.Domain.Events;
+using BitWrite.OcelotConsole.Domain.Exceptions;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
+using FluentAssertions;
+using Moq;
+using Xunit;
+using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
+using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
+
+namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Plugins;
+
+public class PluginSettingsUseCasesTests
+{
+    private readonly Mock<IPluginRepository> _plugins = new();
+    private readonly Mock<IPluginActivationProfileRepository> _profiles = new();
+    private readonly Mock<IConfigurationPluginCatalog> _catalog = new();
+    private readonly Mock<IDomainEventDispatcher> _events = new();
+
+    public PluginSettingsUseCasesTests()
+    {
+        _events.Setup(dispatcher => dispatcher.DispatchAsync(
+                It.IsAny<DomainEvent>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        _profiles.Setup(repository => repository.TryUpdateAsync(
+                It.IsAny<PluginActivationProfile>(),
+                It.IsAny<long>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+    }
+
+    [Fact]
+    public async Task EffectiveActivationMutation_IncrementsRevisionOnce()
+    {
+        var profile = PluginActivationProfile.Create();
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profile);
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a"));
+        var handler = Handler();
+
+        var result = await handler.HandleAsync(new SetPluginActivationCommand(
+            PluginActivationScope.Gateway,
+            DomainPluginId.From("plugin-a"),
+            PluginActivation.Enabled,
+            ExpectedRevision: 1));
+
+        result.Revision.Should().Be(2);
+        _profiles.Verify(repository => repository.TryUpdateAsync(
+            profile,
+            1,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task NoOpActivation_DoesNotWrite()
+    {
+        var profile = PluginActivationProfile.Create();
+        profile.SetActivation(
+            PluginActivationScope.Gateway,
+            DomainPluginId.From("plugin-a"),
+            PluginActivation.Enabled);
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profile);
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a"));
+        var handler = Handler();
+
+        var result = await handler.HandleAsync(new SetPluginActivationCommand(
+            PluginActivationScope.Gateway,
+            DomainPluginId.From("plugin-a"),
+            PluginActivation.Enabled,
+            ExpectedRevision: profile.Revision));
+
+        result.Revision.Should().Be(profile.Revision);
+        _profiles.Verify(repository => repository.TryUpdateAsync(
+            It.IsAny<PluginActivationProfile>(),
+            It.IsAny<long>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task StaleRevision_IsRejectedBeforeMutation()
+    {
+        var profile = PluginActivationProfile.Create();
+        profile.SetActivation(
+            PluginActivationScope.Gateway,
+            DomainPluginId.From("plugin-a"),
+            PluginActivation.Enabled);
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profile);
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a"));
+        var handler = Handler();
+
+        var act = () => handler.HandleAsync(new SetPluginActivationCommand(
+            PluginActivationScope.Gateway,
+            DomainPluginId.From("plugin-a"),
+            PluginActivation.Disabled,
+            ExpectedRevision: 1));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_REVISION_CONFLICT");
+        _profiles.Verify(repository => repository.TryUpdateAsync(
+            It.IsAny<PluginActivationProfile>(),
+            It.IsAny<long>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GatewayConfigurationRejectsAServiceRoutePlugin()
+    {
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a"));
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PluginActivationProfile.Create());
+        var handler = Handler();
+
+        var act = () => handler.HandleAsync(new SetGatewayPluginConfigurationCommand(
+            DomainPluginId.From("plugin-a"),
+            """{"limit":5}""",
+            ExpectedRevision: 1));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("GATEWAY_PLUGIN_CONFIGURATION_SCOPE_INVALID");
+    }
+
+    private PluginSettingsCommandHandler Handler() =>
+        new(_plugins.Object, _profiles.Object, _catalog.Object, _events.Object);
+
+    private static DomainPlugin Registered(string id) =>
+        DomainPlugin.Register(
+            DomainPluginId.From(id),
+            new PluginRegistrationMetadata(
+                "1.0",
+                id,
+                "1.0.0",
+                null,
+                "BitWrite",
+                null,
+                null,
+                null,
+                $"{id}.package",
+                "sha256:test",
+                PluginRegistrationGroup.ServiceRoute,
+                new PluginCompatibilityMetadata("1.0.0", ["net10.0"], ["20.0.0"]),
+                [],
+                [],
+                [],
+                null));
+}

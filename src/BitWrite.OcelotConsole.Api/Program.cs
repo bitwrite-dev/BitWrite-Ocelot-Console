@@ -161,6 +161,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddScoped<IRuntimeInstanceRepository, RedisRuntimeInstanceRepository>();
             builder.Services.AddScoped<IPluginRepository, RedisPluginRepository>();
             builder.Services.AddScoped<AppInterfaces.IDeliveryAttemptRepository, RedisDeliveryAttemptRepository>();
+            builder.Services.AddScoped<AppInterfaces.IPluginReferenceInspector, RedisPluginReferenceInspector>();
             builder.Services.AddScoped<AppInterfaces.IPublicationProgressRepository, RedisPublicationProgressRepository>();
             builder.Services.AddScoped<AppInterfaces.IRuntimeConfigurationRepository, RedisRuntimeConfigurationRepository>();
             builder.Services.AddScoped<AppInterfaces.ISessionRepository, BitWrite.OcelotConsole.Infrastructure.Repositories.RedisSessionRepository>();
@@ -263,6 +264,19 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddScoped<ListAvailablePluginsQueryHandler>();
             builder.Services.AddScoped<UpgradePluginCommandHandler>();
             builder.Services.AddScoped<UpdatePluginConfigurationCommandHandler>();
+            builder.Services.AddScoped<GetPluginCatalogQueryHandler>();
+            builder.Services.AddScoped<GetPluginCatalogEntryQueryHandler>();
+            builder.Services.AddScoped<RegisterPluginCommandHandler>();
+            builder.Services.AddScoped<ReplacePluginRegistrationCommandHandler>();
+            builder.Services.AddScoped<UnregisterPluginCommandHandler>();
+            builder.Services.AddScoped<ListPluginRegistrationsQueryHandler>();
+            builder.Services.AddScoped<GetPluginRegistrationQueryHandler>();
+            builder.Services.AddScoped<GetPluginSettingsQueryHandler>();
+            builder.Services.AddScoped<PluginSettingsCommandHandler>();
+            builder.Services.AddScoped<ServicePluginBindingCommandHandler>();
+            builder.Services.AddScoped<RoutePluginBindingCommandHandler>();
+            builder.Services.AddScoped<GetPluginObservationsQueryHandler>();
+            builder.Services.AddScoped<GetGatewayPluginObservationsQueryHandler>();
             // Runtime UseCase Handlers
             builder.Services.AddScoped<GetRuntimeStatusQueryHandler>();
             builder.Services.AddScoped<GetAllGatewaysQueryHandler>();
