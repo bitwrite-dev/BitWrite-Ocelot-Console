@@ -11,6 +11,7 @@ namespace BitWrite.OcelotConsole.Application.UseCases.Runtime;
 public class ReconcileGatewayCommandHandler
 {
     private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
+    private readonly IGatewayRepository _gatewayRepository;
     private readonly ISnapshotRepository _snapshotRepository;
     private readonly IOcelotConfigApplier _configApplier;
     private readonly ISnapshotIntegrityVerifier _integrityVerifier;
@@ -18,12 +19,14 @@ public class ReconcileGatewayCommandHandler
 
     public ReconcileGatewayCommandHandler(
         IRuntimeInstanceRepository runtimeInstanceRepository,
+        IGatewayRepository gatewayRepository,
         ISnapshotRepository snapshotRepository,
         IOcelotConfigApplier configApplier,
         ISnapshotIntegrityVerifier integrityVerifier,
         IDomainEventDispatcher eventDispatcher)
     {
         _runtimeInstanceRepository = runtimeInstanceRepository;
+        _gatewayRepository = gatewayRepository;
         _snapshotRepository = snapshotRepository;
         _configApplier = configApplier;
         _integrityVerifier = integrityVerifier;
@@ -33,7 +36,10 @@ public class ReconcileGatewayCommandHandler
     public async Task<ReconcileGatewayResponse> HandleAsync(ReconcileGatewayCommand command, CancellationToken cancellationToken = default)
     {
         // Get runtime instance
-        var runtimeInstance = await _runtimeInstanceRepository.GetAsync(command.GatewayId, cancellationToken);
+        var gateway = await _gatewayRepository.GetAsync(command.GatewayId, cancellationToken);
+        var runtimeInstance = gateway is null
+            ? null
+            : await _runtimeInstanceRepository.GetAsync(command.GatewayId, cancellationToken);
         if (runtimeInstance == null)
         {
             return new ReconcileGatewayResponse(

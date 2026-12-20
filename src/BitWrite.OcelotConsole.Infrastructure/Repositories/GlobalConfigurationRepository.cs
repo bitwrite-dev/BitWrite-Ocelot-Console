@@ -35,7 +35,7 @@ public class RedisGlobalConfigurationRepository : RedisRepositoryBase, IGlobalCo
 
     public async Task<GlobalConfiguration> GetAsync(CancellationToken cancellationToken = default)
     {
-        var json = await StringGetAsync(RedisKeyHelper.GlobalConfig);
+        var json = await StringGetAsync(RedisKeyHelper.GlobalConfig(Environment));
 
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -87,7 +87,7 @@ public class RedisGlobalConfigurationRepository : RedisRepositoryBase, IGlobalCo
         };
 
         await StringSetAndBumpRevisionAsync(
-            RedisKeyHelper.GlobalConfig,
+            RedisKeyHelper.GlobalConfig(Environment),
             RedisSerializer.Serialize(document));
     }
 
@@ -115,7 +115,7 @@ public class RedisGlobalConfigurationRepository : RedisRepositoryBase, IGlobalCo
         };
 
         // A capture acknowledgement is not a configuration change: no revision bump.
-        await StringSetAsync(RedisKeyHelper.GlobalConfig, RedisSerializer.Serialize(document));
+        await StringSetAsync(RedisKeyHelper.GlobalConfig(Environment), RedisSerializer.Serialize(document));
     }
 
     /// <summary>

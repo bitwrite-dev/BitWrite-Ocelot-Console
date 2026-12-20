@@ -28,22 +28,21 @@ public class PluginBindingResolutionTests
         var act = () => Build(catalog, route, Array.Empty<PluginAggregate>());
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage($"*Required Plugin '{RateLimitingPlugin.PluginId}' is not installed*");
+            .WithMessage($"*Required Plugin '{RateLimitingPlugin.PluginId}' is not registered*");
     }
 
     [Fact]
-    public void RequiredDisabledPlugin_IsRejected()
+    public void RequiredRegisteredPlugin_IsResolved()
     {
         var catalog = Catalog();
         var route = Route(new PluginBinding(
             PluginId.From(RateLimitingPlugin.PluginId),
             Required: true));
-        var installed = Install(catalog, enabled: false);
+        var registered = Install(catalog);
 
-        var act = () => Build(catalog, route, new[] { installed });
+        var emitted = Build(catalog, route, new[] { registered }).Routes.Single();
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*Required Plugin*disabled*");
+        emitted.RateLimitOptions.Should().NotBeNull();
     }
 
     [Fact]
@@ -60,17 +59,17 @@ public class PluginBindingResolutionTests
     }
 
     [Fact]
-    public void OptionalDisabledPlugin_IsOmitted()
+    public void OptionalRegisteredPlugin_IsResolved()
     {
         var catalog = Catalog();
         var route = Route(new PluginBinding(
             PluginId.From(RateLimitingPlugin.PluginId),
             Required: false));
-        var installed = Install(catalog, enabled: false);
+        var registered = Install(catalog);
 
-        var emitted = Build(catalog, route, new[] { installed }).Routes.Single();
+        var emitted = Build(catalog, route, new[] { registered }).Routes.Single();
 
-        emitted.RateLimitOptions.Should().BeNull();
+        emitted.RateLimitOptions.Should().NotBeNull();
     }
 
     [Fact]
@@ -94,7 +93,7 @@ public class PluginBindingResolutionTests
         var route = Route(new PluginBinding(
             PluginId.From(RateLimitingPlugin.PluginId),
             Required: true));
-        var installed = Install(catalog, enabled: true);
+        var installed = Install(catalog);
 
         var emitted = Build(catalog, route, new[] { installed }).Routes.Single();
 
@@ -119,20 +118,10 @@ public class PluginBindingResolutionTests
             PluginBindings = new[] { binding }
         };
 
-    private static PluginAggregate Install(ConfigurationPluginCatalog catalog, bool enabled)
+    private static PluginAggregate Install(ConfigurationPluginCatalog catalog)
     {
-        var plugin = PluginAggregate.Install(
-            RateLimitingPlugin.PluginId,
-            "Rate Limiting",
-            "1.0.0",
-            configuration: """{"limit":100,"period":"Minute"}""");
-
-        if (!enabled)
-        {
-            plugin.Disable();
-        }
-
-        return plugin;
+        _ = catalog;
+        return TestPluginRegistration.Register(RateLimitingPlugin.PluginId);
     }
 
     private static OcelotConfiguration Build(

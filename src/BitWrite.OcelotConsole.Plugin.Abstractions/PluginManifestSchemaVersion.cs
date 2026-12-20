@@ -20,7 +20,7 @@ namespace BitWrite.OcelotConsole.Plugin.Abstractions;
 /// </para>
 /// <para>
 /// The Plugin-first Manifest shape (Plugin group and optional <c>Provides</c> /
-/// <c>Requires</c> instead of Capability descriptors) is retained at <c>1.0</c>
+/// <c>Requires</c> instead of legacy capability descriptors) is retained at <c>1.0</c>
 /// deliberately. The authoring packages are preview releases versioned in
 /// lock-step, and the direct-replacement policy explicitly drops compatibility
 /// with the unreleased legacy Manifest, so no mixed host/Plugin version

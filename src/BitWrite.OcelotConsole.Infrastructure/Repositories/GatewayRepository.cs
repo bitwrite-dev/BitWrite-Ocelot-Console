@@ -11,6 +11,26 @@ namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 
 public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
 {
+    private const string AddGatewayScript = """
+        local existing = redis.call('GET', KEYS[1])
+        if existing and existing ~= ARGV[1] then return 0 end
+        if redis.call('EXISTS', KEYS[2]) == 1 then
+          local storedEnvironment = redis.call('HGET', KEYS[2], 'Environment')
+          if not storedEnvironment then return -3 end
+          if storedEnvironment ~= ARGV[2] then return -2 end
+        end
+        local incomingRetired = 'false'
+        for index = 3, #ARGV, 2 do
+          if ARGV[index] == 'IsDecommissioned' then incomingRetired = ARGV[index + 1] end
+        end
+        local storedRetired = redis.call('HGET', KEYS[2], 'IsDecommissioned')
+        if storedRetired == 'true' and incomingRetired ~= 'true' then return -1 end
+        redis.call('HSET', KEYS[2], unpack(ARGV, 3))
+        redis.call('SADD', KEYS[3], ARGV[1])
+        redis.call('SET', KEYS[1], ARGV[1])
+        return 1
+        """;
+
     public RedisGatewayRepository(IConnectionMultiplexer connectionMultiplexer, IEnvironmentContext environmentContext)
         : base(connectionMultiplexer, environmentContext)
     {
@@ -46,13 +66,18 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
         // of the original key reported the gateway as missing.
         var statusEntry = GetEntry(entries, "Status");
 
-        // A row written before the environment existed has no field for it, so it
-        // reads as development. That is the honest answer: the gateway was created
-        // before environments were a thing, and development is what it served.
         var environmentEntry = GetEntry(entries, "Environment");
-        var environment = !string.IsNullOrEmpty(environmentEntry)
-            ? EnvironmentName.From(environmentEntry)
-            : EnvironmentName.From("development");
+        if (string.IsNullOrWhiteSpace(environmentEntry))
+        {
+            throw new InvalidOperationException(
+                $"Gateway {id} has no Environment association and cannot be read.");
+        }
+
+        var environment = EnvironmentName.From(environmentEntry);
+        if (environment != Environment)
+        {
+            return null;
+        }
 
         return GatewayAggregate.Reconstitute(
             id,
@@ -67,12 +92,14 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             environment,
             ParseTimestamp(GetEntry(entries, "CreatedAt")),
             ParseTimestamp(GetEntry(entries, "UpdatedAt")),
-            ParseNullableTimestamp(GetEntry(entries, "LastHeartbeat")));
+            ParseNullableTimestamp(GetEntry(entries, "LastHeartbeat")),
+            string.Equals(GetEntry(entries, "IsDecommissioned"), "true", StringComparison.OrdinalIgnoreCase),
+            ParseNullableTimestamp(GetEntry(entries, "DecommissionedAt")));
     }
 
     public async Task<List<GatewayAggregate>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        var gatewayIds = await SetMembersAsync("ocelot:index:gateways");
+        var gatewayIds = await SetMembersAsync(RedisKeyHelper.IndexGateways(Environment));
         var gateways = new List<GatewayAggregate>();
 
         foreach (var id in gatewayIds)
@@ -101,6 +128,12 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
 
     public async Task AddAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default)
     {
+        if (gateway.Environment != Environment)
+        {
+            throw new InvalidOperationException(
+                $"Gateway {gateway.Id} belongs to environment '{gateway.Environment}' but the operation is for '{Environment}'.");
+        }
+
         var key = RedisKeyHelper.Gateway(gateway.Id);
         var entries = new HashEntry[]
         {
@@ -113,11 +146,44 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             new("UpdatedAt", gateway.UpdatedAt.ToString("O")),
             gateway.LastHeartbeat.HasValue
                 ? new("LastHeartbeat", gateway.LastHeartbeat.Value.ToString("O"))
-                : new("LastHeartbeat", string.Empty)
+                : new("LastHeartbeat", string.Empty),
+            new("IsDecommissioned", gateway.IsDecommissioned.ToString().ToLowerInvariant()),
+            new("DecommissionedAt", gateway.DecommissionedAt?.ToString("O") ?? string.Empty),
         };
 
-        await SetHashAsync(key, entries);
-        await SetAddAsync("ocelot:index:gateways", gateway.Id.Value.ToString());
+        var arguments = new List<RedisValue>
+        {
+            gateway.Id.Value.ToString(),
+            gateway.Environment.Value,
+        };
+        arguments.AddRange(entries.SelectMany(entry => new[] { entry.Name, entry.Value }));
+
+        var added = await Database.ScriptEvaluateAsync(
+            AddGatewayScript,
+            [
+                RedisKeyHelper.GatewayName(gateway.Environment, gateway.Name),
+                key,
+                RedisKeyHelper.IndexGateways(gateway.Environment),
+            ],
+            arguments.ToArray());
+
+        switch ((long)added)
+        {
+            case 1:
+                break;
+            case 0:
+                throw new InvalidOperationException(
+                    $"Gateway name '{gateway.Name}' is already registered in environment '{gateway.Environment}'.");
+            case -1:
+                throw new InvalidOperationException(
+                    $"Gateway {gateway.Id} has been decommissioned and cannot be reactivated by an update.");
+            case -3:
+                throw new InvalidOperationException(
+                    $"Gateway {gateway.Id} has no Environment association and cannot be repaired by an ordinary update.");
+            default:
+                throw new InvalidOperationException(
+                    $"Gateway {gateway.Id} belongs to another Environment.");
+        }
     }
 
     public async Task UpdateAsync(GatewayAggregate gateway, CancellationToken cancellationToken = default)
@@ -125,10 +191,5 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
         await AddAsync(gateway, cancellationToken);
     }
 
-    public async Task DeleteAsync(GatewayId id, CancellationToken cancellationToken = default)
-    {
-        var key = RedisKeyHelper.Gateway(id);
-        await DeleteAsync(key);
-        await SetRemoveAsync("ocelot:index:gateways", id.Value.ToString());
-    }
+
 }

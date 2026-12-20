@@ -20,8 +20,20 @@ namespace BitWrite.OcelotConsole.Application.UseCases.Runtime;
 /// <param name="LastCompleteInventory">The last complete inventory document, when present.</param>
 /// <param name="LastCollectionAttempt">The last collection attempt, when present.</param>
 /// <param name="DiagnosticCodes">Diagnostic codes from the last attempt.</param>
+public sealed record GatewayPluginObservation(
+    PluginId PluginId,
+    string PackagePresence,
+    string Registration,
+    string Initialization,
+    string Compatibility,
+    string Health,
+    string Active,
+    IReadOnlyList<string> ActiveRouteKeys,
+    IReadOnlyList<string> DiagnosticCodes);
+
 public sealed record GatewayInventoryReadModel(
     GatewayId GatewayId,
+    string SessionId,
     string ProtocolMode,
     string? CollectionOutcome,
     long? Sequence,
@@ -30,6 +42,11 @@ public sealed record GatewayInventoryReadModel(
     DateTimeOffset? AcceptedAtUtc,
     DateTimeOffset? LastHeartbeat,
     bool IsStale,
+    string? EnvironmentId,
+    string? PublicationId,
+    string? SnapshotId,
+    string? SnapshotVersion,
+    IReadOnlyList<GatewayPluginObservation> Plugins,
     JsonElement? LastAcceptedInventory,
     JsonElement? LastCompleteInventory,
     JsonElement? LastCollectionAttempt,
@@ -41,11 +58,8 @@ public sealed record GatewayInventoryReadModel(
 public interface IGatewayInventoryReadService
 {
     /// <summary>
-    /// Gets the latest inventory observation for one Gateway.
+    /// Gets the latest inventory observation for one Gateway Node.
     /// </summary>
-    /// <param name="gatewayId">The Gateway identity.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The observation, or <see langword="null"/> when the Gateway is unknown.</returns>
     Task<GatewayInventoryReadModel?> GetAsync(
         GatewayId gatewayId,
         CancellationToken cancellationToken);

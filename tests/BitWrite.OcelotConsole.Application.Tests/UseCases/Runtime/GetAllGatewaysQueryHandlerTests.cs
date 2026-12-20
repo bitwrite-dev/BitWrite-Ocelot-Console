@@ -59,7 +59,11 @@ public class GetAllGatewaysQueryHandlerTests
             .ReturnsAsync([Registered()]);
         _gateways
             .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync([DomainGateway.Register(
+                "Test Gateway",
+                null,
+                EnvironmentName.From("development"),
+                id: GatewayId.From(GatewayGuid))]);
 
         _handler = new GetAllGatewaysQueryHandler(_instances.Object, multiplexer.Object, _gateways.Object);
     }

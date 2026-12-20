@@ -21,7 +21,6 @@ public class GatewaysController : BaseApiController
     private readonly AppGateway.UpdateGatewayStatusCommandHandler _updateGatewayStatusCommandHandler;
     private readonly AppGateway.DeleteGatewayCommandHandler _deleteGatewayCommandHandler;
     private readonly AppGateway.GetGatewayDeletionEligibilityQueryHandler _deletionEligibilityQueryHandler;
-    private readonly IRuntimeInstanceRepository _runtimeInstanceRepository;
     private readonly AppGateway.RegisterGatewayBootstrapSecretCommandHandler _registerSecretHandler;
     private readonly AppGateway.RevokeGatewayBootstrapSecretCommandHandler _revokeSecretHandler;
     private readonly AppGateway.AcquireGatewaySessionCommandHandler _acquireSessionHandler;
@@ -34,7 +33,6 @@ public class GatewaysController : BaseApiController
         AppGateway.UpdateGatewayStatusCommandHandler updateGatewayStatusCommandHandler,
         AppGateway.DeleteGatewayCommandHandler deleteGatewayCommandHandler,
         AppGateway.GetGatewayDeletionEligibilityQueryHandler deletionEligibilityQueryHandler,
-        IRuntimeInstanceRepository runtimeInstanceRepository,
         AppGateway.RegisterGatewayBootstrapSecretCommandHandler registerSecretHandler,
         AppGateway.RevokeGatewayBootstrapSecretCommandHandler revokeSecretHandler,
         AppGateway.AcquireGatewaySessionCommandHandler acquireSessionHandler)
@@ -46,7 +44,6 @@ public class GatewaysController : BaseApiController
         _updateGatewayStatusCommandHandler = updateGatewayStatusCommandHandler;
         _deleteGatewayCommandHandler = deleteGatewayCommandHandler;
         _deletionEligibilityQueryHandler = deletionEligibilityQueryHandler;
-        _runtimeInstanceRepository = runtimeInstanceRepository;
         _registerSecretHandler = registerSecretHandler;
         _revokeSecretHandler = revokeSecretHandler;
         _acquireSessionHandler = acquireSessionHandler;
@@ -107,7 +104,10 @@ public class GatewaysController : BaseApiController
             var command = new AppGateway.RegisterGatewayCommand(
                 request.Name,
                 request.Description,
-                User.Identity?.Name ?? "system"
+                User.Identity?.Name ?? "system",
+                GatewayId: string.IsNullOrWhiteSpace(request.GatewayId)
+                    ? null
+                    : BitWrite.OcelotConsole.Domain.ValueObjects.Identity.GatewayId.From(request.GatewayId)
             );
 
             var result = await _registerGatewayCommandHandler.HandleAsync(command);
@@ -142,12 +142,11 @@ public class GatewaysController : BaseApiController
     }
 
     /// <summary>
-    /// Removes a gateway that has never been a publication target.
+    /// Decommissions one Gateway Node identity.
     /// </summary>
     /// <remarks>
-    /// Refused once a publication has been addressed to it, since the publication
-    /// history is keyed by gateway id. The gateway is not deadlocked by then — it
-    /// is simply history, and history is not deletable.
+    /// The record and history are retained. A decommissioned Node cannot register,
+    /// acquire a session, or activate again.
     /// </remarks>
     [HttpDelete("{id}")]
     [Authorize(Policy = "perm:gateways.manage")]
@@ -159,11 +158,6 @@ public class GatewaysController : BaseApiController
                 new AppGateway.DeleteGatewayCommand(
                     GatewayId.From(id),
                     User.Identity?.Name ?? "system"));
-
-            // Also remove the runtime instance so the Overview page stops
-            // showing this gateway in the Gateway state section.
-            var gatewayId = GatewayId.From(id);
-            await _runtimeInstanceRepository.DeleteAsync(gatewayId);
 
             return deleted ? NoContent() : NotFound();
         }

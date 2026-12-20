@@ -23,6 +23,8 @@ public class Gateway
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? LastHeartbeat { get; private set; }
+    public bool IsDecommissioned { get; private set; }
+    public DateTimeOffset? DecommissionedAt { get; private set; }
 
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
@@ -32,27 +34,25 @@ public class Gateway
     /// Factory method to register a new gateway.
     /// </summary>
     /// <remarks>
-    /// The environment is not optional and is not defaulted. It is the environment this
-    /// gateway serves, and it is what decides which published snapshot the gateway is
-    /// allowed to take: a publication for a different environment is refused rather
-    /// than followed, so a gateway cannot be handed another environment's routes
-    /// (#529, #530).
+    /// The environment is mandatory. It is the environment this Gateway Node
+    /// serves and decides which Environment-wide desired state it may consume.
     /// </remarks>
     public static Gateway Register(
         string name,
-        string? description = null,
-        EnvironmentName? environment = null,
-        string correlationId = "")
+        string? description,
+        EnvironmentName environment,
+        string correlationId = "",
+        GatewayId? id = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new DomainException("Gateway name cannot be empty", "INVALID_GATEWAY_NAME");
 
         var gateway = new Gateway
         {
-            Id = GatewayId.New(),
+            Id = id ?? GatewayId.New(),
             Name = name.Trim(),
             Description = description?.Trim(),
-            Environment = environment ?? EnvironmentName.From("development"),
+            Environment = environment,
             Status = RuntimeStatus.Disconnected,
             CreatedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow
@@ -83,7 +83,9 @@ public class Gateway
         EnvironmentName environment,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        DateTimeOffset? lastHeartbeat = null)
+        DateTimeOffset? lastHeartbeat = null,
+        bool isDecommissioned = false,
+        DateTimeOffset? decommissionedAt = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new DomainException("Gateway name cannot be empty", "INVALID_GATEWAY_NAME");
@@ -97,7 +99,9 @@ public class Gateway
             Environment = environment,
             CreatedAt = createdAt,
             UpdatedAt = updatedAt,
-            LastHeartbeat = lastHeartbeat
+            LastHeartbeat = lastHeartbeat,
+            IsDecommissioned = isDecommissioned,
+            DecommissionedAt = decommissionedAt
         };
     }
 
@@ -120,6 +124,26 @@ public class Gateway
         {
             AddDomainEvent(new GatewayEnvironmentChanged(Id, oldEnvironment.Value, environment.Value));
         }
+    }
+
+    /// <summary>
+    /// Permanently retires this Gateway Node identity.
+    /// </summary>
+    /// <remarks>
+    /// The record and audit history are retained. A decommissioned identity
+    /// cannot register again, acquire a session, or activate a Release.
+    /// </remarks>
+    public void Decommission(string correlationId = "")
+    {
+        if (IsDecommissioned)
+            return;
+
+        IsDecommissioned = true;
+        DecommissionedAt = DateTimeOffset.UtcNow;
+        UpdatedAt = DecommissionedAt.Value;
+        Status = RuntimeStatus.Disconnected;
+
+        AddDomainEvent(new GatewayDecommissioned(Id));
     }
 
     /// <summary>
@@ -182,40 +206,6 @@ public class Gateway
     {
         Description = description?.Trim();
         UpdatedAt = DateTimeOffset.UtcNow;
-    }
-
-    /// <summary>
-    /// Marks the gateway for removal.
-    /// </summary>
-    /// <remarks>
-    /// Deletion is refused once a publication has been addressed to this
-    /// gateway, because <c>Publication.GatewayStates</c> is keyed by
-    /// <see cref="GatewayId"/> and the history would refer to a gateway that no
-    /// longer exists. The check is on the caller because the aggregate cannot see
-    /// publications.
-    /// <para>
-    /// The refusal lives here rather than in a use case so there is no other way
-    /// to reach a deletion — this aggregate had no delete at all, and the
-    /// repository method that would have removed one was never called.
-    /// </para>
-    /// </remarks>
-    /// <param name="hasBeenPublishedTo">
-    /// True when any publication has carried this gateway's id.
-    /// </param>
-    /// <exception cref="DomainException">
-    /// When the gateway has already been a publication target.
-    /// </exception>
-    public void Delete(bool hasBeenPublishedTo, string correlationId = "")
-    {
-        if (hasBeenPublishedTo)
-        {
-            throw new DomainException(
-                "A gateway that has been published to cannot be deleted, because publication history refers to it",
-                "GATEWAY_HAS_PUBLICATION_HISTORY");
-        }
-
-        UpdatedAt = DateTimeOffset.UtcNow;
-        AddDomainEvent(new GatewayDeleted(Id, Name));
     }
 
     /// <summary>

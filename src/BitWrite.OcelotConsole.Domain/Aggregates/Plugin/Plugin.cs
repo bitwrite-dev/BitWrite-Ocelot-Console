@@ -1,187 +1,127 @@
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
-using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
-using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 
 namespace BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 
 /// <summary>
-/// Plugin Aggregate Root - Plugin Metadata & Lifecycle (§9A.2)
-/// Represents an Ocelot plugin with its metadata and lifecycle state.
+/// Control Plane registration for one stable Plugin identity and its validated
+/// Manifest metadata.
 /// </summary>
+/// <remarks>
+/// Registration does not assert package presence, Runtime registration,
+/// initialization, compatibility, health, or active Release membership. Desired
+/// Activation and configuration are owned by the PE-04 Activation profile and the
+/// Gateway, Service, or Route settings.
+/// </remarks>
 public class Plugin
 {
     private readonly List<DomainEvent> _domainEvents = new();
 
     public PluginId Id { get; private set; } = null!;
-    public string Name { get; private set; } = string.Empty;
-    public string Version { get; private set; } = string.Empty;
-    public string? Description { get; private set; }
-    public PluginScope Scope { get; private set; } = PluginScope.Global;
-    public bool IsEnabled { get; private set; } = true;
-    public DateTimeOffset InstalledAt { get; private set; }
-    public DateTimeOffset? LastUpdated { get; private set; }
-    public DateTimeOffset? LastEnabled { get; private set; }
-    public DateTimeOffset? LastDisabled { get; private set; }
-    public string? Configuration { get; private set; }
+    public PluginRegistrationMetadata Metadata { get; private set; } = null!;
+    public DateTimeOffset RegisteredAt { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
 
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
     private Plugin() { }
 
-    /// <summary>
-    /// Factory method to install a new plugin.
-    /// </summary>
-    public static Plugin Install(
-        string id,
-        string name,
-        string version,
-        string? description = null,
-        PluginScope? scope = null,
-        string? configuration = null,
+    public static Plugin Register(
+        PluginId id,
+        PluginRegistrationMetadata metadata,
         string correlationId = "")
     {
-        if (string.IsNullOrWhiteSpace(id))
-            throw new DomainException("Plugin ID cannot be empty", "INVALID_PLUGIN_ID");
+        if (id is null)
+            throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
 
-        if (string.IsNullOrWhiteSpace(name))
-            throw new DomainException("Plugin name cannot be empty", "INVALID_PLUGIN_NAME");
+        ValidateMetadata(metadata);
 
-        if (string.IsNullOrWhiteSpace(version))
-            throw new DomainException("Plugin version cannot be empty", "INVALID_PLUGIN_VERSION");
-
-        var plugin = new Plugin
-        {
-            Id = PluginId.From(id),
-            Name = name.Trim(),
-            Version = version.Trim(),
-            Description = description?.Trim(),
-            Scope = scope ?? PluginScope.Global,
-            IsEnabled = true,
-            InstalledAt = DateTimeOffset.UtcNow,
-            Configuration = configuration
-        };
-
-        plugin.AddDomainEvent(new PluginInstalled(plugin.Id, plugin.Version));
-        return plugin;
-    }
-
-    /// <summary>
-    /// Restores a plugin from persisted state, preserving its identity,
-    /// configuration without raising lifecycle events.
-    /// </summary>
-    /// <remarks>
-    /// Infrastructure adapters must use this rather than <see cref="Install"/>:
-    /// Install mints fresh timestamps and raises <see cref="PluginInstalled"/>,
-    /// so reloading a plugin would re-announce installation and drop its
-    /// configuration.
-    /// </remarks>
-    public static Plugin Reconstitute(
-        PluginId id,
-        string name,
-        string version,
-        string? description,
-        PluginScope scope,
-        bool isEnabled,
-        DateTimeOffset installedAt,
-        DateTimeOffset? lastUpdated,
-        DateTimeOffset? lastEnabled,
-        DateTimeOffset? lastDisabled,
-        string? configuration = null)
-    {
-        if (id == null)
-            throw new DomainException("Plugin id cannot be null", "INVALID_PLUGIN_ID");
-
+        var now = DateTimeOffset.UtcNow;
         var plugin = new Plugin
         {
             Id = id,
-            Name = name ?? string.Empty,
-            Version = version ?? string.Empty,
-            Description = description?.Trim(),
-            Scope = scope,
-            IsEnabled = isEnabled,
-            InstalledAt = installedAt,
-            LastUpdated = lastUpdated,
-            LastEnabled = lastEnabled,
-            LastDisabled = lastDisabled,
-            Configuration = configuration
+            Metadata = metadata,
+            RegisteredAt = now,
+            UpdatedAt = now,
         };
 
+        plugin.AddDomainEvent(new PluginRegistered(plugin.Id, metadata.Version));
         return plugin;
     }
 
-    /// <summary>
-    /// Enables the plugin.
-    /// </summary>
-    public void Enable(string correlationId = "")
+    public static Plugin Reconstitute(
+        PluginId id,
+        PluginRegistrationMetadata metadata,
+        DateTimeOffset registeredAt,
+        DateTimeOffset updatedAt)
     {
-        if (IsEnabled)
-            return;
+        if (id is null)
+            throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
 
-        IsEnabled = true;
-        LastEnabled = DateTimeOffset.UtcNow;
-        LastUpdated = DateTimeOffset.UtcNow;
+        ValidateMetadata(metadata);
 
-        AddDomainEvent(new PluginEnabled(Id));
+        return new Plugin
+        {
+            Id = id,
+            Metadata = metadata,
+            RegisteredAt = registeredAt,
+            UpdatedAt = updatedAt,
+        };
     }
 
     /// <summary>
-    /// Disables the plugin.
-    /// </summary>
-    public void Disable(string correlationId = "")
-    {
-        if (!IsEnabled)
-            return;
-
-        IsEnabled = false;
-        LastDisabled = DateTimeOffset.UtcNow;
-        LastUpdated = DateTimeOffset.UtcNow;
-
-        AddDomainEvent(new PluginDisabled(Id));
-    }
-
-    /// <summary>
-    /// Upgrades the plugin to a new version.
-    /// </summary>
-    public void Upgrade(string newVersion, string correlationId = "")
-    {
-        if (string.IsNullOrWhiteSpace(newVersion))
-            throw new DomainException("New version cannot be empty", "INVALID_VERSION");
-
-        var oldVersion = Version;
-        Version = newVersion.Trim();
-        LastUpdated = DateTimeOffset.UtcNow;
-
-        AddDomainEvent(new PluginUpgraded(Id, oldVersion, newVersion));
-    }
-
-    /// <summary>
-    /// Replaces the plugin's configuration.
+    /// Replaces the registered Manifest metadata explicitly.
     /// </summary>
     /// <remarks>
-    /// The configuration is opaque JSON: each capability reads the keys it
-    /// understands and ignores the rest. A blank value clears it, which makes
-    /// the plugin fall back to defaults (and, for rate limiting, lets a route's
-    /// own settings take over again).
+    /// This is registration metadata replacement, not a Gateway package
+    /// upgrade. Existing immutable Snapshots retain their captured lock.
     /// </remarks>
-    public void UpdateConfiguration(string? configuration, string correlationId = "")
+    public void ReplaceMetadata(PluginRegistrationMetadata metadata, string correlationId = "")
     {
-        Configuration = string.IsNullOrWhiteSpace(configuration) ? null : configuration;
-        LastUpdated = DateTimeOffset.UtcNow;
+        ValidateMetadata(metadata);
 
-        AddDomainEvent(new PluginConfigurationUpdated(Id));
+        if (metadata.Group != Metadata.Group)
+        {
+            throw new DomainException(
+                $"Plugin '{Id.Value}' is registered in group '{Metadata.Group}' and cannot be moved to '{metadata.Group}' through metadata replacement.",
+                "PLUGIN_GROUP_IMMUTABLE");
+        }
+
+        var previousVersion = Metadata.Version;
+        Metadata = metadata;
+        UpdatedAt = DateTimeOffset.UtcNow;
+
+        AddDomainEvent(new PluginRegistrationMetadataUpdated(
+            Id,
+            previousVersion,
+            metadata.Version));
     }
 
-    /// <summary>
-    /// Uninstalls the plugin (soft delete).
-    /// </summary>
-    public void Uninstall(string correlationId = "")
+    public void Unregister(string correlationId = "")
     {
-        IsEnabled = false;
-        LastUpdated = DateTimeOffset.UtcNow;
+        AddDomainEvent(new PluginRegistrationRemoved(Id));
+    }
 
-        AddDomainEvent(new PluginUninstalled(Id));
+    private static void ValidateMetadata(PluginRegistrationMetadata? metadata)
+    {
+        if (metadata is null)
+            throw new DomainException("Plugin Manifest metadata is required", "INVALID_PLUGIN_METADATA");
+
+        if (string.IsNullOrWhiteSpace(metadata.ManifestVersion))
+            throw new DomainException("Manifest version is required", "INVALID_MANIFEST_VERSION");
+
+        if (string.IsNullOrWhiteSpace(metadata.Name))
+            throw new DomainException("Plugin name is required", "INVALID_PLUGIN_NAME");
+
+        if (string.IsNullOrWhiteSpace(metadata.Version))
+            throw new DomainException("Plugin version is required", "INVALID_PLUGIN_VERSION");
+
+        if (!Enum.IsDefined(metadata.Group))
+            throw new DomainException($"Invalid Plugin group: {metadata.Group}", "INVALID_PLUGIN_GROUP");
+
+        if (metadata.Compatibility is null)
+            throw new DomainException("Plugin compatibility metadata is required", "INVALID_PLUGIN_COMPATIBILITY");
     }
 
     private void AddDomainEvent(DomainEvent domainEvent)

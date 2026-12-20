@@ -34,21 +34,13 @@ public sealed class PublishedEnvironment
     /// <summary>The setting that names the environment this node serves.</summary>
     public const string EnvironmentSetting = "Environment";
 
-    /// <summary>
-    /// The environment a node serves when nothing says otherwise.
-    /// </summary>
-    /// <remarks>
-    /// Matches what the shipped configuration files are named after, so a node with no
-    /// settings at all behaves the way this one always did.
-    /// </remarks>
-    public const string DefaultEnvironment = "Production";
-
     /// <summary>The file the build ships, and the template every other name starts from.</summary>
     public const string TemplateFileName = "ocelot.json";
 
-    private PublishedEnvironment(string configured)
+    private PublishedEnvironment(string configured, string gatewayId)
     {
         Configured = configured;
+        GatewayId = gatewayId;
 
         // The control plane's value object normalises to lower-case, and its
         // dictionaries are keyed on that. Spelled differently here, a snapshot
@@ -59,6 +51,9 @@ public sealed class PublishedEnvironment
 
     /// <summary>The environment exactly as it was configured.</summary>
     public string Configured { get; }
+
+    /// <summary>The stable provisioned Gateway identity of this Node.</summary>
+    public string GatewayId { get; }
 
     /// <summary>The environment as it appears in a Redis key.</summary>
     public string KeySegment { get; }
@@ -111,7 +106,10 @@ public sealed class PublishedEnvironment
     /// same normalisation applies, so a name given here and a name read from
     /// configuration produce the same keys.
     /// </remarks>
-    public static PublishedEnvironment For(string configured) => new(configured);
+    public static PublishedEnvironment For(
+        string configured,
+        string gatewayId = "11111111-1111-1111-1111-111111111111") =>
+        new(configured, gatewayId);
 
     /// <summary>
     /// Reads the node's environment from configuration, and falls back to the default.
@@ -128,8 +126,22 @@ public sealed class PublishedEnvironment
         var configured = configuration[$"{SectionName}:{EnvironmentSetting}"]
             ?? configuration[EnvironmentVariable];
 
+        var gatewayId = configuration["Gateway:GatewayId"];
+        if (!Guid.TryParse(gatewayId, out var parsedGatewayId) || parsedGatewayId == Guid.Empty)
+        {
+            throw new InvalidOperationException(
+                "Gateway:GatewayId must be a non-empty provisioned Gateway identity.");
+        }
+
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            throw new InvalidOperationException(
+                $"Gateway:{EnvironmentSetting} (or {EnvironmentVariable}) is required.");
+        }
+
         return new PublishedEnvironment(
-            string.IsNullOrWhiteSpace(configured) ? DefaultEnvironment : configured);
+            configured,
+            parsedGatewayId.ToString());
     }
 
     /// <summary>

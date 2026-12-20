@@ -11,7 +11,7 @@ Public, host-neutral contracts for BitWrite Ocelot Console Gateway Runtime Plugi
 
 ## Contents
 
-- `IRuntimePlugin` and `IRuntimeCapability`.
+- `IRuntimePlugin` and the Runtime Plugin contracts.
 - Gateway identity, environment, and configuration contracts.
 - Runtime lifecycle, diagnostics, and health contracts.
 - Controlled service and extension registration contexts.

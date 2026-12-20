@@ -37,6 +37,9 @@ public class GetRuntimeStatusQueryHandler
         // The node writes its status report on every beat; an embedded runtime
         // adapter writes the runtime heartbeat key instead. Use whichever is newer.
         var gateway = await _gatewayRepository.GetAsync(query.GatewayId, cancellationToken);
+        if (gateway is null)
+            return null;
+
         DateTimeOffset? lastHeartbeat = runtimeInstance.LastHeartbeat;
         if (gateway?.LastHeartbeat is { } reported && reported > lastHeartbeat)
             lastHeartbeat = reported;

@@ -37,6 +37,9 @@ public static class GatewayNodeStartup
         services.AddSingleton<IOcelotConfigurationActivation, OcelotConfigurationActivation>();
 
         services.AddBitWriteGateway(context.Configuration);
+        services.AddSingleton(new GatewayIdentity(
+            published.GatewayId,
+            published.Configured));
 
         // Non-dispatch readers see the same publication as dispatch, not a
         // second release state updated alongside it.
@@ -69,6 +72,14 @@ public static class GatewayNodeStartup
                 serviceProvider.GetRequiredService<ConfigurationReloader>());
         });
 
+        services.AddSingleton<GatewaySessionLease>();
+        services.AddSingleton<IGatewayLifecycleGate>(serviceProvider =>
+            new GatewayLifecycleGate(
+                serviceProvider.GetRequiredService<IConnectionMultiplexer>().GetDatabase(),
+                published.GatewayId,
+                published.KeySegment,
+                serviceProvider.GetRequiredService<GatewaySessionLease>()));
+
         services.AddHostedService(serviceProvider => new ConfigurationSubscriber(
             serviceProvider.GetRequiredService<IConnectionMultiplexer>(),
             serviceProvider.GetRequiredService<OcelotConfigurationWriter>(),
@@ -82,6 +93,7 @@ public static class GatewayNodeStartup
             serviceProvider.GetRequiredService<ReleaseDispatchCache>(),
             serviceProvider.GetRequiredService<RuntimeExtensionRegistry>(),
             serviceProvider.GetRequiredService<IOcelotConfigurationActivation>(),
+            serviceProvider.GetRequiredService<IGatewayLifecycleGate>(),
             serviceProvider));
 
         services.AddHttpClient();

@@ -60,4 +60,5 @@ public sealed record GatewayIdentity
     /// The optional Ocelot version.
     /// </summary>
     public string? OcelotVersion { get; }
+
 }

@@ -32,7 +32,9 @@ public class ListAvailablePluginsQueryHandler
                     manifest.Name!,
                     manifest.Version!,
                     manifest.Description,
-                    ResolveScope(manifest),
+                    manifest.Group == PluginGroup.Gateway
+                        ? PluginScope.Global
+                        : PluginScope.Route,
                     schema?.JsonSchema,
                     schema?.DefaultConfiguration);
             })
@@ -47,8 +49,4 @@ public class ListAvailablePluginsQueryHandler
                plugin?.GetSchema(ConfigurationScope.Route);
     }
 
-    private static PluginScope ResolveScope(PluginManifest manifest) =>
-        manifest.Group == PluginGroup.Gateway
-            ? PluginScope.Global
-            : PluginScope.Route;
 }

@@ -185,6 +185,7 @@ public class RuntimeController : BaseApiController
         inventory is null
             ? null
             : new ApiDtos.GatewayInventoryResponse(
+                inventory.SessionId,
                 inventory.ProtocolMode,
                 inventory.CollectionOutcome,
                 inventory.Sequence,
@@ -193,6 +194,20 @@ public class RuntimeController : BaseApiController
                 inventory.AcceptedAtUtc,
                 inventory.LastHeartbeat,
                 inventory.IsStale,
+                inventory.EnvironmentId,
+                inventory.PublicationId,
+                inventory.SnapshotId,
+                inventory.SnapshotVersion,
+                inventory.Plugins.Select(plugin => new ApiDtos.GatewayPluginObservationResponse(
+                    plugin.PluginId.Value,
+                    plugin.PackagePresence,
+                    plugin.Registration,
+                    plugin.Initialization,
+                    plugin.Compatibility,
+                    plugin.Health,
+                    plugin.Active,
+                    plugin.ActiveRouteKeys.ToList(),
+                    plugin.DiagnosticCodes.ToList())).ToList(),
                 inventory.LastAcceptedInventory,
                 inventory.LastCompleteInventory,
                 inventory.LastCollectionAttempt,

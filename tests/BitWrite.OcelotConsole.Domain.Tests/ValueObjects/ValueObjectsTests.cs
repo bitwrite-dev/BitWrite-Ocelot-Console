@@ -532,23 +532,23 @@ public class StatusValueObjectsTests
     }
 
     [Fact]
-    public void CapabilityKey_From_ShouldNormalizeToLowerCase()
+    public void OcelotFeatureKey_From_ShouldNormalizeToLowerCase()
     {
-        var key = CapabilityKey.From("My.Capability");
-        key.Value.Should().Be("my.capability");
+        var key = OcelotFeatureKey.From("My.Feature");
+        key.Value.Should().Be("my.feature");
     }
 
     [Fact]
-    public void CapabilityKey_From_ShouldThrowOnEmpty()
+    public void OcelotFeatureKey_From_ShouldThrowOnEmpty()
     {
-        var act = () => CapabilityKey.From("");
+        var act = () => OcelotFeatureKey.From("");
         act.Should().Throw<DomainException>();
     }
 
     [Fact]
-    public void CapabilityKey_From_ShouldThrowOnInvalidFormat()
+    public void OcelotFeatureKey_From_ShouldThrowOnInvalidFormat()
     {
-        var act = () => CapabilityKey.From("My Capability!");
+        var act = () => OcelotFeatureKey.From("My Feature!");
         act.Should().Throw<DomainException>();
     }
 }

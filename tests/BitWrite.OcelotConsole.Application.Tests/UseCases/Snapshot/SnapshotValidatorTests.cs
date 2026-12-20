@@ -345,8 +345,8 @@ public class SnapshotValidatorTests
                 It.IsAny<OcelotVersion>(), It.IsAny<IEnumerable<string>>()))
             .Returns(new List<BitWrite.OcelotConsole.Domain.Services.ValidationError>());
 
-        var capabilities = new Mock<IOcelotCapabilityResolver>();
-        capabilities.Setup(c => c.IsCapabilitySupported(It.IsAny<string>(), It.IsAny<OcelotVersion>()))
+        var capabilities = new Mock<IOcelotFeatureResolver>();
+        capabilities.Setup(c => c.IsFeatureSupported(It.IsAny<string>(), It.IsAny<OcelotVersion>()))
             .Returns(true);
 
         return new SnapshotValidator(

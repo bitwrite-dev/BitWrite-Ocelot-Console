@@ -13,7 +13,7 @@ namespace BitWrite.OcelotConsole.Domain.Tests.Services;
 /// Route capabilities that change how a route behaves rather than adding an
 /// option: evaluation order, path matching, and the upstream host.
 /// </summary>
-public class RouteCapabilityEmissionTests
+public class RouteFeatureEmissionTests
 {
     private readonly ConfigurationBuilder _builder = new(new ConfigurationCanonicalizer());
 

@@ -95,7 +95,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddScoped<DomainServices.ConfigurationCanonicalizer>();
             builder.Services.AddScoped<DomainServices.RouteConflictDetector>();
             builder.Services.AddScoped<DomainServices.ConfigurationConsistencyValidator>();
-            builder.Services.AddScoped<DomainServices.OcelotCapabilityResolver>();
+            builder.Services.AddScoped<DomainServices.OcelotFeatureResolver>();
             builder.Services.AddScoped<DomainServices.SnapshotIntegrityVerifier>();
             builder.Services.AddScoped<DomainServices.SnapshotVersionAllocator>();
 
@@ -104,7 +104,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddScoped<AppInterfaces.IConfigurationCanonicalizer, ConfigurationCanonicalizerAdapter>();
             builder.Services.AddScoped<AppInterfaces.IRouteConflictDetector, RouteConflictDetectorAdapter>();
             builder.Services.AddScoped<AppInterfaces.IConfigurationConsistencyValidator, ConfigurationConsistencyValidatorAdapter>();
-            builder.Services.AddScoped<AppInterfaces.IOcelotCapabilityResolver, OcelotCapabilityResolverAdapter>();
+            builder.Services.AddScoped<AppInterfaces.IOcelotFeatureResolver, OcelotFeatureResolverAdapter>();
             builder.Services.AddScoped<AppInterfaces.ISnapshotIntegrityVerifier, SnapshotIntegrityVerifierAdapter>();
             builder.Services.AddScoped<AppInterfaces.ISnapshotVersionAllocator, SnapshotVersionAllocatorAdapter>();
 
@@ -324,7 +324,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddSingleton(new GatewayBootstrapOptions(
                 builder.Configuration["Gateway:SessionPepper"] ?? string.Empty));
             builder.Services.AddSingleton<AppInterfaces.IGatewaySessionRepository, RedisGatewaySessionRepository>();
-            builder.Services.AddSingleton<AppRuntime.IGatewayInventoryReadService, GatewayInventoryReadService>();
+            builder.Services.AddScoped<AppRuntime.IGatewayInventoryReadService, GatewayInventoryReadService>();
             builder.Services.AddScoped<RegisterGatewayBootstrapSecretCommandHandler>();
             builder.Services.AddScoped<RevokeGatewayBootstrapSecretCommandHandler>();
             builder.Services.AddScoped<AcquireGatewaySessionCommandHandler>();

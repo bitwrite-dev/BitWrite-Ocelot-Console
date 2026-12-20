@@ -206,6 +206,14 @@ public class GatewayActivationProcessorTests
     private GatewayActivationProcessor Processor()
     {
         var gateways = new Mock<IGatewayRepository>();
+        gateways.Setup(repository => repository.GetAsync(
+                GatewayId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway.Register(
+                "test-gateway",
+                null,
+                Environment,
+                id: GatewayId));
         gateways.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var runtimeInstances = new Mock<IRuntimeInstanceRepository>();

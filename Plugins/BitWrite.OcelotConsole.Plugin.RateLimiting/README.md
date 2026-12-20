@@ -24,14 +24,14 @@ contracts.
 | --- | --- |
 | Plugin ID | `plugin-rate-limiting` |
 | Category | `Configuration` |
-| Capability ID | `plugin-rate-limiting` |
-| Capability type | `ConfigurationContribution` |
+| Plugin ID | `plugin-rate-limiting` |
+| Contract | `IConfigurationPlugin` |
 | Host | `ControlPlane` |
 | Configuration requirement | `Optional` |
 | Supported scope | `Route` |
 | Contribution key | `bitwrite.rate-limiting` |
 
-The category is derived from the capability host. Because the only capability
+The category describes the Plugin contract. Because the only capability
 targets the Control Plane, the Plugin is classified as `Configuration`, not
 `Runtime` or `Hybrid`.
 

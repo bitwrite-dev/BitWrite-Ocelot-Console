@@ -1,70 +1,22 @@
-using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Application.UseCases.Plugin;
-using BitWrite.OcelotConsole.Domain.Events;
-using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
-using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
 
+/// <summary>
+/// Retired Plugin-wide lifecycle operation.
+/// </summary>
+/// <remarks>
+/// Desired Activation is owned by <c>PluginActivationProfile</c> and the
+/// Service/Route Plugin bindings. The endpoint is removed in PE-06.02; until
+/// then it fails explicitly instead of maintaining a competing flag.
+/// </remarks>
 public class EnablePluginCommandHandler
 {
-    private readonly IPluginRepository _pluginRepository;
-    private readonly IDomainEventDispatcher _eventDispatcher;
-
-    public EnablePluginCommandHandler(
-        IPluginRepository pluginRepository,
-        IDomainEventDispatcher eventDispatcher)
-    {
-        _pluginRepository = pluginRepository;
-        _eventDispatcher = eventDispatcher;
-    }
-
-    public async Task<PluginResponse?> HandleAsync(EnablePluginCommand command, CancellationToken cancellationToken = default)
-    {
-        var plugin = await _pluginRepository.GetAsync(command.Id, cancellationToken);
-        if (plugin == null)
-            return null;
-
-        // Enable the plugin
-        plugin.Enable();
-
-        // Persist
-        await _pluginRepository.UpdateAsync(plugin, cancellationToken);
-
-        // Dispatch domain events
-        foreach (var domainEvent in plugin.DomainEvents)
-        {
-            await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
-        }
-        plugin.ClearDomainEvents();
-
-        // Dispatch audit event
-        var auditEvent = new AuditRecorded(
-            command.InitiatedBy,
-            "EnablePlugin",
-            "Plugin",
-            plugin.Id.Value,
-            "Success"
-        );
-        await _eventDispatcher.DispatchAsync(auditEvent, cancellationToken);
-
-        return MapToResponse(plugin);
-    }
-
-    private static PluginResponse MapToResponse(DomainPlugin plugin)
-    {
-        return new PluginResponse(
-            plugin.Id,
-            plugin.Name,
-            plugin.Version,
-            plugin.Description,
-            plugin.Scope,
-            plugin.IsEnabled,
-            plugin.InstalledAt,
-            plugin.LastUpdated,
-            plugin.LastEnabled,
-            plugin.LastDisabled,
-            plugin.Configuration
-        );
-    }
+    public Task<PluginResponse?> HandleAsync(
+        EnablePluginCommand command,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException<PluginResponse?>(
+            new DomainException(
+                "Plugin-wide enable is removed. Use the scoped Activation model.",
+                "PLUGIN_LIFECYCLE_OWNED_BY_ACTIVATION"));
 }

@@ -421,9 +421,9 @@ public class SnapshotCreationClearsDraftTests
                 It.IsAny<OcelotVersion>(), It.IsAny<IEnumerable<string>>()))
             .Returns(Array.Empty<ValidationError>());
 
-        var capabilities = new Mock<IOcelotCapabilityResolver>();
-        capabilities.Setup(r => r.GetSupportedCapabilities(It.IsAny<OcelotVersion>()))
-            .Returns(Array.Empty<CapabilityKey>());
+        var capabilities = new Mock<IOcelotFeatureResolver>();
+        capabilities.Setup(r => r.GetSupportedFeatures(It.IsAny<OcelotVersion>()))
+            .Returns(Array.Empty<OcelotFeatureKey>());
 
         var allocator = new Mock<ISnapshotVersionAllocator>();
         allocator.Setup(a => a.AllocateNext()).Returns(SnapshotVersion.From(7));

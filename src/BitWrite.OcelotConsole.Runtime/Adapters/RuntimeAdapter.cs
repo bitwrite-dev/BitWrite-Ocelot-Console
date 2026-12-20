@@ -44,7 +44,9 @@ public class RuntimeAdapter : BackgroundService
         _scopeFactory = scopeFactory;
         _configApplier = configApplier;
         _logger = logger;
-        _environment = configuration["Environment"] ?? "development";
+        _environment = configuration["Environment"]
+            ?? throw new InvalidOperationException(
+                "Environment configuration is required for the Gateway Runtime adapter.");
         _nodeName = configuration["Gateway:NodeName"]
             ?? throw new InvalidOperationException("Gateway:NodeName configuration is required.");
     }
@@ -187,6 +189,24 @@ public class RuntimeAdapter : BackgroundService
         var raw = stored.ToString();
         await db.KeyPersistAsync(currentKey);
 
+        var gatewayRecord = await db.HashGetAllAsync($"ocelot:gateway:{_gatewayId.Value}");
+        var gatewayFields = gatewayRecord.ToDictionary(
+            entry => entry.Name.ToString(),
+            entry => entry.Value.ToString(),
+            StringComparer.OrdinalIgnoreCase);
+        if (gatewayFields.Count == 0 ||
+            !gatewayFields.TryGetValue("Environment", out var gatewayEnvironment) ||
+            !string.Equals(gatewayEnvironment, environment.Value, StringComparison.OrdinalIgnoreCase) ||
+            !gatewayFields.TryGetValue("IsDecommissioned", out var decommissioned) ||
+            !bool.TryParse(decommissioned, out var retired) ||
+            retired)
+        {
+            _logger.LogWarning(
+                "Gateway {GatewayId} is missing, belongs to another environment, or is decommissioned; no activation is authorized.",
+                _gatewayId);
+            return null;
+        }
+
         if (Guid.TryParse(raw, out var directId))
         {
             return await ReadPublicationAsync(
@@ -297,12 +317,12 @@ public class RuntimeAdapter : BackgroundService
                 var features = ExtractFeaturesFromSnapshot(snapshot.Content);
 
                 // Resolve capability resolver from scope
-                var capabilityResolver = scope.ServiceProvider.GetRequiredService<IOcelotCapabilityResolver>();
+                var featureResolver = scope.ServiceProvider.GetRequiredService<IOcelotFeatureResolver>();
 
                 // For now, just check if any features are incompatible
                 foreach (var feature in features)
                 {
-                    if (!capabilityResolver.IsCapabilitySupported(feature, ocelotVersion))
+                    if (!featureResolver.IsFeatureSupported(feature, ocelotVersion))
                     {
                         throw new InvalidOperationException($"Feature {feature} not supported by Ocelot {ocelotVersion}");
                     }
@@ -329,7 +349,10 @@ public class RuntimeAdapter : BackgroundService
                     ActiveGatewayRelease.Create(
                         version.Value.ToString(),
                         snapshot.Content,
-                        verifiedPlan),
+                        verifiedPlan,
+                        desired.Environment,
+                        desired.PublicationId,
+                        desired.SnapshotId),
                     (configuration, token) => _configApplier.ApplyAsync(configuration, token),
                     cancellationToken);
 

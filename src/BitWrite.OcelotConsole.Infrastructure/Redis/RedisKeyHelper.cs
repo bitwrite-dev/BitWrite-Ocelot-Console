@@ -7,7 +7,8 @@ namespace BitWrite.OcelotConsole.Infrastructure.Redis;
 
 public static class RedisKeyHelper
 {
-    public const string GlobalConfig = "ocelot:global";
+    public static string GlobalConfig(EnvironmentName environment) =>
+        $"ocelot:global:{environment.Value}";
     /// <summary>The one system settings row, holding the Ocelot version.</summary>
     public const string SystemSettings = "ocelot:settings";
 
@@ -52,6 +53,10 @@ public static class RedisKeyHelper
     public static string DistributedLock(string resource) => $"lock:{resource}";
 
     public static string Gateway(GatewayId id) => $"ocelot:gateway:{id.Value}";
+    public static string IndexGateways(EnvironmentName environment) =>
+        $"ocelot:index:gateways:{environment.Value}";
+    public static string GatewayName(EnvironmentName environment, string name) =>
+        $"ocelot:index:gateway-name:{environment.Value}:{name.Trim().ToLowerInvariant()}";
     public static string Service(ServiceId id, EnvironmentName environment) => $"ocelot:service:{environment.Value}:{id.Value}";
     public static string Route(RouteId id, EnvironmentName environment) => $"ocelot:route:{environment.Value}:{id.Value}";
     public static string Snapshot(SnapshotVersion version, EnvironmentName environment) => $"ocelot:snapshot:{environment.Value}:{version.Value}";

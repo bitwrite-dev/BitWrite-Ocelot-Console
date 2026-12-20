@@ -38,6 +38,7 @@ public class ConfigurationSubscriberTests : IDisposable
     private readonly RuntimeExtensionRegistry _extensions = new();
     private readonly IServiceProvider _services =
         new ServiceCollection().BuildServiceProvider();
+    private readonly StubLifecycleGate _lifecycleGate = new();
 
     public ConfigurationSubscriberTests(ITestOutputHelper output)
     {
@@ -67,7 +68,9 @@ public class ConfigurationSubscriberTests : IDisposable
 
     private ConfigurationSubscriber CreateSubscriber(
         IOcelotConfigurationActivation? activation = null,
-        GatewayReleaseVerifier? releaseVerifier = null) =>
+        GatewayReleaseVerifier? releaseVerifier = null,
+        IGatewayLifecycleGate? lifecycleGate = null,
+        TimeSpan? drainTimeout = null) =>
         new(
             _multiplexer.Object,
             new OcelotConfigurationWriter(_directory, "Production"),
@@ -81,10 +84,11 @@ public class ConfigurationSubscriberTests : IDisposable
                 .Build(),
             releaseVerifier ?? new GatewayReleaseVerifier(),
             _holder,
-            new RequestGateOptions(_gate, RequestGate.DefaultDrainTimeout),
+            new RequestGateOptions(_gate, drainTimeout ?? RequestGate.DefaultDrainTimeout),
             _cache,
             _extensions,
             activation ?? new CallbackActivation(_ => Task.FromResult(true)),
+            lifecycleGate ?? _lifecycleGate,
             _services);
 
     private ConfigurationSubscriber CreateSubscriber(
@@ -444,6 +448,218 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
+    public async Task DecommissionedGatewayCannotActivateAtStartup()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        _lifecycleGate.State = GatewayLifecycleState.Decommissioned;
+
+        await Subscriber.LoadCurrentAsync(CancellationToken.None);
+
+        _cache.Current.Should().BeNull();
+        File.Exists(ConfigPath).Should().BeFalse();
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task QueuedNotificationAfterDecommissioningIsRejected()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var active = _cache.Current!;
+
+        _lifecycleGate.State = GatewayLifecycleState.Decommissioned;
+        StoredSnapshot("3", VersionedContent("v3"));
+
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(active);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LifecycleVerificationFailureBeforeCommitKeepsTheGateClosed()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+
+        await Subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+
+        _cache.Current.Should().BeNull();
+        File.Exists(ConfigPath).Should().BeFalse();
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LifecycleVerificationFailureAfterCommitRestoresAndKeepsTheGateClosed()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DecommissioningBeforeCommitDoesNotActivate()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Decommissioned));
+
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DecommissioningAfterCommitRestoresThePreviousRelease()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Decommissioned));
+
+        await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task NoPublicationPathRequiresFreshAuthorizationBeforeOpening()
+    {
+        await _gate.DrainAsync(TimeSpan.Zero, CancellationToken.None);
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SamePublicationPathRequiresFreshAuthorizationBeforeOpening()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var active = _cache.Current!;
+        await _gate.DrainAsync(TimeSpan.Zero, CancellationToken.None);
+
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(active);
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DrainTimeoutDoesNotReopenTheGate()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        using var inFlight = await _gate.EnterAsync();
+        StoredSnapshot("3", VersionedContent("v3"));
+        var subscriber = CreateSubscriber(drainTimeout: TimeSpan.Zero);
+
+        await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _gate.IsOpen.Should().BeFalse();
+        _cache.Current!.Release.SnapshotVersion.Should().Be("2");
+    }
+
+    [Fact]
+    public async Task RestoredPreviousReleaseRequiresFreshAuthorizationBeforeOpening()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+        var subscriber = CreateSubscriber(_ => Task.FromResult(false));
+
+        await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PeriodicReconciliationStopsAfterDecommissioning()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var active = _cache.Current!;
+
+        _lifecycleGate.State = GatewayLifecycleState.Decommissioned;
+        StoredSnapshot("3", VersionedContent("v3"));
+
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(active);
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task StartupRecoveryLoadsCurrentVersionForALateJoiningGateway()
     {
         StoredSnapshot("2", VersionedContent("v2"));
@@ -696,6 +912,18 @@ public class ConfigurationSubscriberTests : IDisposable
                 new HashEntry("SnapshotId", SnapshotIdFor(version)),
                 new HashEntry("SnapshotVersion", version),
             ]);
+    }
+
+    private sealed class StubLifecycleGate : IGatewayLifecycleGate
+    {
+        public GatewayLifecycleState State { get; set; } = GatewayLifecycleState.Active;
+
+        public Queue<Func<Task<GatewayLifecycleState>>> Responses { get; } = new();
+
+        public Task<GatewayLifecycleState> CheckAsync(CancellationToken cancellationToken) =>
+            Responses.Count > 0
+                ? Responses.Dequeue()()
+                : Task.FromResult(State);
     }
 
     /// <summary>Stands in for Ocelot's internal-configuration acknowledgement.</summary>

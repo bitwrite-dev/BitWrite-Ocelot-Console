@@ -1,18 +1,19 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
-using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
-using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
-using BitWrite.OcelotConsole.Plugin.Configuration;
 using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
-using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
 
+/// <summary>
+/// Registers a discovered Plugin Manifest in the Control Plane.
+/// </summary>
+/// <remarks>
+/// This operation does not install or deploy a package to a Gateway Node.
+/// </remarks>
 public class InstallPluginCommandHandler
 {
     private readonly IPluginRepository _pluginRepository;
@@ -29,91 +30,58 @@ public class InstallPluginCommandHandler
         _catalog = catalog;
     }
 
-    public async Task<PluginResponse> HandleAsync(InstallPluginCommand command, CancellationToken cancellationToken = default)
+    public async Task<PluginResponse> HandleAsync(
+        InstallPluginCommand command,
+        CancellationToken cancellationToken = default)
     {
-        // The plugin must be deployed on this host. The manifest is the source of
-        // truth for its metadata, so a client cannot install an arbitrary id or
-        // claim a version the assembly does not declare.
         var implementation = _catalog.Find(command.Id);
-        var definition = implementation?.Manifest;
-        if (definition is null)
+        var manifest = implementation?.Manifest;
+        if (manifest is null)
         {
             throw new DomainException(
-                $"Plugin '{command.Id}' is not available on this host.",
-                "PLUGIN_NOT_AVAILABLE");
+                $"Plugin Manifest for '{command.Id}' is not available in the Control Plane catalog.",
+                "PLUGIN_MANIFEST_NOT_AVAILABLE");
         }
 
-        // Check if plugin already exists
-        var pluginId = DomainPluginId.From(definition.Id!);
-        var existingPlugin = await _pluginRepository.GetAsync(pluginId, cancellationToken);
-        if (existingPlugin != null)
+        var validation = PluginManifestValidator.Validate(manifest);
+        if (!validation.IsValid)
         {
-            throw new InvalidOperationException($"Plugin with ID {definition.Id} already exists");
+            throw new DomainException(
+                "Plugin Manifest is invalid: " +
+                string.Join("; ", validation.Diagnostics.Select(diagnostic =>
+                    $"{diagnostic.Code}: {diagnostic.Message}")),
+                "INVALID_PLUGIN_MANIFEST");
         }
 
-        // A plugin installed without an explicit configuration starts from the
-        // defaults its manifest declares.
-        var configuration = string.IsNullOrWhiteSpace(command.Configuration)
-            ? ResolveDefaultConfiguration(implementation)
-            : command.Configuration;
+        var pluginId = Domain.ValueObjects.Identity.PluginId.From(manifest.Id!);
+        var existingPlugin = await _pluginRepository.GetAsync(pluginId, cancellationToken);
+        if (existingPlugin is not null)
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{manifest.Id}' is already registered.");
+        }
 
-        // Create Plugin aggregate
-        var plugin = DomainPlugin.Install(
-            definition.Id!,
-            definition.Name!,
-            definition.Version!,
-            definition.Description,
-            ResolveScope(definition),
-            configuration);
+        var plugin = DomainPlugin.Register(
+            pluginId,
+            PluginRegistrationMapper.FromManifest(manifest));
 
-        // Persist
         await _pluginRepository.AddAsync(plugin, cancellationToken);
 
-        // Dispatch domain events
         foreach (var domainEvent in plugin.DomainEvents)
         {
             await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
         }
         plugin.ClearDomainEvents();
 
-        // Dispatch audit event
-        var auditEvent = new AuditRecorded(
-            command.InitiatedBy,
-            "InstallPlugin",
-            "Plugin",
-            plugin.Id.Value,
-            "Success"
-        );
-        await _eventDispatcher.DispatchAsync(auditEvent, cancellationToken);
+        await _eventDispatcher.DispatchAsync(
+            new AuditRecorded(
+                command.InitiatedBy,
+                "RegisterPlugin",
+                "Plugin",
+                plugin.Id.Value,
+                "Success"),
+            cancellationToken);
 
-        return MapToResponse(plugin);
-    }
-
-    private static string? ResolveDefaultConfiguration(IConfigurationPlugin? plugin)
-    {
-        return (plugin?.GetSchema(ConfigurationScope.Global) ??
-                plugin?.GetSchema(ConfigurationScope.Route))
-            ?.DefaultConfiguration;
-    }
-
-    private static PluginScope ResolveScope(PluginManifest manifest) =>
-        manifest.Group == PluginGroup.Gateway
-            ? PluginScope.Global
-            : PluginScope.Route;
-
-    private static PluginResponse MapToResponse(DomainPlugin plugin)
-    {
-        return new PluginResponse(
-            plugin.Id,
-            plugin.Name,
-            plugin.Version,
-            plugin.Description,
-            plugin.Scope,
-            plugin.IsEnabled,
-            plugin.InstalledAt,
-            plugin.LastUpdated,
-            plugin.LastEnabled,
-            plugin.LastDisabled,
-            plugin.Configuration);
+        return PluginApiProjection.FromRegistration(plugin);
     }
 }

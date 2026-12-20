@@ -23,7 +23,7 @@ public class GatewayAggregateTests
     [Fact]
     public void Register_ShouldCreateGateway()
     {
-        var gateway = Gateway.Register("Test Gateway", "A test gateway");
+        var gateway = Gateway.Register("Test Gateway", "A test gateway", EnvironmentName.From("development"));
 
         gateway.Id.Should().NotBeNull();
         gateway.Name.Should().Be("Test Gateway");
@@ -34,14 +34,14 @@ public class GatewayAggregateTests
     [Fact]
     public void Register_ShouldThrowOnEmptyName()
     {
-        var act = () => Gateway.Register("");
+        var act = () => Gateway.Register("", null, EnvironmentName.From("development"));
         act.Should().Throw<DomainException>();
     }
 
     [Fact]
     public void Register_ShouldRaiseDomainEvent()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.DomainEvents.Should().HaveCount(1);
         gateway.DomainEvents[0].Should().BeOfType<GatewayRegistered>();
@@ -50,7 +50,7 @@ public class GatewayAggregateTests
     [Fact]
     public void UpdateMetadata_ShouldUpdate()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.UpdateMetadata("environment", "production");
 
@@ -61,7 +61,7 @@ public class GatewayAggregateTests
     [Fact]
     public void RemoveMetadata_ShouldRemove()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
         gateway.UpdateMetadata("environment", "production");
 
         gateway.RemoveMetadata("environment");
@@ -72,7 +72,7 @@ public class GatewayAggregateTests
     [Fact]
     public void SetStatus_ShouldUpdateStatus()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.SetStatus(RuntimeStatus.Active);
 
@@ -82,7 +82,7 @@ public class GatewayAggregateTests
     [Fact]
     public void SetStatus_ShouldRaiseDomainEvent()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.SetStatus(RuntimeStatus.Active);
 
@@ -93,7 +93,7 @@ public class GatewayAggregateTests
     [Fact]
     public void IsHealthy_ShouldReturnCorrectValue()
     {
-        var gateway = Gateway.Register("Test Gateway");
+        var gateway = Gateway.Register("Test Gateway", null, EnvironmentName.From("development"));
 
         gateway.IsHealthy.Should().BeFalse();
 
@@ -627,55 +627,101 @@ public class PublicationAggregateTests
 
 public class PluginAggregateTests
 {
+    private static PluginRegistrationMetadata Metadata(
+        string version = "1.0.0",
+        string name = "My Plugin") =>
+        new(
+            "1.0",
+            name,
+            version,
+            "description",
+            "BitWrite",
+            null,
+            null,
+            null,
+            "package.id",
+            "sha256:digest",
+            PluginRegistrationGroup.ServiceRoute,
+            new PluginCompatibilityMetadata(
+                "1.0.0",
+                ["net10.0"],
+                ["20.0.0"]),
+            ["fact.provided"],
+            ["fact.required"],
+            [new PluginDependencyMetadata("dependency-plugin", "1.0.0", false)],
+            null);
+
     [Fact]
-    public void Install_ShouldCreatePlugin()
+    public void Register_ShouldCreateRegistrationWithoutLegacyLifecycle()
     {
-        var plugin = Plugin.Install("my-plugin", "My Plugin", "1.0.0");
+        var plugin = Plugin.Register(PluginId.From("my-plugin"), Metadata());
 
         plugin.Id.Value.Should().Be("my-plugin");
-        plugin.Name.Should().Be("My Plugin");
-        plugin.Version.Should().Be("1.0.0");
-        plugin.IsEnabled.Should().BeTrue();
+        plugin.Metadata.Name.Should().Be("My Plugin");
+        plugin.Metadata.Version.Should().Be("1.0.0");
+        plugin.Metadata.Group.Should().Be(PluginRegistrationGroup.ServiceRoute);
+        plugin.DomainEvents.Should().ContainSingle()
+            .Which.Should().BeOfType<PluginRegistered>();
+
+        typeof(Plugin).GetProperties().Select(property => property.Name)
+            .Should().NotContain(["IsEnabled", "Scope", "Configuration"]);
     }
 
     [Fact]
-    public void Install_ShouldThrowOnEmptyId()
+    public void Register_ShouldThrowOnInvalidMetadata()
     {
-        var act = () => Plugin.Install("", "My Plugin", "1.0.0");
+        var act = () => Plugin.Register(
+            PluginId.From("my-plugin"),
+            Metadata() with { Name = " " });
+
         act.Should().Throw<DomainException>();
     }
 
     [Fact]
-    public void Enable_ShouldEnablePlugin()
+    public void ReplaceMetadata_ShouldUpdateVersionAndRaiseRegistrationEvent()
     {
-        var plugin = Plugin.Install("my-plugin", "My Plugin", "1.0.0");
-        plugin.Disable();
+        var plugin = Plugin.Register(PluginId.From("my-plugin"), Metadata());
+        plugin.ClearDomainEvents();
 
-        plugin.Enable();
+        plugin.ReplaceMetadata(Metadata(version: "2.0.0"));
 
-        plugin.IsEnabled.Should().BeTrue();
+        plugin.Metadata.Version.Should().Be("2.0.0");
+        plugin.DomainEvents.Should().ContainSingle()
+            .Which.Should().BeOfType<PluginRegistrationMetadataUpdated>();
     }
 
     [Fact]
-    public void Disable_ShouldDisablePlugin()
+    public void ReplaceMetadata_ShouldRejectAGroupChange()
     {
-        var plugin = Plugin.Install("my-plugin", "My Plugin", "1.0.0");
+        var plugin = Plugin.Register(PluginId.From("my-plugin"), Metadata());
+        var changed = Metadata() with
+        {
+            Group = PluginRegistrationGroup.Gateway,
+        };
 
-        plugin.Disable();
+        var act = () => plugin.ReplaceMetadata(changed);
 
-        plugin.IsEnabled.Should().BeFalse();
+        act.Should().Throw<DomainException>()
+            .Which.ErrorCode.Should().Be("PLUGIN_GROUP_IMMUTABLE");
     }
 
     [Fact]
-    public void Upgrade_ShouldUpdateVersion()
+    public void Reconstitute_ShouldPreserveRegistrationIdentityAndTimestamps()
     {
-        var plugin = Plugin.Install("my-plugin", "My Plugin", "1.0.0");
+        var registeredAt = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
+        var updatedAt = registeredAt.AddHours(1);
 
-        plugin.Upgrade("2.0.0");
+        var plugin = Plugin.Reconstitute(
+            PluginId.From("my-plugin"),
+            Metadata(),
+            registeredAt,
+            updatedAt);
 
-        plugin.Version.Should().Be("2.0.0");
+        plugin.Id.Value.Should().Be("my-plugin");
+        plugin.RegisteredAt.Should().Be(registeredAt);
+        plugin.UpdatedAt.Should().Be(updatedAt);
+        plugin.DomainEvents.Should().BeEmpty();
     }
-
 }
 
 public class RuntimeInstanceAggregateTests

@@ -325,6 +325,7 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
                     services.AddSingleton(new ocelot.gateway.node1.Activation.RequestGateOptions(
                         new ocelot.gateway.node1.Activation.RequestGate(),
                         ocelot.gateway.node1.Activation.RequestGate.DefaultDrainTimeout));
+                    services.AddSingleton<IGatewayLifecycleGate>(new AlwaysActiveLifecycleGate());
                     services.AddHostedService<ConfigurationSubscriber>();
                     services.AddHostedService<FileConfigurationPoller>();
                     services.AddHealthChecks();
@@ -543,4 +544,10 @@ public class PublishedConfigurationRoutingTests : IAsyncLifetime
         using var response = await EventuallyAsync("/api/published");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
+}
+
+internal sealed class AlwaysActiveLifecycleGate : IGatewayLifecycleGate
+{
+    public Task<GatewayLifecycleState> CheckAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(GatewayLifecycleState.Active);
 }

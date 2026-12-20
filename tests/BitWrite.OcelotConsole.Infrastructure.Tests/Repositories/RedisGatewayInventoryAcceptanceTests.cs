@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
@@ -19,6 +20,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     private IConnectionMultiplexer _redis = null!;
     private IDatabase _database = null!;
     private RedisGatewaySessionRepository _repository = null!;
+    private readonly EnvironmentName _environment = EnvironmentName.From("development");
 
     public Task InitializeAsync()
     {
@@ -140,6 +142,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -161,6 +164,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -183,6 +187,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var stale = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             "stale-session",
@@ -204,9 +209,10 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
         var now = await ServerUnixSecondsAsync();
         await _database.HashSetAsync(
             RedisKeyHelper.Gateway(fixture.Id),
-            [new HashEntry("LeaseExpiresAtUnixMs", (now - 1).ToString(CultureInfo.InvariantCulture))]);
+            [new HashEntry("LeaseExpiresAtUnixSeconds", (now - 1).ToString(CultureInfo.InvariantCulture))]);
         var second = await _repository.AcquireSessionAsync(
             fixture.Id,
+            _environment,
             "fingerprint",
             fixture.Generation,
             "nonce-2",
@@ -216,6 +222,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             second.RegistrationGeneration,
             second.SessionId!,
@@ -231,6 +238,19 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AcceptedInventoryPersistsItsTypedProjectionAtomically()
+    {
+        var fixture = await NewSessionAsync();
+        const string projection = "{\"outcome\":\"Complete\",\"plugins\":[]}";
+        var report = Inventory("Complete", 1, "[]", projection: projection);
+
+        await HeartbeatAsync(fixture, report);
+
+        (await FieldAsync(fixture.Id, "LastInventoryProjection")).Should().Be(projection);
+        (await FieldAsync(fixture.Id, "LastCompleteInventoryProjection")).Should().Be(projection);
+    }
+
+    [Fact]
     public async Task MissingInventory_DoesNotReplacePriorInventory()
     {
         var fixture = await NewSessionAsync();
@@ -239,6 +259,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
 
         var result = await _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -284,7 +305,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
             .Should().Be($"{fixture.Generation}:{fixture.SessionId}:4");
         (await FieldAsync(fixture.Id, "LastInventoryCollectedAtUtc"))
             .Should().Be(collected.ToString("O", CultureInfo.InvariantCulture));
-        long.Parse((await FieldAsync(fixture.Id, "LastInventoryAcceptedAtUnixMs"))!)
+        long.Parse((await FieldAsync(fixture.Id, "LastInventoryAcceptedAtUnixSeconds"))!)
             .Should().BeGreaterThan(0);
         (await FieldAsync(fixture.Id, "LastHeartbeat")).Should().NotBeNullOrWhiteSpace();
     }
@@ -294,10 +315,11 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     {
         var id = GatewayId.From(Guid.NewGuid());
         await CreateGatewayAsync(id);
-        await _repository.InitializeRegistrationAsync(id, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(id, _environment, CancellationToken.None);
 
         var result = await _repository.RecordHeartbeatAsync(
             id,
+            _environment,
             RuntimeStatus.Active.Value,
             null,
             null,
@@ -317,6 +339,7 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
         GatewayInventoryReport report) =>
         _repository.RecordHeartbeatAsync(
             fixture.Id,
+            _environment,
             RuntimeStatus.Active.Value,
             fixture.Generation,
             fixture.SessionId,
@@ -329,13 +352,14 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
     {
         var id = GatewayId.From(Guid.NewGuid());
         await CreateGatewayAsync(id);
-        await _repository.InitializeRegistrationAsync(id, CancellationToken.None);
+        await _repository.InitializeRegistrationAsync(id, _environment, CancellationToken.None);
         await _database.HashSetAsync(
             RedisKeyHelper.Gateway(id),
             [new HashEntry("BootstrapFingerprint", "fingerprint")]);
 
         var acquisition = await _repository.AcquireSessionAsync(
             id,
+            _environment,
             "fingerprint",
             1,
             Guid.NewGuid().ToString("N"),
@@ -350,7 +374,8 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
         string outcome,
         long sequence,
         string plugins,
-        string? diagnostic = null)
+        string? diagnostic = null,
+        string? projection = null)
     {
         var diagnostics = diagnostic is null
             ? "[]"
@@ -361,7 +386,8 @@ public sealed class RedisGatewayInventoryAcceptanceTests : IAsyncLifetime
             outcome,
             sequence,
             DateTimeOffset.UtcNow,
-            diagnostic is null ? [] : [diagnostic]);
+            diagnostic is null ? [] : [diagnostic],
+            projection);
     }
 
     private async Task CreateGatewayAsync(GatewayId id)

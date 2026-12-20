@@ -240,7 +240,7 @@ public class SnapshotCompositionWorkflowTests
             ocelotBuilder.Object,
             ConflictDetector(),
             ConsistencyValidator(),
-            Mock.Of<IOcelotCapabilityResolver>(),
+            Mock.Of<IOcelotFeatureResolver>(),
             canonicalizer.Object,
             systemSettings.Object,
             new IntegrityVerifierAdapter(),
@@ -313,6 +313,7 @@ public class SnapshotCompositionWorkflowTests
             "sha256:abc",
             null,
             Schema(ConfigurationScope.Route),
+            Schema(ConfigurationScope.Service),
             Schema(ConfigurationScope.Gateway),
             [],
             []);

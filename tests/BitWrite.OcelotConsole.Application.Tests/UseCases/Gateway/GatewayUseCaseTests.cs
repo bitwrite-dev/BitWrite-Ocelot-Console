@@ -26,7 +26,11 @@ public class RegisterGatewayCommandHandlerTests
         _mockRepository = new Mock<IGatewayRepository>();
         _mockRuntimeInstanceRepository = new Mock<AppIRuntimeInstanceRepository>();
         _mockEventDispatcher = new Mock<IDomainEventDispatcher>();
-        _handler = new RegisterGatewayCommandHandler(_mockRepository.Object, _mockRuntimeInstanceRepository.Object, _mockEventDispatcher.Object);
+        _handler = new RegisterGatewayCommandHandler(
+            _mockRepository.Object,
+            _mockRuntimeInstanceRepository.Object,
+            _mockEventDispatcher.Object,
+            new FixedEnvironmentContext(EnvironmentName.From("development")));
     }
 
     [Fact]
@@ -60,6 +64,61 @@ public class RegisterGatewayCommandHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_ExistingGateway_InitializesItsSession()
+    {
+        var existing = DomainGateway.Register("Test Gateway", null, EnvironmentName.From("development"));
+        _mockRepository.Setup(repository => repository.GetByNameAsync(
+                "Test Gateway",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        var sessions = new Mock<IGatewaySessionRepository>();
+        sessions.Setup(repository => repository.InitializeRegistrationAsync(
+                existing.Id,
+                EnvironmentName.From("development"),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var handler = new RegisterGatewayCommandHandler(
+            _mockRepository.Object,
+            _mockRuntimeInstanceRepository.Object,
+            _mockEventDispatcher.Object,
+            new FixedEnvironmentContext(EnvironmentName.From("development")),
+            sessions.Object);
+
+        await handler.HandleAsync(new RegisterGatewayCommand(
+            "Test Gateway", null, "test-user"));
+
+        sessions.Verify(repository => repository.InitializeRegistrationAsync(
+            existing.Id,
+            EnvironmentName.From("development"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _mockRepository.Verify(repository => repository.AddAsync(
+            It.IsAny<DomainGateway>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleAsync_DecommissionedGatewayCannotRegisterAgain()
+    {
+        var existing = DomainGateway.Register("Test Gateway", null, EnvironmentName.From("development"));
+        existing.Decommission();
+        _mockRepository.Setup(repository => repository.GetByNameAsync(
+                "Test Gateway",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        var handler = new RegisterGatewayCommandHandler(
+            _mockRepository.Object,
+            _mockRuntimeInstanceRepository.Object,
+            _mockEventDispatcher.Object,
+            new FixedEnvironmentContext(EnvironmentName.From("development")));
+
+        var act = () => handler.HandleAsync(new RegisterGatewayCommand(
+            "Test Gateway", null, "test-user"));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("GATEWAY_DECOMMISSIONED");
+    }
+
+    [Fact]
     public async Task HandleAsync_ShouldThrowOnEmptyName()
     {
         // Arrange
@@ -87,7 +146,7 @@ public class GetGatewayQueryHandlerTests
     public async Task HandleAsync_ShouldReturnGateway_WhenExists()
     {
         // Arrange
-        var gateway = DomainGateway.Register("Test Gateway", "Description");
+        var gateway = DomainGateway.Register("Test Gateway", "Description", EnvironmentName.From("development"));
         var query = new GetGatewayQuery(gateway.Id);
 
         _mockRepository.Setup(r => r.GetAsync(query.Id, It.IsAny<CancellationToken>()))
@@ -163,9 +222,9 @@ public class ListGatewaysQueryHandlerTests
         // Arrange
         var gateways = new List<DomainGateway>
         {
-            DomainGateway.Register("Gateway 1"),
-            DomainGateway.Register("Gateway 2"),
-            DomainGateway.Register("Gateway 3")
+            DomainGateway.Register("Gateway 1", null, EnvironmentName.From("development")),
+            DomainGateway.Register("Gateway 2", null, EnvironmentName.From("development")),
+            DomainGateway.Register("Gateway 3", null, EnvironmentName.From("development"))
         };
 
         var query = new ListGatewaysQuery(Page: 1, PageSize: 2);
@@ -214,7 +273,7 @@ public class ListGatewaysQueryHandlerTests
             DateTimeOffset.UtcNow.AddDays(-1),
             DateTimeOffset.UtcNow.AddMinutes(-5),
             DateTimeOffset.UtcNow.AddMinutes(-5));
-        var fresh = DomainGateway.Register("Fresh Gateway");
+        var fresh = DomainGateway.Register("Fresh Gateway", null, EnvironmentName.From("development"));
         fresh.SetStatus(RuntimeStatus.Active);
 
         _mockRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
@@ -246,7 +305,7 @@ public class UpdateGatewayCommandHandlerTests
     public async Task HandleAsync_ShouldUpdateGateway()
     {
         // Arrange
-        var gateway = DomainGateway.Register("Original Name", "Original Description");
+        var gateway = DomainGateway.Register("Original Name", "Original Description", EnvironmentName.From("development"));
         var command = new UpdateGatewayCommand(gateway.Id, "Updated Name", "Updated Description", "test-user");
 
         _mockRepository.Setup(r => r.GetAsync(command.Id, It.IsAny<CancellationToken>()))
@@ -297,14 +356,17 @@ public class UpdateGatewayStatusCommandHandlerTests
     {
         _mockRepository = new Mock<IGatewayRepository>();
         _mockEventDispatcher = new Mock<IDomainEventDispatcher>();
-        _handler = new UpdateGatewayStatusCommandHandler(_mockRepository.Object, _mockEventDispatcher.Object);
+        _handler = new UpdateGatewayStatusCommandHandler(
+            _mockRepository.Object,
+            _mockEventDispatcher.Object,
+            new FixedEnvironmentContext(EnvironmentName.From("development")));
     }
 
     [Fact]
     public async Task HandleAsync_ShouldUpdateStatus()
     {
         // Arrange
-        var gateway = DomainGateway.Register("Test Gateway");
+        var gateway = DomainGateway.Register("Test Gateway", null, EnvironmentName.From("development"));
         var command = new UpdateGatewayStatusCommand(gateway.Id, RuntimeStatus.Active, "test-user");
 
         _mockRepository.Setup(r => r.GetAsync(command.Id, It.IsAny<CancellationToken>()))
