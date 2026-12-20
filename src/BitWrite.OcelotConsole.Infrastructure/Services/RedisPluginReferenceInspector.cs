@@ -22,10 +22,20 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
         CancellationToken cancellationToken = default)
     {
         var database = _redis.GetDatabase();
-        var endpoint = _redis.GetEndPoints().First();
-        var server = _redis.GetServer(endpoint);
+        var servers = _redis.GetEndPoints()
+            .Select(endpoint => _redis.GetServer(endpoint))
+            .Where(server => server.IsConnected)
+            .ToArray();
+        if (servers.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "Plugin reference inspection could not reach a Redis endpoint.");
+        }
+
         var references = new Dictionary<string, PluginReferenceInfo>(StringComparer.Ordinal);
 
+        foreach (var server in servers)
+        {
         await foreach (var key in server.KeysAsync(pattern: "ocelot:snapshot:*:*", pageSize: 500))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -33,7 +43,7 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
             if (document.IsNullOrEmpty)
                 continue;
 
-            if (SnapshotReferencesPlugin(document.ToString(), pluginId.Value))
+            if (SnapshotReferencesPlugin(key.ToString(), document.ToString(), pluginId.Value))
             {
                 var parts = key.ToString().Split(':');
                 Add(references, new PluginReferenceInfo(
@@ -79,6 +89,7 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
             pluginId.Value,
             references,
             cancellationToken);
+        }
 
         return references.Values.ToArray();
     }
@@ -120,15 +131,16 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
                     break;
                 }
             }
-            catch (JsonException)
+            catch (JsonException exception)
             {
-                // A malformed stored binding cannot prove absence; keep the scan
-                // going and let normal aggregate reads surface the corruption.
+                throw new InvalidDataException(
+                    $"Gateway record '{key}' has malformed PluginBindings and cannot be proven free of references.",
+                    exception);
             }
         }
     }
 
-    private static bool SnapshotReferencesPlugin(string json, string pluginId)
+    private static bool SnapshotReferencesPlugin(string key, string json, string pluginId)
     {
         try
         {
@@ -143,9 +155,11 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
             using var manifest = JsonDocument.Parse(manifestJson);
             return ManifestReferencesPlugin(manifest.RootElement, pluginId);
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            return false;
+            throw new InvalidDataException(
+                $"Snapshot '{key}' could not be inspected for Plugin references.",
+                exception);
         }
     }
 
@@ -171,9 +185,11 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
         {
             document = JsonDocument.Parse(json);
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            yield break;
+            throw new InvalidDataException(
+                "The Activation profile could not be inspected for Plugin references.",
+                exception);
         }
 
         using (document)
