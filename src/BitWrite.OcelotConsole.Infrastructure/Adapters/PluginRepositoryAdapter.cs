@@ -37,8 +37,24 @@ public class PluginRepositoryAdapter : AppIPluginRepository
         return _infraRepository.UpdateAsync(plugin, cancellationToken);
     }
 
+    public Task<bool> TryUpdateAsync(
+        AppPlugin plugin,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
+    {
+        return _infraRepository.TryUpdateAsync(plugin, expectedRevision, cancellationToken);
+    }
+
     public Task DeleteAsync(AppPluginId id, CancellationToken cancellationToken = default)
     {
         return _infraRepository.DeleteAsync(id, cancellationToken);
+    }
+
+    public Task<bool> TryDeleteAsync(
+        AppPluginId id,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
+    {
+        return _infraRepository.TryDeleteAsync(id, expectedRevision, cancellationToken);
     }
 }

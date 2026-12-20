@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -22,6 +23,7 @@ public class Plugin
     public PluginRegistrationMetadata Metadata { get; private set; } = null!;
     public DateTimeOffset RegisteredAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+    public long RegistrationRevision { get; private set; }
 
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
@@ -44,6 +46,7 @@ public class Plugin
             Metadata = metadata,
             RegisteredAt = now,
             UpdatedAt = now,
+            RegistrationRevision = 1,
         };
 
         plugin.AddDomainEvent(new PluginRegistered(plugin.Id, metadata.Version));
@@ -54,7 +57,8 @@ public class Plugin
         PluginId id,
         PluginRegistrationMetadata metadata,
         DateTimeOffset registeredAt,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        long registrationRevision = 1)
     {
         if (id is null)
             throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
@@ -67,6 +71,7 @@ public class Plugin
             Metadata = metadata,
             RegisteredAt = registeredAt,
             UpdatedAt = updatedAt,
+            RegistrationRevision = registrationRevision,
         };
     }
 
@@ -88,9 +93,15 @@ public class Plugin
                 "PLUGIN_GROUP_IMMUTABLE");
         }
 
+        if (Fingerprint(Metadata) == Fingerprint(metadata))
+        {
+            return;
+        }
+
         var previousVersion = Metadata.Version;
         Metadata = metadata;
         UpdatedAt = DateTimeOffset.UtcNow;
+        RegistrationRevision++;
 
         AddDomainEvent(new PluginRegistrationMetadataUpdated(
             Id,
@@ -102,6 +113,9 @@ public class Plugin
     {
         AddDomainEvent(new PluginRegistrationRemoved(Id));
     }
+
+    private static string Fingerprint(PluginRegistrationMetadata metadata) =>
+        JsonSerializer.Serialize(metadata);
 
     private static void ValidateMetadata(PluginRegistrationMetadata? metadata)
     {

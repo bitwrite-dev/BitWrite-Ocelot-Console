@@ -13,6 +13,33 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
 {
     private const string PluginsIndexKey = "ocelot:index:plugins";
 
+    private const string CreatePluginScript = """
+        if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+        redis.call('HSET', KEYS[1], unpack(ARGV, 2))
+        redis.call('SADD', KEYS[2], ARGV[1])
+        redis.call('INCR', KEYS[3])
+        return 1
+        """;
+
+    private const string UpdatePluginScript = """
+        if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
+        local current = tonumber(redis.call('HGET', KEYS[1], 'RegistrationRevision') or '1')
+        if current ~= tonumber(ARGV[1]) then return 0 end
+        redis.call('HSET', KEYS[1], unpack(ARGV, 3))
+        redis.call('INCR', KEYS[2])
+        return 1
+        """;
+
+    private const string DeletePluginScript = """
+        if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
+        local current = tonumber(redis.call('HGET', KEYS[1], 'RegistrationRevision') or '1')
+        if current ~= tonumber(ARGV[1]) then return 0 end
+        redis.call('DEL', KEYS[1])
+        redis.call('SREM', KEYS[2], ARGV[2])
+        redis.call('INCR', KEYS[3])
+        return 1
+        """;
+
     private static readonly JsonSerializerOptions MetadataJson = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() },
@@ -49,7 +76,10 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             id,
             metadata,
             ParseTimestamp(GetEntry(entries, "RegisteredAt")),
-            ParseTimestamp(GetEntry(entries, "UpdatedAt")));
+            ParseTimestamp(GetEntry(entries, "UpdatedAt")),
+            long.TryParse(GetEntry(entries, "RegistrationRevision"), out var revision)
+                ? revision
+                : 1);
     }
 
     public async Task<List<DomainPlugin>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -69,30 +99,104 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
 
     public async Task AddAsync(DomainPlugin plugin, CancellationToken cancellationToken = default)
     {
-        var key = RedisKeyHelper.Plugin(plugin.Id);
-        var entries = new HashEntry[]
-        {
-            new("Id", plugin.Id.Value),
-            new("Metadata", JsonSerializer.Serialize(plugin.Metadata, MetadataJson)),
-            new("RegisteredAt", plugin.RegisteredAt.ToString("O")),
-            new("UpdatedAt", plugin.UpdatedAt.ToString("O")),
-        };
+        var result = await Database.ScriptEvaluateAsync(
+            CreatePluginScript,
+            [RedisKeyHelper.Plugin(plugin.Id), PluginsIndexKey, ConfigurationRevisionKey],
+            Arguments(plugin).ToArray());
 
-        await SetHashAndBumpRevisionAsync(key, entries);
-        await Database.SetAddAsync(PluginsIndexKey, plugin.Id.Value);
+        if ((long)result != 1)
+        {
+            throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                $"Plugin '{plugin.Id.Value}' is already registered.",
+                "PLUGIN_ALREADY_REGISTERED");
+        }
     }
 
     public async Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default)
     {
-        await AddAsync(plugin, cancellationToken);
+        var current = await GetAsync(plugin.Id, cancellationToken)
+            ?? throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                $"Plugin '{plugin.Id.Value}' is not registered.",
+                "PLUGIN_NOT_REGISTERED");
+
+        if (plugin.RegistrationRevision == current.RegistrationRevision)
+            return;
+
+        if (plugin.RegistrationRevision < current.RegistrationRevision ||
+            !await TryUpdateAsync(plugin, current.RegistrationRevision, cancellationToken))
+        {
+            throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                $"Plugin '{plugin.Id.Value}' was updated by another operation.",
+                "PLUGIN_REVISION_CONFLICT");
+        }
+    }
+
+    public async Task<bool> TryUpdateAsync(
+        DomainPlugin plugin,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
+    {
+        var arguments = new List<RedisValue> { expectedRevision };
+        arguments.AddRange(Arguments(plugin));
+
+        var result = await Database.ScriptEvaluateAsync(
+            UpdatePluginScript,
+            [RedisKeyHelper.Plugin(plugin.Id), ConfigurationRevisionKey],
+            arguments.ToArray());
+
+        return (long)result switch
+        {
+            1 => true,
+            0 => false,
+            _ => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                $"Plugin '{plugin.Id.Value}' is not registered.",
+                "PLUGIN_NOT_REGISTERED"),
+        };
     }
 
     public async Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default)
     {
-        var key = RedisKeyHelper.Plugin(id);
-        await DeleteAndBumpRevisionAsync(key);
-        await Database.SetRemoveAsync(PluginsIndexKey, id.Value);
+        var plugin = await GetAsync(id, cancellationToken);
+        if (plugin is null)
+            return;
+
+        if (!await TryDeleteAsync(id, plugin.RegistrationRevision, cancellationToken))
+        {
+            throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                $"Plugin '{id.Value}' was updated by another operation.",
+                "PLUGIN_REVISION_CONFLICT");
+        }
     }
+
+    public async Task<bool> TryDeleteAsync(
+        PluginId id,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Database.ScriptEvaluateAsync(
+            DeletePluginScript,
+            [RedisKeyHelper.Plugin(id), PluginsIndexKey, ConfigurationRevisionKey],
+            [expectedRevision, id.Value]);
+
+        return (long)result switch
+        {
+            1 => true,
+            0 => false,
+            _ => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                $"Plugin '{id.Value}' is not registered.",
+                "PLUGIN_NOT_REGISTERED"),
+        };
+    }
+
+    private static List<RedisValue> Arguments(DomainPlugin plugin) =>
+    [
+        plugin.Id.Value,
+        "Id", plugin.Id.Value,
+        "Metadata", JsonSerializer.Serialize(plugin.Metadata, MetadataJson),
+        "RegisteredAt", plugin.RegisteredAt.ToString("O"),
+        "UpdatedAt", plugin.UpdatedAt.ToString("O"),
+        "RegistrationRevision", plugin.RegistrationRevision.ToString(),
+    ];
 
     private static DateTimeOffset ParseTimestamp(string value) =>
         DateTimeOffset.TryParse(value, out var parsed) ? parsed : DateTimeOffset.UnixEpoch;
@@ -110,5 +214,7 @@ public interface IPluginRepository
     Task<List<DomainPlugin>> GetAllAsync(CancellationToken cancellationToken = default);
     Task AddAsync(DomainPlugin plugin, CancellationToken cancellationToken = default);
     Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default);
+    Task<bool> TryUpdateAsync(DomainPlugin plugin, long expectedRevision, CancellationToken cancellationToken = default);
     Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default);
+    Task<bool> TryDeleteAsync(PluginId id, long expectedRevision, CancellationToken cancellationToken = default);
 }

@@ -225,7 +225,9 @@ public record PluginId : ValueObject
 {
     public string Value { get; init; }
 
-    private static readonly Regex ValidPluginIdPattern = new(@"^[a-z][a-z0-9.-]*$", RegexOptions.Compiled);
+    private static readonly Regex ValidPluginIdPattern = new(
+        @"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$",
+        RegexOptions.Compiled);
 
     private PluginId(string value)
     {
@@ -237,11 +239,12 @@ public record PluginId : ValueObject
         if (string.IsNullOrWhiteSpace(value))
             throw new DomainException("PluginId cannot be empty", "INVALID_PLUGIN_ID");
 
-        var normalized = value.ToLowerInvariant().Trim();
-        if (!ValidPluginIdPattern.IsMatch(normalized))
-            throw new DomainException($"Invalid PluginId format: {value}. Must be lowercase, alphanumeric with dots and hyphens", "INVALID_PLUGIN_ID_FORMAT");
+        if (!ValidPluginIdPattern.IsMatch(value))
+            throw new DomainException(
+                $"Invalid PluginId format: {value}. Expected 1-128 ASCII letters, digits, dots, hyphens or underscores, starting and ending with a letter or digit.",
+                "INVALID_PLUGIN_ID_FORMAT");
 
-        return new PluginId(normalized);
+        return new PluginId(value);
     }
 
     protected override IEnumerable<object> GetEqualityComponents()

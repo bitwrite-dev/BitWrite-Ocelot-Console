@@ -10,5 +10,7 @@ public interface IPluginRepository
     Task<List<DomainPlugin>> GetAllAsync(CancellationToken cancellationToken = default);
     Task AddAsync(DomainPlugin plugin, CancellationToken cancellationToken = default);
     Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default);
+    Task<bool> TryUpdateAsync(DomainPlugin plugin, long expectedRevision, CancellationToken cancellationToken = default);
     Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default);
+    Task<bool> TryDeleteAsync(PluginId id, long expectedRevision, CancellationToken cancellationToken = default);
 }

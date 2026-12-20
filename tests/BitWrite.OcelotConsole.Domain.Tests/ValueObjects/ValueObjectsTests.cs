@@ -175,10 +175,10 @@ public class IdentityValueObjectsTests
     }
 
     [Fact]
-    public void PluginId_From_ShouldNormalizeToLowerCase()
+    public void PluginId_From_ShouldPreserveTheDeclaredIdentity()
     {
-        var id = PluginId.From("My.Plugin");
-        id.Value.Should().Be("my.plugin");
+        var id = PluginId.From("My.Plugin_Name");
+        id.Value.Should().Be("My.Plugin_Name");
     }
 
     [Fact]
