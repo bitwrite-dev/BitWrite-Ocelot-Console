@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -23,13 +24,6 @@ public class RedisDistributedLock : IDistributedLock, IFencedDistributedLock
         return 0
         """;
 
-    private const string ReleaseFencedScript = """
-        if redis.call('GET', KEYS[1]) == ARGV[1] then
-          return redis.call('DEL', KEYS[1])
-        end
-        return 0
-        """;
-
     private readonly IConnectionMultiplexer _connectionMultiplexer;
     private readonly ILogger<RedisDistributedLock> _logger;
     private readonly string? _fencingEpoch;
@@ -50,28 +44,27 @@ public class RedisDistributedLock : IDistributedLock, IFencedDistributedLock
         TimeSpan? waitTimeout = null,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(_fencingEpoch))
-            throw new InvalidOperationException("Fencing:Epoch is required for fenced locks.");
-
+        var epoch = ValidatedEpoch();
+        var expiryMs = ToMilliseconds(expiry);
         var db = _connectionMultiplexer.GetDatabase();
         var lockKey = RedisKeyHelper.DistributedLock(resource);
         var fenceKey = $"{lockKey}:fence";
         var owner = Guid.NewGuid().ToString();
         var timeout = waitTimeout ?? TimeSpan.FromSeconds(30);
-        var deadline = DateTime.UtcNow.Add(timeout);
+        var elapsed = Stopwatch.StartNew();
 
         do
         {
             var result = await db.ScriptEvaluateAsync(
                 AcquireFencedScript,
                 [lockKey, fenceKey],
-                [_fencingEpoch, owner, (long)expiry.TotalMilliseconds]);
+                [epoch, owner, expiryMs]);
             if (!result.IsNull)
                 return new FencedLockResult(true, result.ToString(), null);
 
             await Task.Delay(100, cancellationToken);
         }
-        while (DateTime.UtcNow < deadline);
+        while (elapsed.Elapsed < timeout);
 
         return new FencedLockResult(false, null, "Lock acquisition timeout");
     }
@@ -82,12 +75,39 @@ public class RedisDistributedLock : IDistributedLock, IFencedDistributedLock
         TimeSpan expiry,
         CancellationToken cancellationToken = default)
     {
+        var expiryMs = ToMilliseconds(expiry);
         var db = _connectionMultiplexer.GetDatabase();
         var result = await db.ScriptEvaluateAsync(
             RenewFencedScript,
             [RedisKeyHelper.DistributedLock(resource)],
-            [token, (long)expiry.TotalMilliseconds]);
+            [token, expiryMs]);
         return (long)result == 1;
+    }
+
+    private string ValidatedEpoch()
+    {
+        var epoch = _fencingEpoch?.Trim();
+        if (string.IsNullOrWhiteSpace(epoch) || epoch.Contains(':'))
+        {
+            throw new InvalidOperationException(
+                "Fencing:Epoch is required and must not be empty or contain ':'.");
+        }
+
+        return epoch;
+    }
+
+    private static long ToMilliseconds(TimeSpan expiry)
+    {
+        if (expiry <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(expiry), "Lock expiry must be positive.");
+
+        var milliseconds = (long)expiry.TotalMilliseconds;
+        if (milliseconds < 1)
+            throw new ArgumentOutOfRangeException(
+                nameof(expiry),
+                "Lock expiry must be at least one millisecond.");
+
+        return milliseconds;
     }
 
 
