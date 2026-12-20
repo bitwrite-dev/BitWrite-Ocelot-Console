@@ -136,10 +136,36 @@ public class PluginSettingsUseCasesTests
             .Which.ErrorCode.Should().Be("GATEWAY_PLUGIN_CONFIGURATION_SCOPE_INVALID");
     }
 
+    [Theory]
+    [InlineData(PluginOrderList.Gateway, PluginRegistrationGroup.ServiceRoute)]
+    [InlineData(PluginOrderList.ServiceRoute, PluginRegistrationGroup.Gateway)]
+    public async Task OrderingRejectsAPluginFromTheWrongGroup(
+        PluginOrderList list,
+        PluginRegistrationGroup group)
+    {
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a", group));
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PluginActivationProfile.Create());
+        var handler = Handler();
+
+        var act = () => handler.HandleAsync(new SetPluginOrderCommand(
+            list,
+            [DomainPluginId.From("plugin-a")],
+            ExpectedRevision: 1));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_ORDER_GROUP_INVALID");
+    }
+
     private PluginSettingsCommandHandler Handler() =>
         new(_plugins.Object, _profiles.Object, _catalog.Object, _events.Object);
 
-    private static DomainPlugin Registered(string id) =>
+    private static DomainPlugin Registered(
+        string id,
+        PluginRegistrationGroup group = PluginRegistrationGroup.ServiceRoute) =>
         DomainPlugin.Register(
             DomainPluginId.From(id),
             new PluginRegistrationMetadata(
@@ -153,7 +179,7 @@ public class PluginSettingsUseCasesTests
                 null,
                 $"{id}.package",
                 "sha256:test",
-                PluginRegistrationGroup.ServiceRoute,
+                group,
                 new PluginCompatibilityMetadata("1.0.0", ["net10.0"], ["20.0.0"]),
                 [],
                 [],

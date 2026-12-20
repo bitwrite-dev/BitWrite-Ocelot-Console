@@ -173,8 +173,19 @@ public sealed class PluginSettingsCommandHandler
         MutateAsync(
             async () =>
             {
+                var requiredGroup = command.List == PluginOrderList.Gateway
+                    ? PluginRegistrationGroup.Gateway
+                    : PluginRegistrationGroup.ServiceRoute;
                 foreach (var pluginId in command.PluginIds)
-                    await RequireRegistrationAsync(pluginId, cancellationToken);
+                {
+                    var plugin = await RequireRegistrationAsync(pluginId, cancellationToken);
+                    if (plugin.Metadata.Group != requiredGroup)
+                    {
+                        throw new DomainException(
+                            $"Plugin '{pluginId.Value}' belongs to group '{plugin.Metadata.Group}' and cannot appear in the {command.List} order.",
+                            "PLUGIN_ORDER_GROUP_INVALID");
+                    }
+                }
             },
             profile =>
             {

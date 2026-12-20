@@ -18,7 +18,6 @@ public sealed record PluginCatalogEntryResponse(
     PluginManifest? Manifest,
     string DiscoveryState,
     bool? Registered,
-    string? AssemblyPath,
     IReadOnlyList<PluginDiagnostic> Diagnostics);
 
 public sealed record PluginCatalogResponse(
@@ -77,13 +76,11 @@ public sealed class GetPluginCatalogQueryHandler
                 entry.Manifest,
                 entry.State.ToString(),
                 registered,
-                entry.AssemblyPath,
                 entry.Diagnostics));
         }
 
         var ordered = entries
             .OrderBy(entry => entry.PluginId ?? string.Empty, StringComparer.Ordinal)
-            .ThenBy(entry => entry.AssemblyPath ?? string.Empty, StringComparer.Ordinal)
             .ThenBy(entry => entry.DiscoveryState, StringComparer.Ordinal)
             .ToArray();
 
@@ -132,7 +129,6 @@ public sealed class GetPluginCatalogEntryQueryHandler
             entry.Manifest,
             entry.State.ToString(),
             registered,
-            entry.AssemblyPath,
             entry.Diagnostics);
     }
 }

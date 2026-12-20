@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using FluentAssertions;
@@ -9,6 +10,23 @@ namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Plugins;
 
 public class PluginCatalogUseCasesTests
 {
+    [Fact]
+    public void CatalogContractDoesNotExposeAssemblyPaths()
+    {
+        var json = JsonSerializer.Serialize(
+            new PluginCatalogEntryResponse(
+                "plugin-a",
+                null,
+                "Available",
+                false,
+                []),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        json.Should().Contain("pluginId");
+        json.Should().NotContain("assemblyPath");
+        json.Should().NotContain("plugin.dll");
+    }
+
     [Fact]
     public async Task CatalogDiscoveryDoesNotMutateRegistrationState()
     {
