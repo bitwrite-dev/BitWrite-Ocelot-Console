@@ -1,5 +1,7 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using StackExchange.Redis;
@@ -18,6 +20,23 @@ public class RedisPluginActivationProfileRepository :
     RedisRepositoryBase,
     IPluginActivationProfileRepository
 {
+    private const string CompareAndSetScript = """
+        local raw = redis.call('GET', KEYS[1])
+        if not raw then
+          if tonumber(ARGV[1]) ~= 1 then return -1 end
+          redis.call('SET', KEYS[1], ARGV[2])
+          if ARGV[3] == '1' then redis.call('INCR', KEYS[2]) end
+          return 1
+        end
+        local ok, document = pcall(cjson.decode, raw)
+        if not ok then return -2 end
+        local current = tonumber(document.revision or 0)
+        if current ~= tonumber(ARGV[1]) then return 0 end
+        redis.call('SET', KEYS[1], ARGV[2])
+        if ARGV[3] == '1' then redis.call('INCR', KEYS[2]) end
+        return 1
+        """;
+
     public RedisPluginActivationProfileRepository(
         IConnectionMultiplexer connectionMultiplexer,
         IEnvironmentContext environmentContext)
@@ -52,32 +71,74 @@ public class RedisPluginActivationProfileRepository :
                 .Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
                 .Select(pair => new KeyValuePair<PluginId, string>(
                     PluginId.From(pair.Key),
-                    pair.Value)));
+                    pair.Value)),
+            document.Revision);
     }
 
     public async Task MarkCapturedAsync(CancellationToken cancellationToken = default)
     {
-        var profile = await GetAsync(cancellationToken);
-        if (!profile.IsDraft)
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            return;
+            var profile = await GetAsync(cancellationToken);
+            if (!profile.IsDraft)
+                return;
+
+            var expected = profile.Revision;
+            profile.MarkAsCaptured();
+            if (await ReplaceAsync(profile, expected, bumpConfigurationRevision: false, cancellationToken))
+                return;
         }
-
-        profile.MarkAsCaptured();
-
-        // Capture acknowledgement does not bump the revision.
-        await StringSetAsync(
-            RedisKeyHelper.PluginActivationProfile(Environment),
-            RedisSerializer.Serialize(ToDocument(profile)));
     }
 
     public async Task UpdateAsync(
         PluginActivationProfile profile,
         CancellationToken cancellationToken = default)
     {
-        await StringSetAndBumpRevisionAsync(
-            RedisKeyHelper.PluginActivationProfile(Environment),
-            RedisSerializer.Serialize(ToDocument(profile)));
+        var current = await GetAsync(cancellationToken);
+        if (profile.Revision == current.Revision)
+            return;
+
+        if (profile.Revision < current.Revision ||
+            !await TryUpdateAsync(profile, current.Revision, cancellationToken))
+        {
+            throw new DomainException(
+                "Plugin settings were updated by another operation.",
+                "PLUGIN_REVISION_CONFLICT");
+        }
+    }
+
+    public async Task<bool> TryUpdateAsync(
+        PluginActivationProfile profile,
+        long expectedRevision,
+        CancellationToken cancellationToken = default) =>
+        await ReplaceAsync(profile, expectedRevision, bumpConfigurationRevision: true, cancellationToken);
+
+    private async Task<bool> ReplaceAsync(
+        PluginActivationProfile profile,
+        long expectedRevision,
+        bool bumpConfigurationRevision,
+        CancellationToken cancellationToken)
+    {
+        var result = await Database.ScriptEvaluateAsync(
+            CompareAndSetScript,
+            [
+                RedisKeyHelper.PluginActivationProfile(Environment),
+                ConfigurationRevisionKey,
+            ],
+            [
+                expectedRevision,
+                RedisSerializer.Serialize(ToDocument(profile)),
+                bumpConfigurationRevision ? "1" : "0",
+            ]);
+
+        return (long)result switch
+        {
+            1 => true,
+            0 => false,
+            _ => throw new DomainException(
+                "Plugin settings could not be read for compare-and-set.",
+                "PLUGIN_SETTINGS_INVALID_STATE"),
+        };
     }
 
     private static ActivationProfileDocument ToDocument(PluginActivationProfile profile)
@@ -96,7 +157,8 @@ public class RedisPluginActivationProfileRepository :
             profile.UpdatedAt.ToString("O"),
             profile.GatewayPluginConfigurations.ToDictionary(
                 pair => pair.Key.Value,
-                pair => pair.Value));
+                pair => pair.Value),
+            profile.Revision);
     }
 
     private static IEnumerable<PluginActivationBinding> ToBindings(
@@ -124,5 +186,6 @@ public class RedisPluginActivationProfileRepository :
         bool IsDraft,
         string CreatedAt,
         string UpdatedAt,
-        Dictionary<string, string>? GatewayPluginConfigurations = null);
+        Dictionary<string, string>? GatewayPluginConfigurations = null,
+        long Revision = 0);
 }

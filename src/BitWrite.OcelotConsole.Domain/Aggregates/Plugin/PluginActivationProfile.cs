@@ -66,6 +66,9 @@ public class PluginActivationProfile
     /// </summary>
     public bool IsDraft { get; private set; }
 
+    /// <summary>Monotonic revision for optimistic concurrency.</summary>
+    public long Revision { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -78,6 +81,7 @@ public class PluginActivationProfile
         return new PluginActivationProfile
         {
             IsDraft = true,
+            Revision = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -94,11 +98,13 @@ public class PluginActivationProfile
         bool isDraft,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        IEnumerable<KeyValuePair<PluginId, string>>? gatewayPluginConfigurations = null)
+        IEnumerable<KeyValuePair<PluginId, string>>? gatewayPluginConfigurations = null,
+        long revision = 1)
     {
         var profile = new PluginActivationProfile
         {
             IsDraft = isDraft,
+            Revision = revision,
             CreatedAt = createdAt,
             UpdatedAt = updatedAt,
         };
@@ -149,6 +155,9 @@ public class PluginActivationProfile
 
         if (index >= 0)
         {
+            if (target[index] == binding)
+                return;
+
             target[index] = binding;
         }
         else
@@ -162,9 +171,11 @@ public class PluginActivationProfile
     public void RemoveActivation(PluginActivationScope scope, PluginId pluginId)
     {
         var target = BindingsFor(scope);
-        target.RemoveAll(binding =>
-            string.Equals(binding.PluginId.Value, pluginId.Value, StringComparison.Ordinal));
-        MarkDirty();
+        if (target.RemoveAll(binding =>
+                string.Equals(binding.PluginId.Value, pluginId.Value, StringComparison.Ordinal)) > 0)
+        {
+            MarkDirty();
+        }
     }
 
     /// <summary>
@@ -182,10 +193,22 @@ public class PluginActivationProfile
         if (pluginId is null)
             throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
 
+        var changed = string.IsNullOrWhiteSpace(configuration)
+            ? _gatewayPluginConfigurations.Remove(pluginId)
+            : !_gatewayPluginConfigurations.TryGetValue(pluginId, out var current) ||
+              !string.Equals(current, configuration, StringComparison.Ordinal);
+
         if (string.IsNullOrWhiteSpace(configuration))
-            _gatewayPluginConfigurations.Remove(pluginId);
+        {
+            if (!changed)
+                return;
+        }
         else
+        {
+            if (!changed)
+                return;
             _gatewayPluginConfigurations[pluginId] = configuration;
+        }
 
         MarkDirty();
     }
@@ -198,15 +221,23 @@ public class PluginActivationProfile
 
     public void SetGatewayPluginOrder(IReadOnlyList<PluginId>? order)
     {
+        var validated = ValidateOrder(order, "Gateway");
+        if (_gatewayPluginOrder.SequenceEqual(validated))
+            return;
+
         _gatewayPluginOrder.Clear();
-        _gatewayPluginOrder.AddRange(ValidateOrder(order, "Gateway"));
+        _gatewayPluginOrder.AddRange(validated);
         MarkDirty();
     }
 
     public void SetServiceRoutePluginOrder(IReadOnlyList<PluginId>? order)
     {
+        var validated = ValidateOrder(order, "ServiceRoute");
+        if (_serviceRoutePluginOrder.SequenceEqual(validated))
+            return;
+
         _serviceRoutePluginOrder.Clear();
-        _serviceRoutePluginOrder.AddRange(ValidateOrder(order, "ServiceRoute"));
+        _serviceRoutePluginOrder.AddRange(validated);
         MarkDirty();
     }
 
@@ -288,6 +319,7 @@ public class PluginActivationProfile
 
     private void MarkDirty()
     {
+        Revision++;
         UpdatedAt = DateTimeOffset.UtcNow;
         IsDraft = true;
     }

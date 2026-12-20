@@ -17,6 +17,10 @@ public interface IPluginActivationProfileRepository
     Task<PluginActivationProfile> GetAsync(CancellationToken cancellationToken = default);
 
     Task UpdateAsync(PluginActivationProfile profile, CancellationToken cancellationToken = default);
+    Task<bool> TryUpdateAsync(
+        PluginActivationProfile profile,
+        long expectedRevision,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Clears the pending-capture flag without bumping the configuration revision.
