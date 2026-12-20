@@ -530,7 +530,10 @@ namespace BitWrite.OcelotConsole.Api
                     {
                         foreach (var perm in permCatalog.GetAll())
                         {
-                            adminRole.AddPermission(perm.Code, "system");
+                            if (!adminRole.Permissions.Contains(perm.Code))
+                            {
+                                adminRole.AddPermission(perm.Code, "system");
+                            }
                         }
                         await roleRepo.UpdateAsync(adminRole);
                     }
