@@ -148,6 +148,9 @@ namespace BitWrite.OcelotConsole.Api
 
             // Infrastructure Services
             builder.Services.AddSingleton<AppInterfaces.IDistributedLock, RedisDistributedLock>();
+            builder.Services.AddSingleton<AppInterfaces.IFencedDistributedLock>(serviceProvider =>
+                (AppInterfaces.IFencedDistributedLock)serviceProvider
+                    .GetRequiredService<AppInterfaces.IDistributedLock>());
             builder.Services.AddSingleton<AppInterfaces.IRedisPublisher, RedisPublisher>();
             builder.Services.AddSingleton<IOutboxRepository, RedisOutboxRepository>();
             builder.Services.AddScoped<AppInterfaces.IOutboxRepository, OutboxRepositoryAdapter>();
