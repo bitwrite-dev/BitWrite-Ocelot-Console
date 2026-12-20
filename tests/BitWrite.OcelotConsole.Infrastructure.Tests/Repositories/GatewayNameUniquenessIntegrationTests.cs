@@ -101,6 +101,21 @@ public sealed class GatewayNameUniquenessIntegrationTests : IAsyncLifetime
         (await repository.GetAsync(gateway.Id))!.IsDecommissioned.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task AnUpdateCannotRepairAMissingEnvironmentAssociation()
+    {
+        var repository = Repository(_environment);
+        var gateway = GatewayAggregate.Register("shared-name", null, _environment);
+        _gateways.Add(gateway);
+        await repository.AddAsync(gateway);
+        await _database.HashDeleteAsync(RedisKeyHelper.Gateway(gateway.Id), "Environment");
+
+        var act = () => repository.UpdateAsync(gateway);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Environment*");
+    }
+
     private RedisGatewayRepository Repository(EnvironmentName environment) =>
         new(_redis, new FixedEnvironmentContext(environment));
 }

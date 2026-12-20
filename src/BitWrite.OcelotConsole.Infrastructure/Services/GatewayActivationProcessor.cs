@@ -317,6 +317,12 @@ public class GatewayActivationProcessor : BackgroundService
                 $"Publication {publication.Id} belongs to environment '{publication.Environment}', not '{environmentContext.Current}'.");
         }
 
+        if (await gatewayRepository.GetAsync(gatewayId, cancellationToken) is null)
+        {
+            throw new PermanentActivationResultException(
+                $"Gateway {gatewayId} is not registered in environment '{environmentContext.Current}'.");
+        }
+
         if (success)
         {
             publication.RecordGatewayActivationSucceeded(gatewayId);

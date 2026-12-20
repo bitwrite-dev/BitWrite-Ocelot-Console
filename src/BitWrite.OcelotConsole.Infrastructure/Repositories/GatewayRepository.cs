@@ -14,8 +14,11 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
     private const string AddGatewayScript = """
         local existing = redis.call('GET', KEYS[1])
         if existing and existing ~= ARGV[1] then return 0 end
-        local storedEnvironment = redis.call('HGET', KEYS[2], 'Environment')
-        if storedEnvironment and storedEnvironment ~= ARGV[2] then return -2 end
+        if redis.call('EXISTS', KEYS[2]) == 1 then
+          local storedEnvironment = redis.call('HGET', KEYS[2], 'Environment')
+          if not storedEnvironment then return -3 end
+          if storedEnvironment ~= ARGV[2] then return -2 end
+        end
         local incomingRetired = 'false'
         for index = 3, #ARGV, 2 do
           if ARGV[index] == 'IsDecommissioned' then incomingRetired = ARGV[index + 1] end
@@ -174,6 +177,9 @@ public class RedisGatewayRepository : RedisRepositoryBase, IGatewayRepository
             case -1:
                 throw new InvalidOperationException(
                     $"Gateway {gateway.Id} has been decommissioned and cannot be reactivated by an update.");
+            case -3:
+                throw new InvalidOperationException(
+                    $"Gateway {gateway.Id} has no Environment association and cannot be repaired by an ordinary update.");
             default:
                 throw new InvalidOperationException(
                     $"Gateway {gateway.Id} belongs to another Environment.");

@@ -189,6 +189,24 @@ public class RuntimeAdapter : BackgroundService
         var raw = stored.ToString();
         await db.KeyPersistAsync(currentKey);
 
+        var gatewayRecord = await db.HashGetAllAsync($"ocelot:gateway:{_gatewayId.Value}");
+        var gatewayFields = gatewayRecord.ToDictionary(
+            entry => entry.Name.ToString(),
+            entry => entry.Value.ToString(),
+            StringComparer.OrdinalIgnoreCase);
+        if (gatewayFields.Count == 0 ||
+            !gatewayFields.TryGetValue("Environment", out var gatewayEnvironment) ||
+            !string.Equals(gatewayEnvironment, environment.Value, StringComparison.OrdinalIgnoreCase) ||
+            !gatewayFields.TryGetValue("IsDecommissioned", out var decommissioned) ||
+            !bool.TryParse(decommissioned, out var retired) ||
+            retired)
+        {
+            _logger.LogWarning(
+                "Gateway {GatewayId} is missing, belongs to another environment, or is decommissioned; no activation is authorized.",
+                _gatewayId);
+            return null;
+        }
+
         if (Guid.TryParse(raw, out var directId))
         {
             return await ReadPublicationAsync(

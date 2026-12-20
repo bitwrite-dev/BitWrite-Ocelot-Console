@@ -107,6 +107,14 @@ public sealed class GatewayActivationProcessorRedisIntegrationTests : IAsyncLife
             .ReturnsAsync(true);
 
         var gateways = new Mock<IGatewayRepository>();
+        gateways.Setup(repository => repository.GetAsync(
+                gatewayId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway.Register(
+                "test-gateway",
+                null,
+                _environment,
+                id: gatewayId));
         gateways.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var runtimeInstances = new Mock<IRuntimeInstanceRepository>();
