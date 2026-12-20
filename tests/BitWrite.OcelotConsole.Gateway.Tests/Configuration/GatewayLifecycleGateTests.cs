@@ -19,20 +19,30 @@ public sealed class GatewayLifecycleGateTests
 
         try
         {
+            var expiry = DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds().ToString();
             await database.HashSetAsync(
                 $"ocelot:gateway:{activeId}",
                 [
                     new HashEntry("Environment", "development"),
                     new HashEntry("IsDecommissioned", "false"),
+                    new HashEntry("ProtocolMode", "SessionAware"),
+                    new HashEntry("ActiveSessionId", "session"),
+                    new HashEntry("SessionToken", "1"),
+                    new HashEntry("LeaseExpiresAtUnixSeconds", expiry),
                 ]);
             await database.HashSetAsync(
                 $"ocelot:gateway:{retiredId}",
                 [
                     new HashEntry("Environment", "development"),
                     new HashEntry("IsDecommissioned", "true"),
+                    new HashEntry("ProtocolMode", "SessionAware"),
+                    new HashEntry("ActiveSessionId", "session"),
+                    new HashEntry("SessionToken", "1"),
+                    new HashEntry("LeaseExpiresAtUnixSeconds", expiry),
                 ]);
 
             var lease = new GatewaySessionLease();
+            lease.Update(new GatewaySessionCredentials("session", 1, 1));
             var active = new GatewayLifecycleGate(database, activeId, "development", lease);
             var retired = new GatewayLifecycleGate(database, retiredId, "development", lease);
             var wrongEnvironment = new GatewayLifecycleGate(database, activeId, "production", lease);
@@ -51,6 +61,58 @@ public sealed class GatewayLifecycleGateTests
                 (RedisKey)$"ocelot:gateway:{activeId}",
                 (RedisKey)$"ocelot:gateway:{retiredId}",
             ]);
+        }
+    }
+
+    [Theory]
+    [InlineData("IsDecommissioned", null, GatewayLifecycleState.MalformedRecord)]
+    [InlineData("IsDecommissioned", "maybe", GatewayLifecycleState.MalformedRecord)]
+    [InlineData("ProtocolMode", null, GatewayLifecycleState.UnsupportedProtocol)]
+    [InlineData("ProtocolMode", "Legacy", GatewayLifecycleState.UnsupportedProtocol)]
+    [InlineData("SessionToken", null, GatewayLifecycleState.MalformedRecord)]
+    public async Task MalformedLifecycleFieldsNeverAuthorizeActivation(
+        string field,
+        string? value,
+        GatewayLifecycleState expected)
+    {
+        var options = ConfigurationOptions.Parse("localhost:6379");
+        options.AbortOnConnectFail = false;
+        using var redis = await ConnectionMultiplexer.ConnectAsync(options);
+        var database = redis.GetDatabase();
+        var gatewayId = Guid.NewGuid().ToString();
+        var key = $"ocelot:gateway:{gatewayId}";
+
+        try
+        {
+            var expiry = DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds().ToString();
+            await database.HashSetAsync(
+                key,
+                [
+                    new HashEntry("Environment", "development"),
+                    new HashEntry("IsDecommissioned", "false"),
+                    new HashEntry("ProtocolMode", "SessionAware"),
+                    new HashEntry("ActiveSessionId", "session"),
+                    new HashEntry("SessionToken", "1"),
+                    new HashEntry("LeaseExpiresAtUnixSeconds", expiry),
+                ]);
+
+            if (value is null)
+                await database.HashDeleteAsync(key, field);
+            else
+                await database.HashSetAsync(key, field, value);
+
+            var lease = new GatewaySessionLease();
+            lease.Update(new GatewaySessionCredentials("session", 1, 1));
+            var gate = new GatewayLifecycleGate(database, gatewayId, "development", lease);
+
+            var state = await gate.CheckAsync(CancellationToken.None);
+
+            state.Should().Be(expected);
+            state.Should().NotBe(GatewayLifecycleState.Active);
+        }
+        finally
+        {
+            await database.KeyDeleteAsync(key);
         }
     }
 

@@ -220,7 +220,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
                     _environment.KeySegment);
                 if (!_gate.IsOpen)
                 {
-                    _gate.Open();
+                    await TryOpenGateAsync("no-current-publication", cancellationToken);
                 }
 
                 return;
@@ -230,7 +230,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
             {
                 if (!_gate.IsOpen)
                 {
-                    _gate.Open();
+                    await TryOpenGateAsync("already-active-publication", cancellationToken);
                 }
 
                 return;
@@ -376,7 +376,6 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         if (!await _gate.DrainAsync(_drainTimeout, cancellationToken))
         {
-            _gate.Open();
             _logger.LogWarning(
                 "Snapshot {Version} activation aborted: admitted requests did not drain within {Timeout}",
                 version, _drainTimeout);
@@ -409,11 +408,6 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         if (!preCommit.Allowed)
         {
-            if (!preCommit.StopServing)
-            {
-                _gate.Open();
-            }
-
             _logger.LogWarning(
                 "Snapshot {Version} activation refused for Gateway {GatewayId}: {Lifecycle}",
                 version,
@@ -524,10 +518,25 @@ public sealed class ConfigurationSubscriber : BackgroundService
             }
         }
 
-        _gate.Open();
+        var gateOpened = await TryOpenGateAsync("post-activation", cancellationToken);
 
         if (activated)
         {
+            if (!gateOpened)
+            {
+                var restored = await RestoreAsync(
+                    previousExecution,
+                    previousRelease,
+                    previousFile,
+                    cancellationToken);
+                await ReportActivationResultAsync(
+                    publication,
+                    false,
+                    $"Snapshot {version} was activated but RequestGate authorization was lost; restored={restored}.",
+                    cancellationToken);
+                return;
+            }
+
             _activePublicationId = publication.PublicationId;
             _logger.LogInformation("Loaded published snapshot {Version} from Publication {PublicationId}", version, publication.PublicationId);
             await ReportActivationResultAsync(publication, true, null, cancellationToken);
@@ -543,6 +552,44 @@ public sealed class ConfigurationSubscriber : BackgroundService
                 $"Snapshot {version} activation failed ({failure}); previous release restored",
                 cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// The only transition that may open RequestGate.
+    /// </summary>
+    /// <remarks>
+    /// Every caller performs a fresh lifecycle and session authorization in
+    /// the same operation. A prior authorization result is never reused.
+    /// </remarks>
+    private async Task<bool> TryOpenGateAsync(
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var authorization = await CheckLifecycleAsync(cancellationToken);
+            if (authorization.Allowed)
+            {
+                _gate.Open();
+                return true;
+            }
+
+            _logger.LogWarning(
+                "RequestGate was not opened for {Reason}: Gateway {GatewayId} lifecycle is {Lifecycle}.",
+                reason,
+                _environment.GatewayId,
+                authorization.State);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "RequestGate was not opened for {Reason}: Gateway lifecycle could not be verified.",
+                reason);
+        }
+
+        await _gate.DrainAsync(_drainTimeout, cancellationToken);
+        return false;
     }
 
     /// <summary>

@@ -10,6 +10,8 @@ public enum GatewayLifecycleState
     Decommissioned,
     EnvironmentMismatch,
     SessionLost,
+    UnsupportedProtocol,
+    MalformedRecord,
     Unavailable,
 }
 
@@ -32,19 +34,22 @@ internal sealed class GatewayLifecycleGate : IGatewayLifecycleGate
     private const string CheckScript = """
         local now = tonumber(redis.call('TIME')[1])
         local environment = redis.call('HGET', KEYS[1], 'Environment')
-        if not environment then return 'MISSING' end
+        if not environment then return 'MALFORMED' end
         if environment ~= ARGV[1] then return 'ENVIRONMENT_MISMATCH' end
-        if redis.call('HGET', KEYS[1], 'IsDecommissioned') == 'true' then
-          return 'DECOMMISSIONED'
-        end
-        local mode = redis.call('HGET', KEYS[1], 'ProtocolMode') or 'Legacy'
-        if mode ~= 'SessionAware' then return 'ACTIVE' end
+        local retired = redis.call('HGET', KEYS[1], 'IsDecommissioned')
+        if retired == 'true' then return 'DECOMMISSIONED' end
+        if retired ~= 'false' then return 'MALFORMED' end
+        local mode = redis.call('HGET', KEYS[1], 'ProtocolMode')
+        if not mode then return 'UNSUPPORTED_PROTOCOL' end
+        if mode ~= 'SessionAware' then return 'UNSUPPORTED_PROTOCOL' end
         if ARGV[2] == '' or ARGV[3] == '' then return 'SESSION_LOST' end
         local active = redis.call('HGET', KEYS[1], 'ActiveSessionId')
-        local token = redis.call('HGET', KEYS[1], 'SessionToken') or '0'
-        local lease = tonumber(redis.call('HGET', KEYS[1], 'LeaseExpiresAtUnixSeconds') or '0')
+        local token = redis.call('HGET', KEYS[1], 'SessionToken')
+        local lease = redis.call('HGET', KEYS[1], 'LeaseExpiresAtUnixSeconds')
+        if not active or not token or not lease then return 'MALFORMED' end
+        if tonumber(token) == nil or tonumber(lease) == nil then return 'MALFORMED' end
         if ARGV[2] ~= active or ARGV[3] ~= token then return 'SESSION_LOST' end
-        if lease <= now then return 'SESSION_LOST' end
+        if tonumber(lease) <= now then return 'SESSION_LOST' end
         local expires = now + tonumber(ARGV[4])
         redis.call('HSET', KEYS[1], 'LeaseExpiresAtUnixSeconds', expires)
         return 'ACTIVE'
@@ -87,6 +92,8 @@ internal sealed class GatewayLifecycleGate : IGatewayLifecycleGate
             "DECOMMISSIONED" => GatewayLifecycleState.Decommissioned,
             "ENVIRONMENT_MISMATCH" => GatewayLifecycleState.EnvironmentMismatch,
             "SESSION_LOST" => GatewayLifecycleState.SessionLost,
+            "UNSUPPORTED_PROTOCOL" => GatewayLifecycleState.UnsupportedProtocol,
+            "MALFORMED" => GatewayLifecycleState.MalformedRecord,
             _ => GatewayLifecycleState.Unavailable,
         };
     }

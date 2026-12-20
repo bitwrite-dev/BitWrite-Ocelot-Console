@@ -164,11 +164,8 @@ public sealed class GatewayRegistrar : BackgroundService
 
         if (string.IsNullOrWhiteSpace(_bootstrapSecret))
         {
-            await _controlPlane.ReportStatusAsync(
-                gatewayId,
-                "Active",
-                cancellationToken);
-            return;
+            throw new InvalidOperationException(
+                "Gateway:BootstrapSecret is required. A Gateway Node cannot serve or activate without a fenced session.");
         }
 
         if (_session is null)

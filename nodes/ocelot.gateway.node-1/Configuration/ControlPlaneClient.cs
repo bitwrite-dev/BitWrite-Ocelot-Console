@@ -32,12 +32,6 @@ public interface IControlPlaneClient
         string nodeName,
         CancellationToken cancellationToken);
 
-    /// <summary>Reports that the node is still serving.</summary>
-    Task ReportStatusAsync(
-        string gatewayId,
-        string status,
-        CancellationToken cancellationToken);
-
     /// <summary>Acquires a Runtime Session for this process startup.</summary>
     Task<GatewaySessionCredentials> AcquireSessionAsync(
         string gatewayId,
@@ -143,22 +137,6 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
                 $"The control plane assigned Gateway {id}, not the configured logical Gateway {gatewayId}.");
 
         return id;
-    }
-
-    public async Task ReportStatusAsync(
-        string gatewayId,
-        string status,
-        CancellationToken cancellationToken)
-    {
-        using var request = new HttpRequestMessage(
-            HttpMethod.Patch, $"api/v1/gateways/{Uri.EscapeDataString(gatewayId)}/status")
-        {
-            Content = JsonContent.Create(new { status }),
-        };
-        request.Headers.Add("X-Environment", _environment.KeySegment);
-
-        var response = await _http.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
     }
 
     public async Task<string?> FindGatewayByNameAsync(

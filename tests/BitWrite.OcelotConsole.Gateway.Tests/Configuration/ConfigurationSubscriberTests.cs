@@ -69,7 +69,8 @@ public class ConfigurationSubscriberTests : IDisposable
     private ConfigurationSubscriber CreateSubscriber(
         IOcelotConfigurationActivation? activation = null,
         GatewayReleaseVerifier? releaseVerifier = null,
-        IGatewayLifecycleGate? lifecycleGate = null) =>
+        IGatewayLifecycleGate? lifecycleGate = null,
+        TimeSpan? drainTimeout = null) =>
         new(
             _multiplexer.Object,
             new OcelotConfigurationWriter(_directory, "Production"),
@@ -83,7 +84,7 @@ public class ConfigurationSubscriberTests : IDisposable
                 .Build(),
             releaseVerifier ?? new GatewayReleaseVerifier(),
             _holder,
-            new RequestGateOptions(_gate, RequestGate.DefaultDrainTimeout),
+            new RequestGateOptions(_gate, drainTimeout ?? RequestGate.DefaultDrainTimeout),
             _cache,
             _extensions,
             activation ?? new CallbackActivation(_ => Task.FromResult(true)),
@@ -556,6 +557,86 @@ public class ConfigurationSubscriberTests : IDisposable
             Task.FromResult(GatewayLifecycleState.Decommissioned));
 
         await Subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(previous);
+        File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task NoPublicationPathRequiresFreshAuthorizationBeforeOpening()
+    {
+        await _gate.DrainAsync(TimeSpan.Zero, CancellationToken.None);
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SamePublicationPathRequiresFreshAuthorizationBeforeOpening()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var active = _cache.Current!;
+        await _gate.DrainAsync(TimeSpan.Zero, CancellationToken.None);
+
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+
+        _cache.Current.Should().BeSameAs(active);
+        _gate.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DrainTimeoutDoesNotReopenTheGate()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        using var inFlight = await _gate.EnterAsync();
+        StoredSnapshot("3", VersionedContent("v3"));
+        var subscriber = CreateSubscriber(drainTimeout: TimeSpan.Zero);
+
+        await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
+
+        _gate.IsOpen.Should().BeFalse();
+        _cache.Current!.Release.SnapshotVersion.Should().Be("2");
+    }
+
+    [Fact]
+    public async Task RestoredPreviousReleaseRequiresFreshAuthorizationBeforeOpening()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        await Subscriber.ReconcileAsync(CancellationToken.None);
+        var previous = _cache.Current!;
+
+        StoredSnapshot("3", VersionedContent("v3"));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromResult(GatewayLifecycleState.Active));
+        _lifecycleGate.Responses.Enqueue(() =>
+            Task.FromException<GatewayLifecycleState>(
+                new RedisConnectionException(
+                    ConnectionFailureType.UnableToConnect,
+                    "unavailable")));
+        var subscriber = CreateSubscriber(_ => Task.FromResult(false));
+
+        await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
 
         _cache.Current.Should().BeSameAs(previous);
         File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");

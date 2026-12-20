@@ -60,6 +60,7 @@ public class GatewayRegistrarTests
         PublishedEnvironment? environment = null,
         IRuntimePluginInventoryCollector? collector = null,
         bool includeIdentityDefaults = true,
+        bool includeBootstrapSecret = true,
         params (string Key, string Value)[] settings)
     {
         var multiplexer = new Mock<IConnectionMultiplexer>();
@@ -70,6 +71,11 @@ public class GatewayRegistrarTests
         if (includeIdentityDefaults)
         {
             configured.TryAdd("Gateway:GatewayId", TestGatewayId);
+        }
+
+        if (includeBootstrapSecret)
+        {
+            configured.TryAdd("Gateway:BootstrapSecret", "deployment-secret");
         }
 
         return new GatewayRegistrar(
@@ -142,7 +148,7 @@ public class GatewayRegistrarTests
         await registrar.BeatAsync(CancellationToken.None);
 
         _controlPlane.Registered.Should().BeEquivalentTo(new[] { "ocelot.gateway.node-1" });
-        _controlPlane.Reports.Should().HaveCount(3);
+        _controlPlane.SessionReports.Should().HaveCount(3);
     }
 
     [Fact]
@@ -157,7 +163,7 @@ public class GatewayRegistrarTests
         await restarted.BeatAsync(CancellationToken.None);
 
         _controlPlane.Registered.Should().HaveCount(1);
-        _controlPlane.Reports.Should().HaveCount(2);
+        _controlPlane.SessionReports.Should().HaveCount(2);
     }
 
     [Fact]
@@ -241,7 +247,23 @@ public class GatewayRegistrarTests
         await registrar.BeatAsync(CancellationToken.None);
 
         _controlPlane.Registered.Should().HaveCount(1);
-        _controlPlane.Reports.Should().HaveCount(1);
+        _controlPlane.SessionReports.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task BeatAsync_WithoutBootstrapSecret_FailsClosedBeforeServing()
+    {
+        var registrar = NewRegistrar(
+            includeBootstrapSecret: false,
+            settings: [("Gateway:ControlPlaneUrl", "http://plane.test")]);
+
+        var act = () => registrar.BeatAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*BootstrapSecret*");
+        _controlPlane.AcquiredNonces.Should().BeEmpty();
+        _controlPlane.SessionReports.Should().BeEmpty();
+        _controlPlane.Reports.Should().BeEmpty();
     }
 
     [Fact]
@@ -358,6 +380,9 @@ public class GatewayRegistrarTests
             GatewayInventoryWire? inventory,
             CancellationToken cancellationToken)
         {
+            if (GatewayDeleted)
+                throw new HttpRequestException("gone", null, HttpStatusCode.NotFound);
+
             SessionReports.Add(gatewayId);
             if (inventory is not null)
             {
