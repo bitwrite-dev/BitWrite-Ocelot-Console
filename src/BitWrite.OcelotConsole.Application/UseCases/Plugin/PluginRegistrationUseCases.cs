@@ -217,17 +217,19 @@ public sealed class ReplacePluginRegistrationCommandHandler
 
         var before = plugin.RegistrationRevision;
         plugin.ReplaceMetadata(PluginRegistrationMapper.FromManifest(manifest));
-        if (plugin.RegistrationRevision == before)
-        {
-            return RegisterPluginCommandHandler.ToResponse(plugin, "Available");
-        }
+        var metadataChanged = plugin.RegistrationRevision != before;
 
+        // Always perform the revision CAS, including no-op replacements. Otherwise
+        // a stale If-Match value could be accepted merely because metadata matches.
         if (!await _plugins.TryUpdateAsync(plugin, command.ExpectedRevision, cancellationToken))
         {
             throw new DomainException(
                 $"Plugin '{command.PluginId}' revision is no longer {command.ExpectedRevision}.",
                 "PLUGIN_REVISION_CONFLICT");
         }
+
+        if (!metadataChanged)
+            return RegisterPluginCommandHandler.ToResponse(plugin, "Available");
 
         foreach (var domainEvent in plugin.DomainEvents)
             await _events.DispatchAsync(domainEvent, cancellationToken);
