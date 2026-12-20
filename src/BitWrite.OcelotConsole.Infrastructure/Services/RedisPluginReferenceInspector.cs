@@ -36,59 +36,59 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
 
         foreach (var server in servers)
         {
-        await foreach (var key in server.KeysAsync(pattern: "ocelot:snapshot:*:*", pageSize: 500))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var document = await database.StringGetAsync(key);
-            if (document.IsNullOrEmpty)
-                continue;
-
-            if (SnapshotReferencesPlugin(key.ToString(), document.ToString(), pluginId.Value))
+            await foreach (var key in server.KeysAsync(pattern: "ocelot:snapshot:*:*", pageSize: 500))
             {
-                var parts = key.ToString().Split(':');
-                Add(references, new PluginReferenceInfo(
-                    "Snapshot",
-                    parts.Length > 3 ? parts[3] : key.ToString(),
-                    parts.Length > 2 ? parts[2] : null,
-                    key.ToString()));
+                cancellationToken.ThrowIfCancellationRequested();
+                var document = await database.StringGetAsync(key);
+                if (document.IsNullOrEmpty)
+                    continue;
+
+                if (SnapshotReferencesPlugin(key.ToString(), document.ToString(), pluginId.Value))
+                {
+                    var parts = key.ToString().Split(':');
+                    Add(references, new PluginReferenceInfo(
+                        "Snapshot",
+                        parts.Length > 3 ? parts[3] : key.ToString(),
+                        parts.Length > 2 ? parts[2] : null,
+                        key.ToString()));
+                }
             }
-        }
 
-        await foreach (var key in server.KeysAsync(pattern: "ocelot:plugin-activation:*", pageSize: 500))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var document = await database.StringGetAsync(key);
-            if (document.IsNullOrEmpty)
-                continue;
-
-            var environment = key.ToString()["ocelot:plugin-activation:".Length..];
-            foreach (var location in ActivationReferences(document.ToString(), pluginId.Value))
+            await foreach (var key in server.KeysAsync(pattern: "ocelot:plugin-activation:*", pageSize: 500))
             {
-                Add(references, new PluginReferenceInfo(
-                    "ActivationProfile",
-                    environment,
-                    environment,
-                    location));
+                cancellationToken.ThrowIfCancellationRequested();
+                var document = await database.StringGetAsync(key);
+                if (document.IsNullOrEmpty)
+                    continue;
+
+                var environment = key.ToString()["ocelot:plugin-activation:".Length..];
+                foreach (var location in ActivationReferences(document.ToString(), pluginId.Value))
+                {
+                    Add(references, new PluginReferenceInfo(
+                        "ActivationProfile",
+                        environment,
+                        environment,
+                        location));
+                }
             }
-        }
 
-        await InspectBindingsAsync(
-            database,
-            server,
-            "ocelot:service:*:*",
-            "ServiceBinding",
-            pluginId.Value,
-            references,
-            cancellationToken);
+            await InspectBindingsAsync(
+                database,
+                server,
+                "ocelot:service:*:*",
+                "ServiceBinding",
+                pluginId.Value,
+                references,
+                cancellationToken);
 
-        await InspectBindingsAsync(
-            database,
-            server,
-            "ocelot:route:*:*",
-            "RouteBinding",
-            pluginId.Value,
-            references,
-            cancellationToken);
+            await InspectBindingsAsync(
+                database,
+                server,
+                "ocelot:route:*:*",
+                "RouteBinding",
+                pluginId.Value,
+                references,
+                cancellationToken);
         }
 
         return references.Values.ToArray();
