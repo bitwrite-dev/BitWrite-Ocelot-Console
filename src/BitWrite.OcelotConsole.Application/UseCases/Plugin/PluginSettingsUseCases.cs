@@ -105,41 +105,41 @@ public sealed class PluginSettingsCommandHandler
     private readonly IPluginActivationProfileRepository _profiles;
     private readonly IConfigurationPluginCatalog _catalog;
     private readonly IDomainEventDispatcher _events;
+    private readonly IFencedDistributedLock _fencedLock;
 
     public PluginSettingsCommandHandler(
         IPluginRepository plugins,
         IPluginActivationProfileRepository profiles,
         IConfigurationPluginCatalog catalog,
-        IDomainEventDispatcher events)
+        IDomainEventDispatcher events,
+        IFencedDistributedLock fencedLock)
     {
         _plugins = plugins;
         _profiles = profiles;
         _catalog = catalog;
         _events = events;
+        _fencedLock = fencedLock;
     }
 
     public Task<PluginSettingsResponse> HandleAsync(
         SetPluginActivationCommand command,
         CancellationToken cancellationToken = default) =>
-        MutateAsync(
-            async () => await RequireRegistrationAsync(command.PluginId, cancellationToken),
-            profile =>
-            {
-                profile.SetActivation(command.Scope, command.PluginId, command.Activation);
-            },
-            "SetPluginActivation",
+        MutateActivationAsync(
+            command.PluginId,
             command.ExpectedRevision,
+            profile => profile.SetActivation(command.Scope, command.PluginId, command.Activation),
+            "SetPluginActivation",
             command.CorrelationId,
             cancellationToken);
 
     public Task<PluginSettingsResponse> HandleAsync(
         RemovePluginActivationCommand command,
         CancellationToken cancellationToken = default) =>
-        MutateAsync(
-            () => Task.CompletedTask,
+        MutateActivationAsync(
+            command.PluginId,
+            command.ExpectedRevision,
             profile => profile.RemoveActivation(command.Scope, command.PluginId),
             "RemovePluginActivation",
-            command.ExpectedRevision,
             command.CorrelationId,
             cancellationToken);
 
@@ -198,6 +198,76 @@ public sealed class PluginSettingsCommandHandler
             command.ExpectedRevision,
             "",
             cancellationToken);
+
+    private async Task<PluginSettingsResponse> MutateActivationAsync(
+        PluginId pluginId,
+        long expectedRevision,
+        Action<PluginActivationProfile> mutate,
+        string action,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        var resource = $"plugin-reference:{pluginId.Value}";
+        var acquired = await _fencedLock.AcquireFencedAsync(
+            resource,
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(10),
+            cancellationToken);
+        if (!acquired.Success || string.IsNullOrWhiteSpace(acquired.Token))
+        {
+            throw new DomainException(
+                "The Plugin Activation lock could not be acquired.",
+                "PLUGIN_LOCK_UNAVAILABLE");
+        }
+
+        try
+        {
+            var plugin = await RequireRegistrationAsync(pluginId, cancellationToken);
+            var profile = await _profiles.GetAsync(cancellationToken);
+            if (profile.Revision != expectedRevision)
+            {
+                throw new DomainException(
+                    $"Plugin settings revision is no longer {expectedRevision}.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+
+            var expected = profile.Revision;
+            mutate(profile);
+            if (profile.Revision == expected)
+                return GetPluginSettingsQueryHandler.Map(profile);
+
+            if (!await _profiles.TryUpdateFencedAsync(
+                    plugin.Id,
+                    profile,
+                    expected,
+                    acquired.Token,
+                    plugin.RegistrationIncarnation
+                        ?? throw new DomainException(
+                            "Registration incarnation is not assigned.",
+                            "INVALID_REGISTRATION_INCARNATION"),
+                    plugin.RegistrationRevision,
+                    cancellationToken))
+            {
+                throw new DomainException(
+                    "Plugin settings were updated by another operation.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+
+            await _events.DispatchAsync(
+                new AuditRecorded(
+                    "api",
+                    action,
+                    "PluginSettings",
+                    expected.ToString(),
+                    "Success"),
+                cancellationToken);
+            return GetPluginSettingsQueryHandler.Map(profile);
+        }
+        finally
+        {
+            await _fencedLock.ReleaseAsync(resource, acquired.Token, CancellationToken.None);
+        }
+    }
 
     private async Task<PluginSettingsResponse> MutateAsync(
         Func<Task> validate,

@@ -21,6 +21,14 @@ public interface IPluginActivationProfileRepository
         PluginActivationProfile profile,
         long expectedRevision,
         CancellationToken cancellationToken = default);
+    Task<bool> TryUpdateFencedAsync(
+        Domain.ValueObjects.Identity.PluginId pluginId,
+        PluginActivationProfile profile,
+        long expectedRevision,
+        string lockToken,
+        long expectedIncarnation,
+        long expectedRegistrationRevision,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Clears the pending-capture flag without bumping the configuration revision.
