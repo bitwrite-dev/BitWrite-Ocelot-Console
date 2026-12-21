@@ -21,6 +21,22 @@ public class RedisPluginActivationProfileRepository :
     IPluginActivationProfileRepository
 {
     private const string CompareAndSetScript = """
+        local function validCounter(value)
+          if not value then return true end
+          if string.match(value, '^%d+$') == nil then return false end
+          if string.len(value) > 1 and string.sub(value, 1, 1) == '0' then return false end
+          if string.len(value) > 19 then return false end
+          if string.len(value) == 19 and value >= '9223372036854775807' then return false end
+          return true
+        end
+        if ARGV[4] == '1' then
+          if redis.call('GET', KEYS[3]) ~= ARGV[5] then return -3 end
+          local incarnation = redis.call('HGET', KEYS[4], 'RegistrationIncarnation')
+          local registrationRevision = redis.call('HGET', KEYS[4], 'RegistrationRevision')
+          if not incarnation or incarnation ~= ARGV[6] then return -4 end
+          if not registrationRevision or registrationRevision ~= ARGV[7] then return -5 end
+        end
+        if ARGV[3] == '1' and not validCounter(redis.call('GET', KEYS[2])) then return -6 end
         local raw = redis.call('GET', KEYS[1])
         if not raw then
           if tonumber(ARGV[1]) ~= 1 then return -1 end
@@ -113,28 +129,80 @@ public class RedisPluginActivationProfileRepository :
         CancellationToken cancellationToken = default) =>
         await ReplaceAsync(profile, expectedRevision, bumpConfigurationRevision: true, cancellationToken);
 
+    public async Task<bool> TryUpdateFencedAsync(
+        Domain.ValueObjects.Identity.PluginId pluginId,
+        PluginActivationProfile profile,
+        long expectedRevision,
+        string lockToken,
+        long expectedIncarnation,
+        long expectedRegistrationRevision,
+        CancellationToken cancellationToken = default) =>
+        await ReplaceAsync(
+            profile,
+            expectedRevision,
+            bumpConfigurationRevision: true,
+            cancellationToken,
+            pluginId,
+            lockToken,
+            expectedIncarnation,
+            expectedRegistrationRevision);
+
     private async Task<bool> ReplaceAsync(
         PluginActivationProfile profile,
         long expectedRevision,
         bool bumpConfigurationRevision,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Domain.ValueObjects.Identity.PluginId? pluginId = null,
+        string? lockToken = null,
+        long? expectedIncarnation = null,
+        long? expectedRegistrationRevision = null)
     {
+        var fenced = pluginId is not null;
+        if (fenced)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(lockToken);
+            _ = expectedIncarnation ?? throw new ArgumentNullException(nameof(expectedIncarnation));
+            _ = expectedRegistrationRevision ?? throw new ArgumentNullException(nameof(expectedRegistrationRevision));
+        }
+
+        var registrationKey = fenced
+            ? RedisKeyHelper.Plugin(pluginId!)
+            : RedisKeyHelper.PluginActivationProfile(Environment);
+
         var result = await Database.ScriptEvaluateAsync(
             CompareAndSetScript,
             [
                 RedisKeyHelper.PluginActivationProfile(Environment),
                 ConfigurationRevisionKey,
+                fenced ? RedisKeyHelper.DistributedLock($"plugin-reference:{pluginId!.Value}") : RedisKeyHelper.PluginActivationProfile(Environment),
+                registrationKey,
             ],
             [
                 expectedRevision,
                 RedisSerializer.Serialize(ToDocument(profile)),
                 bumpConfigurationRevision ? "1" : "0",
+                fenced ? "1" : "0",
+                lockToken ?? string.Empty,
+                expectedIncarnation?.ToString() ?? string.Empty,
+                expectedRegistrationRevision?.ToString() ?? string.Empty,
             ]);
 
         return (long)result switch
         {
             1 => true,
             0 => false,
+            -3 => throw new DomainException(
+                "The Plugin fencing token is no longer current.",
+                "PLUGIN_FENCED_OUT"),
+            -4 => throw new DomainException(
+                "The Plugin registration incarnation is no longer current.",
+                "PLUGIN_INCARNATION_CONFLICT"),
+            -5 => throw new DomainException(
+                "The Plugin registration revision is no longer current.",
+                "PLUGIN_REVISION_CONFLICT"),
+            -6 => throw new DomainException(
+                "The Environment configuration revision is not a valid incrementable Redis integer.",
+                "PLUGIN_REGISTRATION_COUNTER_INVALID"),
             _ => throw new DomainException(
                 "Plugin settings could not be read for compare-and-set.",
                 "PLUGIN_SETTINGS_INVALID_STATE"),
