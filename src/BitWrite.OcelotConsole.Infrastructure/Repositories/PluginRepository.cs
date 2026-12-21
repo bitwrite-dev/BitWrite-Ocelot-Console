@@ -121,6 +121,18 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         }
     }
 
+    public Task<PluginRegistrationLifecycleToken> AddFencedAsync(
+        DomainPlugin plugin,
+        string lockToken,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentException.ThrowIfNullOrWhiteSpace(lockToken);
+
+        throw new NotSupportedException(
+            "Fenced registration creation is implemented by the next PE-06.02 Phase 2A commit.");
+    }
+
     public async Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default)
     {
         var current = await GetAsync(plugin.Id, cancellationToken)
@@ -232,6 +244,10 @@ public interface IPluginRepository
     Task<DomainPlugin?> GetAsync(PluginId id, CancellationToken cancellationToken = default);
     Task<List<DomainPlugin>> GetAllAsync(CancellationToken cancellationToken = default);
     Task AddAsync(DomainPlugin plugin, CancellationToken cancellationToken = default);
+    Task<PluginRegistrationLifecycleToken> AddFencedAsync(
+        DomainPlugin plugin,
+        string lockToken,
+        CancellationToken cancellationToken = default);
     Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default);
     Task<bool> TryUpdateAsync(DomainPlugin plugin, long expectedRevision, CancellationToken cancellationToken = default);
     Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default);

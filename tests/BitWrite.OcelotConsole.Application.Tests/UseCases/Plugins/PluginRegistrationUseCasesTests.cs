@@ -32,27 +32,30 @@ public class PluginRegistrationUseCasesTests
         var fake = new FakePlugin();
         fake.Manifest.Id = "Com.Example_Plugin";
         _catalog.Setup(catalog => catalog.Find("Com.Example_Plugin")).Returns(fake);
-        _plugins.Setup(repository => repository.GetAsync(
-                It.IsAny<DomainPluginId>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainPlugin?)null);
-        _plugins.Setup(repository => repository.AddAsync(
-                It.IsAny<DomainPlugin>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
         var handler = new RegisterPluginCommandHandler(
             _plugins.Object,
             _catalog.Object,
             _events.Object);
 
-        var result = await handler.HandleAsync(new RegisterPluginCommand("Com.Example_Plugin"));
+        var act = () => handler.HandleAsync(new RegisterPluginCommand("Com.Example_Plugin"));
 
-        result.PluginId.Should().Be("Com.Example_Plugin");
-        result.Manifest.Id.Should().Be("Com.Example_Plugin");
-        result.RegistrationRevision.Should().Be(1);
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_FENCED_CREATE_NOT_IMPLEMENTED");
         _plugins.Verify(repository => repository.AddAsync(
-            It.Is<DomainPlugin>(plugin => plugin.Id.Value == "Com.Example_Plugin"),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<DomainPlugin>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public void LifecycleToken_UsesOpaqueIncarnationAndRevisionIdentity()
+    {
+        var token = new PluginRegistrationLifecycleToken(7, 3);
+
+        token.ToString().Should().Be("inc-7:rev-3");
+        var invalidIncarnation = () => new PluginRegistrationLifecycleToken(0, 1);
+        var invalidRevision = () => new PluginRegistrationLifecycleToken(1, 0);
+        invalidIncarnation.Should().Throw<DomainException>();
+        invalidRevision.Should().Throw<DomainException>();
     }
 
     [Fact]

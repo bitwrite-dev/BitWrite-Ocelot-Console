@@ -1,4 +1,5 @@
 using AppIPluginRepository = BitWrite.OcelotConsole.Application.Interfaces.IPluginRepository;
+using AppLifecycleToken = BitWrite.OcelotConsole.Application.Interfaces.PluginRegistrationLifecycleToken;
 using AppPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 using AppPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 using InfraIPluginRepository = BitWrite.OcelotConsole.Infrastructure.Repositories.IPluginRepository;
@@ -30,6 +31,14 @@ public class PluginRepositoryAdapter : AppIPluginRepository
     public Task AddAsync(AppPlugin plugin, CancellationToken cancellationToken = default)
     {
         return _infraRepository.AddAsync(plugin, cancellationToken);
+    }
+
+    public Task<AppLifecycleToken> AddFencedAsync(
+        AppPlugin plugin,
+        string lockToken,
+        CancellationToken cancellationToken = default)
+    {
+        return _infraRepository.AddFencedAsync(plugin, lockToken, cancellationToken);
     }
 
     public Task UpdateAsync(AppPlugin plugin, CancellationToken cancellationToken = default)

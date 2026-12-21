@@ -135,24 +135,9 @@ public sealed class RegisterPluginCommandHandler
                 "INVALID_PLUGIN_MANIFEST");
         }
 
-        var id = DomainPluginId.From(manifest.Id!);
-        var plugin = DomainPlugin.Register(id, PluginRegistrationMapper.FromManifest(manifest));
-        await _plugins.AddAsync(plugin, cancellationToken);
-
-        foreach (var domainEvent in plugin.DomainEvents)
-            await _events.DispatchAsync(domainEvent, cancellationToken);
-        plugin.ClearDomainEvents();
-
-        await _events.DispatchAsync(
-            new AuditRecorded(
-                command.InitiatedBy,
-                "RegisterPlugin",
-                "Plugin",
-                plugin.Id.Value,
-                "Success"),
-            cancellationToken);
-
-        return ToResponse(plugin, "Available");
+        throw new DomainException(
+            "Plugin registration creation requires the fenced Create operation, which is not implemented yet.",
+            "PLUGIN_FENCED_CREATE_NOT_IMPLEMENTED");
     }
 
     internal static PluginRegistrationResponse ToResponse(
