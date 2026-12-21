@@ -18,6 +18,7 @@ public sealed record RegisterPluginCommand(
 
 public sealed record ReplacePluginRegistrationCommand(
     string PluginId,
+    long ExpectedIncarnation,
     long ExpectedRevision,
     string InitiatedBy = "",
     string CorrelationId = "");
@@ -30,6 +31,7 @@ public sealed record UnregisterPluginCommand(
 
 public sealed record PluginRegistrationResponse(
     string PluginId,
+    long RegistrationIncarnation,
     long RegistrationRevision,
     PluginManifest Manifest,
     DateTimeOffset RegisteredAt,
@@ -195,6 +197,10 @@ public sealed class RegisterPluginCommandHandler
         string availability) =>
         new(
             plugin.Id.Value,
+            plugin.RegistrationIncarnation
+                ?? throw new DomainException(
+                    "Registration incarnation is not assigned.",
+                    "INVALID_REGISTRATION_INCARNATION"),
             plugin.RegistrationRevision,
             PluginRegistrationProjection.ToManifest(plugin.Id, plugin.Metadata),
             plugin.RegisteredAt,
@@ -208,15 +214,18 @@ public sealed class ReplacePluginRegistrationCommandHandler
     private readonly IPluginRepository _plugins;
     private readonly IConfigurationPluginCatalog _catalog;
     private readonly IDomainEventDispatcher _events;
+    private readonly IFencedDistributedLock _fencedLock;
 
     public ReplacePluginRegistrationCommandHandler(
         IPluginRepository plugins,
         IConfigurationPluginCatalog catalog,
-        IDomainEventDispatcher events)
+        IDomainEventDispatcher events,
+        IFencedDistributedLock fencedLock)
     {
         _plugins = plugins;
         _catalog = catalog;
         _events = events;
+        _fencedLock = fencedLock;
     }
 
     public async Task<PluginRegistrationResponse> HandleAsync(
@@ -224,11 +233,6 @@ public sealed class ReplacePluginRegistrationCommandHandler
         CancellationToken cancellationToken = default)
     {
         var id = DomainPluginId.From(command.PluginId);
-        var plugin = await _plugins.GetAsync(id, cancellationToken)
-            ?? throw new DomainException(
-                $"Plugin '{command.PluginId}' is not registered.",
-                "PLUGIN_NOT_REGISTERED");
-
         var manifest = _catalog.Find(command.PluginId)?.Manifest
             ?? throw new DomainException(
                 $"Plugin Manifest '{command.PluginId}' is not available.",
@@ -250,36 +254,74 @@ public sealed class ReplacePluginRegistrationCommandHandler
                 "INVALID_PLUGIN_MANIFEST");
         }
 
-        var before = plugin.RegistrationRevision;
-        plugin.ReplaceMetadata(PluginRegistrationMapper.FromManifest(manifest));
-        var metadataChanged = plugin.RegistrationRevision != before;
-
-        // Always perform the revision CAS, including no-op replacements. Otherwise
-        // a stale If-Match value could be accepted merely because metadata matches.
-        if (!await _plugins.TryUpdateAsync(plugin, command.ExpectedRevision, cancellationToken))
+        var resource = $"plugin-reference:{id.Value}";
+        var acquired = await _fencedLock.AcquireFencedAsync(
+            resource,
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(10),
+            cancellationToken);
+        if (!acquired.Success || string.IsNullOrWhiteSpace(acquired.Token))
         {
             throw new DomainException(
-                $"Plugin '{command.PluginId}' revision is no longer {command.ExpectedRevision}.",
-                "PLUGIN_REVISION_CONFLICT");
+                "The Plugin registration lock could not be acquired.",
+                "PLUGIN_LOCK_UNAVAILABLE");
         }
 
-        if (!metadataChanged)
+        try
+        {
+            var plugin = await _plugins.GetAsync(id, cancellationToken)
+                ?? throw new DomainException(
+                    $"Plugin '{command.PluginId}' is not registered.",
+                    "PLUGIN_NOT_REGISTERED");
+            if (plugin.RegistrationIncarnation != command.ExpectedIncarnation)
+            {
+                throw new DomainException(
+                    $"Plugin '{command.PluginId}' incarnation is no longer {command.ExpectedIncarnation}.",
+                    "PLUGIN_INCARNATION_CONFLICT");
+            }
+
+            if (plugin.RegistrationRevision != command.ExpectedRevision)
+            {
+                throw new DomainException(
+                    $"Plugin '{command.PluginId}' revision is no longer {command.ExpectedRevision}.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+
+            var before = plugin.RegistrationRevision;
+            plugin.ReplaceMetadata(PluginRegistrationMapper.FromManifest(manifest));
+            if (plugin.RegistrationRevision == before)
+                return RegisterPluginCommandHandler.ToResponse(plugin, "Available");
+
+            if (!await _plugins.TryUpdateFencedAsync(
+                    plugin,
+                    command.ExpectedRevision,
+                    acquired.Token,
+                    cancellationToken))
+            {
+                throw new DomainException(
+                    $"Plugin '{command.PluginId}' revision is no longer {command.ExpectedRevision}.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+
+            foreach (var domainEvent in plugin.DomainEvents)
+                await _events.DispatchAsync(domainEvent, cancellationToken);
+            plugin.ClearDomainEvents();
+
+            await _events.DispatchAsync(
+                new AuditRecorded(
+                    command.InitiatedBy,
+                    "UpdatePluginRegistration",
+                    "Plugin",
+                    plugin.Id.Value,
+                    "Success"),
+                cancellationToken);
+
             return RegisterPluginCommandHandler.ToResponse(plugin, "Available");
-
-        foreach (var domainEvent in plugin.DomainEvents)
-            await _events.DispatchAsync(domainEvent, cancellationToken);
-        plugin.ClearDomainEvents();
-
-        await _events.DispatchAsync(
-            new AuditRecorded(
-                command.InitiatedBy,
-                "UpdatePluginRegistration",
-                "Plugin",
-                plugin.Id.Value,
-                "Success"),
-            cancellationToken);
-
-        return RegisterPluginCommandHandler.ToResponse(plugin, "Available");
+        }
+        finally
+        {
+            await _fencedLock.ReleaseAsync(resource, acquired.Token, CancellationToken.None);
+        }
     }
 }
 
@@ -368,6 +410,10 @@ public sealed class ListPluginRegistrationsQueryHandler
     private PluginRegistrationResponse ToResponse(DomainPlugin plugin) =>
         new(
             plugin.Id.Value,
+            plugin.RegistrationIncarnation
+                ?? throw new DomainException(
+                    "Registration incarnation is not assigned.",
+                    "INVALID_REGISTRATION_INCARNATION"),
             plugin.RegistrationRevision,
             PluginRegistrationProjection.ToManifest(plugin.Id, plugin.Metadata),
             plugin.RegisteredAt,
@@ -401,6 +447,10 @@ public sealed class GetPluginRegistrationQueryHandler
 
         return new PluginRegistrationResponse(
             plugin.Id.Value,
+            plugin.RegistrationIncarnation
+                ?? throw new DomainException(
+                    "Registration incarnation is not assigned.",
+                    "INVALID_REGISTRATION_INCARNATION"),
             plugin.RegistrationRevision,
             PluginRegistrationProjection.ToManifest(plugin.Id, plugin.Metadata),
             plugin.RegisteredAt,

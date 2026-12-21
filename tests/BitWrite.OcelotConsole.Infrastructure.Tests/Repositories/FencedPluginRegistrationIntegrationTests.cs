@@ -268,6 +268,69 @@ public sealed class FencedPluginRegistrationIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FencedReplaceValidatesTokenRevisionAndIncarnation()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var firstLock = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        await _repository.AddFencedAsync(NewPlugin(), firstLock.Token!);
+        var loaded = (await _repository.GetAsync(PluginId.From(_pluginId)))!;
+        loaded.ReplaceMetadata(TestPluginRegistration.Metadata(_pluginId, "2.0.0"));
+
+        (await _repository.TryUpdateFencedAsync(loaded, 0, firstLock.Token!))
+            .Should().BeFalse();
+        (await _repository.GetAsync(PluginId.From(_pluginId)))!
+            .Metadata.Version.Should().Be("1.0.0");
+
+        var wrongIncarnation = Domain.Aggregates.Plugin.Plugin.Reconstitute(
+            loaded.Id,
+            loaded.Metadata,
+            loaded.RegisteredAt,
+            loaded.UpdatedAt,
+            registrationIncarnation: 99,
+            registrationRevision: 1);
+        var wrongIncarnationAct = () => _repository.TryUpdateFencedAsync(
+            wrongIncarnation, 1, firstLock.Token!);
+        (await wrongIncarnationAct.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_INCARNATION_CONFLICT");
+
+        (await _repository.TryUpdateFencedAsync(loaded, 1, firstLock.Token!)).Should().BeTrue();
+        var updated = (await _repository.GetAsync(PluginId.From(_pluginId)))!;
+        updated.RegistrationRevision.Should().Be(2);
+        updated.Metadata.Version.Should().Be("2.0.0");
+        await _locks.ReleaseAsync(resource, firstLock.Token!);
+
+        var secondLock = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        updated.ReplaceMetadata(TestPluginRegistration.Metadata(_pluginId, "3.0.0"));
+        var staleAct = () => _repository.TryUpdateFencedAsync(updated, 2, firstLock.Token!);
+        (await staleAct.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_FENCED_OUT");
+        (await _repository.GetAsync(PluginId.From(_pluginId)))!
+            .Metadata.Version.Should().Be("2.0.0");
+        await _locks.ReleaseAsync(resource, secondLock.Token!);
+    }
+
+    [Fact]
+    public async Task ConcurrentFencedReplacementsHaveOneWinner()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        await _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
+        var first = (await _repository.GetAsync(PluginId.From(_pluginId)))!;
+        var second = (await _repository.GetAsync(PluginId.From(_pluginId)))!;
+        first.ReplaceMetadata(TestPluginRegistration.Metadata(_pluginId, "2.0.0"));
+        second.ReplaceMetadata(TestPluginRegistration.Metadata(_pluginId, "3.0.0"));
+
+        var results = await Task.WhenAll(
+            _repository.TryUpdateFencedAsync(first, 1, lockResult.Token!),
+            _repository.TryUpdateFencedAsync(second, 1, lockResult.Token!));
+
+        results.Count(success => success).Should().Be(1);
+        (await _repository.GetAsync(PluginId.From(_pluginId)))!
+            .RegistrationRevision.Should().Be(2);
+        await _locks.ReleaseAsync(resource, lockResult.Token!);
+    }
+
+    [Fact]
     public async Task RecreationAfterDeletionUsesAHigherIncarnation()
     {
         var resource = $"plugin-reference:{_pluginId}";

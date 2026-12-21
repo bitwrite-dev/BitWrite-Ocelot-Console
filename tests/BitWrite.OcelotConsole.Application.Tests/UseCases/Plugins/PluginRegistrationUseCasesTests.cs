@@ -118,6 +118,7 @@ public class PluginRegistrationUseCasesTests
         var existing = DomainPlugin.Register(
             DomainPluginId.From(fake.Manifest.Id!),
             PluginRegistrationMapper.FromManifest(fake.Manifest));
+        existing.AssignRegistrationIncarnation(1);
         _catalog.Setup(catalog => catalog.Find(fake.Manifest.Id!)).Returns(fake);
         _plugins.Setup(repository => repository.GetAsync(
                 existing.Id,
@@ -131,16 +132,17 @@ public class PluginRegistrationUseCasesTests
         var handler = new ReplacePluginRegistrationCommandHandler(
             _plugins.Object,
             _catalog.Object,
-            _events.Object);
+            _events.Object,
+            FencedLock().Object);
 
         var result = await handler.HandleAsync(
-            new ReplacePluginRegistrationCommand(fake.Manifest.Id!, 1));
+            new ReplacePluginRegistrationCommand(fake.Manifest.Id!, 1, 1));
 
         result.RegistrationRevision.Should().Be(1);
         _plugins.Verify(repository => repository.TryUpdateAsync(
-            existing,
-            1,
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<DomainPlugin>(),
+            It.IsAny<long>(),
+            It.IsAny<CancellationToken>()), Times.Never);
 
     }
 
@@ -151,6 +153,7 @@ public class PluginRegistrationUseCasesTests
         var existing = DomainPlugin.Register(
             DomainPluginId.From(fake.Manifest.Id!),
             PluginRegistrationMapper.FromManifest(fake.Manifest));
+        existing.AssignRegistrationIncarnation(1);
         _catalog.Setup(catalog => catalog.Find(fake.Manifest.Id!)).Returns(fake);
         _plugins.Setup(repository => repository.GetAsync(
                 existing.Id,
@@ -164,17 +167,18 @@ public class PluginRegistrationUseCasesTests
         var handler = new ReplacePluginRegistrationCommandHandler(
             _plugins.Object,
             _catalog.Object,
-            _events.Object);
+            _events.Object,
+            FencedLock().Object);
 
         var act = () => handler.HandleAsync(
-            new ReplacePluginRegistrationCommand(fake.Manifest.Id!, 0));
+            new ReplacePluginRegistrationCommand(fake.Manifest.Id!, 1, 0));
 
         (await act.Should().ThrowAsync<DomainException>())
             .Which.ErrorCode.Should().Be("PLUGIN_REVISION_CONFLICT");
         _plugins.Verify(repository => repository.TryUpdateAsync(
-            existing,
-            0,
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<DomainPlugin>(),
+            It.IsAny<long>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -188,6 +192,7 @@ public class PluginRegistrationUseCasesTests
             {
                 Group = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute,
             });
+        existing.AssignRegistrationIncarnation(1);
         _catalog.Setup(catalog => catalog.Find(fake.Manifest.Id!)).Returns(fake);
         _plugins.Setup(repository => repository.GetAsync(
                 existing.Id,
@@ -196,10 +201,11 @@ public class PluginRegistrationUseCasesTests
         var handler = new ReplacePluginRegistrationCommandHandler(
             _plugins.Object,
             _catalog.Object,
-            _events.Object);
+            _events.Object,
+            FencedLock().Object);
 
         var act = () => handler.HandleAsync(
-            new ReplacePluginRegistrationCommand(fake.Manifest.Id!, 1));
+            new ReplacePluginRegistrationCommand(fake.Manifest.Id!, 1, 1));
 
         (await act.Should().ThrowAsync<DomainException>())
             .Which.ErrorCode.Should().Be("PLUGIN_GROUP_IMMUTABLE");
@@ -273,5 +279,22 @@ public class PluginRegistrationUseCasesTests
             existing.Id,
             1,
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static Mock<IFencedDistributedLock> FencedLock()
+    {
+        var fenced = new Mock<IFencedDistributedLock>();
+        fenced.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:owner", null));
+        fenced.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                "epoch:1:owner",
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        return fenced;
     }
 }

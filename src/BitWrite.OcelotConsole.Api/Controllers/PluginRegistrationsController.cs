@@ -61,7 +61,7 @@ public sealed class PluginRegistrationsController : BaseApiController
             if (result is null)
                 return NotFound();
 
-            SetEtag(result.RegistrationRevision);
+            SetEtag(result.RegistrationIncarnation, result.RegistrationRevision);
             return HandleResult(result);
         }
         catch (Exception exception)
@@ -84,7 +84,7 @@ public sealed class PluginRegistrationsController : BaseApiController
                     User.Identity?.Name ?? "system"),
                 cancellationToken);
 
-            SetEtag(result.RegistrationRevision);
+            SetEtag(result.RegistrationIncarnation, result.RegistrationRevision);
             return Created(
                 $"/api/v1/plugin-registrations/{Uri.EscapeDataString(result.PluginId)}",
                 result);
@@ -102,7 +102,7 @@ public sealed class PluginRegistrationsController : BaseApiController
         ReplacePluginRegistrationRequest request,
         CancellationToken cancellationToken)
     {
-        if (!TryReadExpectedRevision(out var revision, out var error))
+        if (!TryReadExpectedLifecycle(out var incarnation, out var revision, out var error))
             return error;
 
         try
@@ -121,11 +121,12 @@ public sealed class PluginRegistrationsController : BaseApiController
             var result = await _replace.HandleAsync(
                 new ReplacePluginRegistrationCommand(
                     pluginId,
+                    incarnation,
                     revision,
                     User.Identity?.Name ?? "system"),
                 cancellationToken);
 
-            SetEtag(result.RegistrationRevision);
+            SetEtag(result.RegistrationIncarnation, result.RegistrationRevision);
             return HandleResult(result);
         }
         catch (Exception exception)
@@ -173,8 +174,80 @@ public sealed class PluginRegistrationsController : BaseApiController
         }
     }
 
-    private void SetEtag(long revision) =>
-        Response.Headers.ETag = $"\"rev-{revision}\"";
+    private void SetEtag(long incarnation, long revision) =>
+        Response.Headers.ETag = $"\"inc-{incarnation}:rev-{revision}\"";
+
+    private bool TryReadExpectedLifecycle(
+        out long incarnation,
+        out long revision,
+        out ActionResult error)
+    {
+        incarnation = 0;
+        revision = 0;
+        if (!TryReadSingleIfMatch(out var value, out error))
+            return false;
+
+        var inner = value.Length >= 2 && value[0] == '"' && value[^1] == '"'
+            ? value[1..^1]
+            : string.Empty;
+        var parts = inner.Split(':');
+        if (parts.Length != 2 ||
+            !parts[0].StartsWith("inc-", StringComparison.Ordinal) ||
+            !parts[1].StartsWith("rev-", StringComparison.Ordinal) ||
+            !long.TryParse(parts[0][4..], out incarnation) ||
+            !long.TryParse(parts[1][4..], out revision) ||
+            incarnation <= 0 ||
+            revision <= 0)
+        {
+            error = BadRequest(new
+            {
+                correlationId = CorrelationId,
+                error = "If-Match must be exactly one strong ETag of the form \"inc-<number>:rev-<number>\".",
+                type = "Validation",
+                errorCode = "PLUGIN_INVALID_PRECONDITION",
+            });
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool TryReadSingleIfMatch(out string value, out ActionResult error)
+    {
+        value = string.Empty;
+        error = new EmptyResult();
+        var values = Request.Headers.IfMatch
+            .Select(candidate => candidate?.Trim())
+            .Where(candidate => !string.IsNullOrWhiteSpace(candidate))
+            .ToArray();
+
+        if (values.Length == 0)
+        {
+            error = StatusCode(StatusCodes.Status428PreconditionRequired, new
+            {
+                correlationId = CorrelationId,
+                error = "If-Match is required.",
+                type = "PreconditionRequired",
+                errorCode = "PLUGIN_PRECONDITION_REQUIRED",
+            });
+            return false;
+        }
+
+        if (values.Length != 1)
+        {
+            error = BadRequest(new
+            {
+                correlationId = CorrelationId,
+                error = "If-Match must contain exactly one strong ETag.",
+                type = "Validation",
+                errorCode = "PLUGIN_INVALID_PRECONDITION",
+            });
+            return false;
+        }
+
+        value = values[0]!;
+        return true;
+    }
 
     private bool TryReadExpectedRevision(out long revision, out ActionResult error)
     {
