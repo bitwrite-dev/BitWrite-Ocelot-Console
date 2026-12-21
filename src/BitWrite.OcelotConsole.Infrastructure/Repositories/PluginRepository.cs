@@ -75,6 +75,15 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
           local result = redis.call('TYPE', key)
           return result['ok']
         end
+        local function validCounter(value)
+          if not value then return true end
+          if string.match(value, '^%d+$') == nil then return false end
+          if string.len(value) > 1 and string.sub(value, 1, 1) == '0' then return false end
+          if string.len(value) > 19 then return false end
+          if string.len(value) == 19 and value >= '9223372036854775807' then return false end
+          return true
+        end
+
         local lockType = keyType(KEYS[1])
         if lockType ~= 'none' and lockType ~= 'string' then return 'INVALID_KEY_TYPE' end
         if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'FENCED_OUT' end
@@ -84,8 +93,25 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         local revision = redis.call('HGET', KEYS[2], 'RegistrationRevision')
         if not incarnation or incarnation ~= ARGV[2] then return 'INCARNATION_CONFLICT' end
         if not revision or revision ~= ARGV[3] then return 'REVISION_CONFLICT' end
+        if not validCounter(redis.call('GET', KEYS[3])) then return 'INVALID_COUNTER' end
         redis.call('HSET', KEYS[2], unpack(ARGV, 4))
         redis.call('INCR', KEYS[3])
+        return 1
+        """;
+
+    private const string ValidateFencedLifecycleScript = """
+        local function keyType(key)
+          local result = redis.call('TYPE', key)
+          return result['ok']
+        end
+        local lockType = keyType(KEYS[1])
+        if lockType ~= 'none' and lockType ~= 'string' then return 'INVALID_KEY_TYPE' end
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'FENCED_OUT' end
+        if keyType(KEYS[2]) ~= 'hash' then return 'INVALID_KEY_TYPE' end
+        local incarnation = redis.call('HGET', KEYS[2], 'RegistrationIncarnation')
+        local revision = redis.call('HGET', KEYS[2], 'RegistrationRevision')
+        if not incarnation or incarnation ~= ARGV[2] then return 'INCARNATION_CONFLICT' end
+        if not revision or revision ~= ARGV[3] then return 'REVISION_CONFLICT' end
         return 1
         """;
 
@@ -289,8 +315,35 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             "INCARNATION_CONFLICT" => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
                 "The Plugin registration incarnation is no longer current.", "PLUGIN_INCARNATION_CONFLICT"),
             "REVISION_CONFLICT" => false,
+            "INVALID_COUNTER" => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "The Environment configuration revision is not a valid incrementable Redis integer.",
+                "PLUGIN_REGISTRATION_COUNTER_INVALID"),
             _ => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
                 "Fenced registration replacement failed.", "PLUGIN_REGISTRATION_PERSISTENCE_FAILED"),
+        };
+    }
+
+    public async Task<bool> ValidateFencedLifecycleAsync(
+        PluginId id,
+        long expectedIncarnation,
+        long expectedRevision,
+        string lockToken,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Database.ScriptEvaluateAsync(
+            ValidateFencedLifecycleScript,
+            [RedisKeyHelper.DistributedLock($"plugin-reference:{id.Value}"), RedisKeyHelper.Plugin(id)],
+            [lockToken, expectedIncarnation, expectedRevision]);
+        return result.ToString() switch
+        {
+            "1" => true,
+            "FENCED_OUT" => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "The Plugin fencing token is no longer current.", "PLUGIN_FENCED_OUT"),
+            "INCARNATION_CONFLICT" => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "The Plugin registration incarnation is no longer current.", "PLUGIN_INCARNATION_CONFLICT"),
+            "REVISION_CONFLICT" => false,
+            _ => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "Fenced lifecycle validation failed.", "PLUGIN_REGISTRATION_PERSISTENCE_FAILED"),
         };
     }
 
@@ -383,6 +436,17 @@ public interface IPluginRepository
     Task<bool> TryUpdateAsync(DomainPlugin plugin, long expectedRevision, CancellationToken cancellationToken = default);
     Task<bool> TryUpdateFencedAsync(
         DomainPlugin plugin,
+        long expectedRevision,
+        string lockToken,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Read-only validation that a no-op replacement still owns the current
+    /// lifecycle and fencing identity.
+    /// </summary>
+    Task<bool> ValidateFencedLifecycleAsync(
+        PluginId id,
+        long expectedIncarnation,
         long expectedRevision,
         string lockToken,
         CancellationToken cancellationToken = default);

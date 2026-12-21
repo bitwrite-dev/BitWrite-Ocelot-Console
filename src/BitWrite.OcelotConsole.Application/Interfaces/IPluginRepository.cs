@@ -25,6 +25,17 @@ public interface IPluginRepository
         long expectedRevision,
         string lockToken,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Read-only validation that a no-op replacement still owns the current
+    /// lifecycle and fencing identity.
+    /// </summary>
+    Task<bool> ValidateFencedLifecycleAsync(
+        PluginId id,
+        long expectedIncarnation,
+        long expectedRevision,
+        string lockToken,
+        CancellationToken cancellationToken = default);
     Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default);
     Task<bool> TryDeleteAsync(PluginId id, long expectedRevision, CancellationToken cancellationToken = default);
 }

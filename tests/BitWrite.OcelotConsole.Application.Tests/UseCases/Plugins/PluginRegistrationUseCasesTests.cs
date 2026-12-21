@@ -124,9 +124,11 @@ public class PluginRegistrationUseCasesTests
                 existing.Id,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
-        _plugins.Setup(repository => repository.TryUpdateAsync(
-                existing,
+        _plugins.Setup(repository => repository.ValidateFencedLifecycleAsync(
+                existing.Id,
                 1,
+                1,
+                "epoch:1:owner",
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         var handler = new ReplacePluginRegistrationCommandHandler(
@@ -139,6 +141,13 @@ public class PluginRegistrationUseCasesTests
             new ReplacePluginRegistrationCommand(fake.Manifest.Id!, 1, 1));
 
         result.RegistrationRevision.Should().Be(1);
+        result.UpdatedAt.Should().Be(existing.UpdatedAt);
+        _plugins.Verify(repository => repository.ValidateFencedLifecycleAsync(
+            existing.Id,
+            1,
+            1,
+            "epoch:1:owner",
+            It.IsAny<CancellationToken>()), Times.Once);
         _plugins.Verify(repository => repository.TryUpdateAsync(
             It.IsAny<DomainPlugin>(),
             It.IsAny<long>(),

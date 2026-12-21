@@ -330,6 +330,30 @@ public sealed class FencedPluginRegistrationIntegrationTests : IAsyncLifetime
         await _locks.ReleaseAsync(resource, lockResult.Token!);
     }
 
+    [Theory]
+    [InlineData("01")]
+    [InlineData("9223372036854775807")]
+    public async Task InvalidConfigurationRevisionRejectsFencedReplaceBeforeMutation(string value)
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        await _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
+        var plugin = (await _repository.GetAsync(PluginId.From(_pluginId)))!;
+        plugin.ReplaceMetadata(TestPluginRegistration.Metadata(_pluginId, "2.0.0"));
+        await _database.StringSetAsync(RedisKeyHelper.ConfigurationRevision(_environment), value);
+
+        var act = () => _repository.TryUpdateFencedAsync(plugin, 1, lockResult.Token!);
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_REGISTRATION_COUNTER_INVALID");
+        var stored = (await _repository.GetAsync(PluginId.From(_pluginId)))!;
+        stored.Metadata.Version.Should().Be("1.0.0");
+        stored.RegistrationRevision.Should().Be(1);
+        (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+            .ToString().Should().Be(value);
+        await _locks.ReleaseAsync(resource, lockResult.Token!);
+    }
+
     [Fact]
     public async Task RecreationAfterDeletionUsesAHigherIncarnation()
     {

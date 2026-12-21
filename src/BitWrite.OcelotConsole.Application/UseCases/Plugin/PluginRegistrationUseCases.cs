@@ -290,7 +290,21 @@ public sealed class ReplacePluginRegistrationCommandHandler
             var before = plugin.RegistrationRevision;
             plugin.ReplaceMetadata(PluginRegistrationMapper.FromManifest(manifest));
             if (plugin.RegistrationRevision == before)
+            {
+                if (!await _plugins.ValidateFencedLifecycleAsync(
+                        plugin.Id,
+                        command.ExpectedIncarnation,
+                        command.ExpectedRevision,
+                        acquired.Token,
+                        cancellationToken))
+                {
+                    throw new DomainException(
+                        $"Plugin '{command.PluginId}' revision is no longer {command.ExpectedRevision}.",
+                        "PLUGIN_REVISION_CONFLICT");
+                }
+
                 return RegisterPluginCommandHandler.ToResponse(plugin, "Available");
+            }
 
             if (!await _plugins.TryUpdateFencedAsync(
                     plugin,

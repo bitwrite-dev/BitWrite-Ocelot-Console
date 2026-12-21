@@ -194,10 +194,8 @@ public sealed class PluginRegistrationsController : BaseApiController
         if (parts.Length != 2 ||
             !parts[0].StartsWith("inc-", StringComparison.Ordinal) ||
             !parts[1].StartsWith("rev-", StringComparison.Ordinal) ||
-            !long.TryParse(parts[0][4..], out incarnation) ||
-            !long.TryParse(parts[1][4..], out revision) ||
-            incarnation <= 0 ||
-            revision <= 0)
+            !TryParseCanonicalPositive(parts[0][4..], out incarnation) ||
+            !TryParseCanonicalPositive(parts[1][4..], out revision))
         {
             error = BadRequest(new
             {
@@ -210,6 +208,23 @@ public sealed class PluginRegistrationsController : BaseApiController
         }
 
         return true;
+    }
+
+    private static bool TryParseCanonicalPositive(string value, out long parsed)
+    {
+        parsed = 0;
+        if (string.IsNullOrEmpty(value) ||
+            value[0] is < '1' or > '9' ||
+            !value.All(character => character is >= '0' and <= '9'))
+        {
+            return false;
+        }
+
+        return long.TryParse(
+            value,
+            System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out parsed);
     }
 
     private bool TryReadSingleIfMatch(out string value, out ActionResult error)
