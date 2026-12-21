@@ -72,6 +72,34 @@ public class PluginRegistrationUseCasesTests
     }
 
     [Fact]
+    public async Task Register_RejectsMismatchedRequestedAndManifestIdentity()
+    {
+        var fake = new FakePlugin();
+        fake.Manifest.Id = "Com.Example_Plugin";
+        _catalog.Setup(catalog => catalog.Find("Com.Example_Plugin2")).Returns(fake);
+        var fenced = new Mock<IFencedDistributedLock>();
+        var handler = new RegisterPluginCommandHandler(
+            _plugins.Object,
+            _catalog.Object,
+            _events.Object,
+            fenced.Object);
+
+        var act = () => handler.HandleAsync(new RegisterPluginCommand("Com.Example_Plugin2"));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_ID_MISMATCH");
+        fenced.Verify(lockService => lockService.AcquireFencedAsync(
+            It.IsAny<string>(),
+            It.IsAny<TimeSpan>(),
+            It.IsAny<TimeSpan?>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _plugins.Verify(repository => repository.AddFencedAsync(
+            It.IsAny<DomainPlugin>(),
+            It.IsAny<string>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public void LifecycleToken_UsesOpaqueIncarnationAndRevisionIdentity()
     {
         var token = new PluginRegistrationLifecycleToken(7, 3);

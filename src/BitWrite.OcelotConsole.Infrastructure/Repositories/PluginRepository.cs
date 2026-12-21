@@ -27,17 +27,28 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
           return result['ok']
         end
 
+        local function validCounter(value)
+          if not value then return true end
+          if string.match(value, '^%d+$') == nil then return false end
+          local normalized = string.gsub(value, '^0+', '')
+          if normalized == '' then normalized = '0' end
+          if string.len(normalized) > 19 then return false end
+          if string.len(normalized) == 19 and normalized >= '9223372036854775807' then
+            return false
+          end
+          return true
+        end
+
+        local lockType = keyType(KEYS[1])
+        if lockType ~= 'none' and lockType ~= 'string' then return 'INVALID_KEY_TYPE' end
         if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'FENCED_OUT' end
-        if keyType(KEYS[1]) ~= 'string' then return 'INVALID_KEY_TYPE' end
         if keyType(KEYS[2]) ~= 'none' and keyType(KEYS[2]) ~= 'string' then return 'INVALID_KEY_TYPE' end
         if keyType(KEYS[3]) ~= 'none' and keyType(KEYS[3]) ~= 'hash' then return 'INVALID_KEY_TYPE' end
         if keyType(KEYS[4]) ~= 'none' and keyType(KEYS[4]) ~= 'set' then return 'INVALID_KEY_TYPE' end
         if keyType(KEYS[5]) ~= 'none' and keyType(KEYS[5]) ~= 'string' then return 'INVALID_KEY_TYPE' end
         if redis.call('EXISTS', KEYS[3]) == 1 then return 'ALREADY_REGISTERED' end
-        local existingIncarnation = redis.call('GET', KEYS[2])
-        if existingIncarnation and not tonumber(existingIncarnation) then return 'INVALID_INCARNATION' end
-        local revision = redis.call('GET', KEYS[5])
-        if revision and not tonumber(revision) then return 'INVALID_REVISION' end
+        if not validCounter(redis.call('GET', KEYS[2])) then return 'INVALID_COUNTER' end
+        if not validCounter(redis.call('GET', KEYS[5])) then return 'INVALID_COUNTER' end
 
         local incarnation = redis.call('INCR', KEYS[2])
         redis.call('HSET', KEYS[3], unpack(ARGV, 3))
@@ -185,6 +196,9 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             "ALREADY_REGISTERED" => new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
                 $"Plugin '{plugin.Id.Value}' is already registered.",
                 "PLUGIN_ALREADY_REGISTERED"),
+            "INVALID_COUNTER" => new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "A registration lifecycle counter is not a valid incrementable Redis integer.",
+                "PLUGIN_REGISTRATION_COUNTER_INVALID"),
             _ => new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
                 $"Fenced registration creation failed: {response}.",
                 "PLUGIN_REGISTRATION_PERSISTENCE_FAILED"),

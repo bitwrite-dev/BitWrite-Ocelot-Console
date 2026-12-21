@@ -124,7 +124,29 @@ public sealed class RegisterPluginCommandHandler
         RegisterPluginCommand command,
         CancellationToken cancellationToken = default)
     {
-        var resource = $"plugin-reference:{command.PluginId}";
+        var manifest = _catalog.Find(command.PluginId)?.Manifest
+            ?? throw new DomainException(
+                $"Plugin Manifest '{command.PluginId}' is not available.",
+                "PLUGIN_MANIFEST_NOT_AVAILABLE");
+        if (!string.Equals(command.PluginId, manifest.Id, StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                $"Requested PluginId '{command.PluginId}' does not match Manifest Id '{manifest.Id}'.",
+                "PLUGIN_ID_MISMATCH");
+        }
+
+        var validation = PluginManifestValidator.Validate(manifest);
+        if (!validation.IsValid)
+        {
+            throw new DomainException(
+                "Plugin Manifest is invalid: " + string.Join(
+                    "; ",
+                    validation.Diagnostics.Select(d => $"{d.Code}: {d.Message}")),
+                "INVALID_PLUGIN_MANIFEST");
+        }
+
+        var id = DomainPluginId.From(manifest.Id!);
+        var resource = $"plugin-reference:{id.Value}";
         var acquired = await _fencedLock.AcquireFencedAsync(
             resource,
             TimeSpan.FromSeconds(30),
@@ -140,21 +162,6 @@ public sealed class RegisterPluginCommandHandler
 
         try
         {
-            var manifest = _catalog.Find(command.PluginId)?.Manifest
-                ?? throw new DomainException(
-                    $"Plugin Manifest '{command.PluginId}' is not available.",
-                    "PLUGIN_MANIFEST_NOT_AVAILABLE");
-            var validation = PluginManifestValidator.Validate(manifest);
-            if (!validation.IsValid)
-            {
-                throw new DomainException(
-                    "Plugin Manifest is invalid: " + string.Join(
-                        "; ",
-                        validation.Diagnostics.Select(d => $"{d.Code}: {d.Message}")),
-                    "INVALID_PLUGIN_MANIFEST");
-            }
-
-            var id = DomainPluginId.From(manifest.Id!);
             var plugin = DomainPlugin.Register(id, PluginRegistrationMapper.FromManifest(manifest));
             var lifecycle = await _plugins.AddFencedAsync(
                 plugin,
