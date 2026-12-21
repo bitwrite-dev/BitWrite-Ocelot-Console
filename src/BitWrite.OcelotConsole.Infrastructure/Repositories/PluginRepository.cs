@@ -72,11 +72,20 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
             ?? throw new InvalidOperationException(
                 $"Plugin '{id.Value}' has unreadable registration metadata.");
 
+        if (!long.TryParse(GetEntry(entries, "RegistrationIncarnation"), out var incarnation) ||
+            incarnation <= 0)
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{id.Value}' has no valid persisted RegistrationIncarnation. " +
+                "Reset development Redis before running the lifecycle-aware schema.");
+        }
+
         return DomainPlugin.Reconstitute(
             id,
             metadata,
             ParseTimestamp(GetEntry(entries, "RegisteredAt")),
             ParseTimestamp(GetEntry(entries, "UpdatedAt")),
+            incarnation,
             long.TryParse(GetEntry(entries, "RegistrationRevision"), out var revision)
                 ? revision
                 : 1);
@@ -188,15 +197,25 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         };
     }
 
-    private static List<RedisValue> Arguments(DomainPlugin plugin) =>
-    [
-        plugin.Id.Value,
-        "Id", plugin.Id.Value,
-        "Metadata", JsonSerializer.Serialize(plugin.Metadata, MetadataJson),
-        "RegisteredAt", plugin.RegisteredAt.ToString("O"),
-        "UpdatedAt", plugin.UpdatedAt.ToString("O"),
-        "RegistrationRevision", plugin.RegistrationRevision.ToString(),
-    ];
+    private static List<RedisValue> Arguments(DomainPlugin plugin)
+    {
+        if (plugin.RegistrationIncarnation is not { } incarnation)
+        {
+            throw new InvalidOperationException(
+                "A registration incarnation must be assigned before persistence.");
+        }
+
+        return
+        [
+            plugin.Id.Value,
+            "Id", plugin.Id.Value,
+            "Metadata", JsonSerializer.Serialize(plugin.Metadata, MetadataJson),
+            "RegisteredAt", plugin.RegisteredAt.ToString("O"),
+            "UpdatedAt", plugin.UpdatedAt.ToString("O"),
+            "RegistrationIncarnation", incarnation.ToString(),
+            "RegistrationRevision", plugin.RegistrationRevision.ToString(),
+        ];
+    }
 
     private static DateTimeOffset ParseTimestamp(string value) =>
         DateTimeOffset.TryParse(value, out var parsed) ? parsed : DateTimeOffset.UnixEpoch;

@@ -25,6 +25,12 @@ public class Plugin
     public DateTimeOffset UpdatedAt { get; private set; }
     public long RegistrationRevision { get; private set; }
 
+    /// <summary>
+    /// Durable lifecycle generation assigned by the registration repository.
+    /// Null is permitted only before a new registration is persisted.
+    /// </summary>
+    public long? RegistrationIncarnation { get; private set; }
+
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
     private Plugin() { }
@@ -58,12 +64,19 @@ public class Plugin
         PluginRegistrationMetadata metadata,
         DateTimeOffset registeredAt,
         DateTimeOffset updatedAt,
+        long registrationIncarnation,
         long registrationRevision = 1)
     {
         if (id is null)
             throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
 
         ValidateMetadata(metadata);
+        if (registrationIncarnation <= 0)
+        {
+            throw new DomainException(
+                "Registration incarnation must be positive",
+                "INVALID_REGISTRATION_INCARNATION");
+        }
 
         return new Plugin
         {
@@ -72,6 +85,7 @@ public class Plugin
             RegisteredAt = registeredAt,
             UpdatedAt = updatedAt,
             RegistrationRevision = registrationRevision,
+            RegistrationIncarnation = registrationIncarnation,
         };
     }
 
@@ -107,6 +121,28 @@ public class Plugin
             Id,
             previousVersion,
             metadata.Version));
+    }
+
+    /// <summary>
+    /// Assigns the incarnation allocated atomically by the registration store.
+    /// </summary>
+    public void AssignRegistrationIncarnation(long registrationIncarnation)
+    {
+        if (registrationIncarnation <= 0)
+        {
+            throw new DomainException(
+                "Registration incarnation must be positive",
+                "INVALID_REGISTRATION_INCARNATION");
+        }
+
+        if (RegistrationIncarnation is not null)
+        {
+            throw new DomainException(
+                "Registration incarnation is already assigned",
+                "REGISTRATION_INCARNATION_ALREADY_ASSIGNED");
+        }
+
+        RegistrationIncarnation = registrationIncarnation;
     }
 
     public void Unregister(string correlationId = "")

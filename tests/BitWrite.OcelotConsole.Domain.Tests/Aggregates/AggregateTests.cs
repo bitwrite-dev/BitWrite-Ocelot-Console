@@ -691,6 +691,68 @@ public class PluginAggregateTests
     }
 
     [Fact]
+    public void PluginIdentity_ShouldPreserveExactCaseAndUnderscore()
+    {
+        var plugin = Plugin.Register(PluginId.From("Com.Example_Plugin"), Metadata());
+
+        plugin.Id.Value.Should().Be("Com.Example_Plugin");
+    }
+
+    [Fact]
+    public void AssignRegistrationIncarnation_ShouldAcceptAPositiveValueOnce()
+    {
+        var plugin = Plugin.Register(PluginId.From("my-plugin"), Metadata());
+
+        plugin.RegistrationIncarnation.Should().BeNull();
+        plugin.AssignRegistrationIncarnation(4);
+        plugin.RegistrationIncarnation.Should().Be(4);
+
+        var duplicate = () => plugin.AssignRegistrationIncarnation(5);
+        duplicate.Should().Throw<DomainException>()
+            .Which.ErrorCode.Should().Be("REGISTRATION_INCARNATION_ALREADY_ASSIGNED");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void AssignRegistrationIncarnation_ShouldRejectInvalidValues(long value)
+    {
+        var plugin = Plugin.Register(PluginId.From("my-plugin"), Metadata());
+
+        var act = () => plugin.AssignRegistrationIncarnation(value);
+
+        act.Should().Throw<DomainException>()
+            .Which.ErrorCode.Should().Be("INVALID_REGISTRATION_INCARNATION");
+    }
+
+    [Fact]
+    public void Reconstitute_ShouldRejectAnInvalidIncarnation()
+    {
+        var act = () => Plugin.Reconstitute(
+            PluginId.From("my-plugin"),
+            Metadata(),
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow,
+            registrationIncarnation: 0);
+
+        act.Should().Throw<DomainException>()
+            .Which.ErrorCode.Should().Be("INVALID_REGISTRATION_INCARNATION");
+    }
+
+    [Fact]
+    public void ReplaceMetadata_WithIdenticalMetadata_ShouldNotChangeRevision()
+    {
+        var plugin = Plugin.Register(PluginId.From("my-plugin"), Metadata());
+        var revision = plugin.RegistrationRevision;
+        var updatedAt = plugin.UpdatedAt;
+
+        plugin.ReplaceMetadata(Metadata());
+
+        plugin.RegistrationRevision.Should().Be(revision);
+        plugin.UpdatedAt.Should().Be(updatedAt);
+    }
+
+    [Fact]
     public void ReplaceMetadata_ShouldRejectAGroupChange()
     {
         var plugin = Plugin.Register(PluginId.From("my-plugin"), Metadata());
@@ -715,11 +777,15 @@ public class PluginAggregateTests
             PluginId.From("my-plugin"),
             Metadata(),
             registeredAt,
-            updatedAt);
+            updatedAt,
+            registrationIncarnation: 7,
+            registrationRevision: 3);
 
         plugin.Id.Value.Should().Be("my-plugin");
         plugin.RegisteredAt.Should().Be(registeredAt);
         plugin.UpdatedAt.Should().Be(updatedAt);
+        plugin.RegistrationIncarnation.Should().Be(7);
+        plugin.RegistrationRevision.Should().Be(3);
         plugin.DomainEvents.Should().BeEmpty();
     }
 }

@@ -103,6 +103,7 @@ public sealed class ConfigurationRevisionIntegrationTests : IDisposable
         var plugins = new RedisPluginRepository(_redis, context);
         var pluginId = $"plugin-{Guid.NewGuid():N}";
         var plugin = TestPluginRegistration.Register(pluginId);
+        plugin.AssignRegistrationIncarnation(1);
 
         await plugins.AddAsync(plugin);
         (await RevisionAsync(context)).Should().Be(1);
