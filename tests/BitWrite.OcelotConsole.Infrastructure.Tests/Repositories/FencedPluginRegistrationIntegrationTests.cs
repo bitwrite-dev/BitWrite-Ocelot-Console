@@ -191,6 +191,82 @@ public sealed class FencedPluginRegistrationIntegrationTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData("0001")]
+    [InlineData("000")]
+    [InlineData("01")]
+    public async Task LeadingZeroIncarnationIsRejectedBeforeMutation(string stored)
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        await _database.StringSetAsync($"ocelot:plugin-incarnation:{_pluginId}", stored);
+
+        try
+        {
+            var act = () => _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
+
+            (await act.Should().ThrowAsync<DomainException>())
+                .Which.ErrorCode.Should().Be("PLUGIN_REGISTRATION_COUNTER_INVALID");
+            (await _database.StringGetAsync($"ocelot:plugin-incarnation:{_pluginId}"))
+                .ToString().Should().Be(stored);
+            (await _database.KeyExistsAsync(RedisKeyHelper.Plugin(PluginId.From(_pluginId))))
+                .Should().BeFalse();
+            (await _database.SetContainsAsync("ocelot:index:plugins", _pluginId)).Should().BeFalse();
+            (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+                .IsNullOrEmpty.Should().BeTrue();
+        }
+        finally
+        {
+            await _locks.ReleaseAsync(resource, lockResult.Token!);
+        }
+    }
+
+    [Theory]
+    [InlineData("0001")]
+    [InlineData("000")]
+    [InlineData("01")]
+    public async Task LeadingZeroConfigurationRevisionIsRejectedBeforeMutation(string stored)
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        await _database.StringSetAsync(RedisKeyHelper.ConfigurationRevision(_environment), stored);
+
+        try
+        {
+            var act = () => _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
+
+            (await act.Should().ThrowAsync<DomainException>())
+                .Which.ErrorCode.Should().Be("PLUGIN_REGISTRATION_COUNTER_INVALID");
+            (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+                .ToString().Should().Be(stored);
+            (await _database.StringGetAsync($"ocelot:plugin-incarnation:{_pluginId}"))
+                .IsNullOrEmpty.Should().BeTrue();
+            (await _database.SetContainsAsync("ocelot:index:plugins", _pluginId)).Should().BeFalse();
+        }
+        finally
+        {
+            await _locks.ReleaseAsync(resource, lockResult.Token!);
+        }
+    }
+
+    [Fact]
+    public async Task ZeroCountersRemainIncrementable()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        await _database.StringSetAsync($"ocelot:plugin-incarnation:{_pluginId}", "0");
+        await _database.StringSetAsync(RedisKeyHelper.ConfigurationRevision(_environment), "0");
+
+        var lifecycle = await _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
+
+        lifecycle.RegistrationIncarnation.Should().Be(1);
+        (await _database.StringGetAsync($"ocelot:plugin-incarnation:{_pluginId}"))
+            .ToString().Should().Be("1");
+        (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+            .ToString().Should().Be("1");
+        await _locks.ReleaseAsync(resource, lockResult.Token!);
+    }
+
     [Fact]
     public async Task RecreationAfterDeletionUsesAHigherIncarnation()
     {

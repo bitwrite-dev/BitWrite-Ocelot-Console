@@ -30,6 +30,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         local function validCounter(value)
           if not value then return true end
           if string.match(value, '^%d+$') == nil then return false end
+          if string.len(value) > 1 and string.sub(value, 1, 1) == '0' then return false end
           local normalized = string.gsub(value, '^0+', '')
           if normalized == '' then normalized = '0' end
           if string.len(normalized) > 19 then return false end
