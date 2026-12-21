@@ -61,6 +61,53 @@ public class RedisPluginActivationProfileRepository :
         return 1
         """;
 
+    private const string CompareAndSetManyFencedScript = """
+        local function keyType(key)
+          local result = redis.call('TYPE', key)
+          return result['ok']
+        end
+        local function validCounter(value)
+          if not value then return true end
+          if string.match(value, '^%d+$') == nil then return false end
+          if string.len(value) > 1 and string.sub(value, 1, 1) == '0' then return false end
+          if string.len(value) > 19 then return false end
+          if string.len(value) == 19 and value >= '9223372036854775807' then return false end
+          return true
+        end
+        if keyType(KEYS[1]) ~= 'none' and keyType(KEYS[1]) ~= 'string' then return -7 end
+        if keyType(KEYS[2]) ~= 'none' and keyType(KEYS[2]) ~= 'string' then return -7 end
+        if not validCounter(redis.call('GET', KEYS[2])) then return -6 end
+        local count = tonumber(ARGV[4])
+        for i = 1, count do
+          local lockKey = KEYS[2 + i * 2 - 1]
+          local registrationKey = KEYS[2 + i * 2]
+          local token = ARGV[5 + (i - 1) * 3]
+          local incarnation = ARGV[6 + (i - 1) * 3]
+          local registrationRevision = ARGV[7 + (i - 1) * 3]
+          if keyType(lockKey) ~= 'none' and keyType(lockKey) ~= 'string' then return -7 end
+          if keyType(registrationKey) ~= 'hash' then return -7 end
+          if redis.call('GET', lockKey) ~= token then return -3 end
+          local currentIncarnation = redis.call('HGET', registrationKey, 'RegistrationIncarnation')
+          local currentRevision = redis.call('HGET', registrationKey, 'RegistrationRevision')
+          if not currentIncarnation or currentIncarnation ~= incarnation then return -4 end
+          if not currentRevision or currentRevision ~= registrationRevision then return -5 end
+        end
+        local raw = redis.call('GET', KEYS[1])
+        if not raw then
+          if tonumber(ARGV[1]) ~= 1 then return -1 end
+          redis.call('SET', KEYS[1], ARGV[2])
+          redis.call('INCR', KEYS[2])
+          return 1
+        end
+        local ok, document = pcall(cjson.decode, raw)
+        if not ok then return -2 end
+        local current = tonumber(document.revision or 0)
+        if current ~= tonumber(ARGV[1]) then return 0 end
+        redis.call('SET', KEYS[1], ARGV[2])
+        redis.call('INCR', KEYS[2])
+        return 1
+        """;
+
     public RedisPluginActivationProfileRepository(
         IConnectionMultiplexer connectionMultiplexer,
         IEnvironmentContext environmentContext)
@@ -172,6 +219,57 @@ public class RedisPluginActivationProfileRepository :
             expectedRegistrationRevision,
             cancellationToken);
 
+    public async Task<bool> TryUpdateGatewayOrderFencedAsync(
+        IReadOnlyList<Domain.ValueObjects.Identity.PluginId> pluginIds,
+        IReadOnlyList<string> lockTokens,
+        IReadOnlyList<long> expectedIncarnations,
+        IReadOnlyList<long> expectedRegistrationRevisions,
+        PluginActivationProfile profile,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
+    {
+        if (pluginIds.Count != lockTokens.Count ||
+            pluginIds.Count != expectedIncarnations.Count ||
+            pluginIds.Count != expectedRegistrationRevisions.Count)
+        {
+            throw new DomainException(
+                "Gateway Plugin ordering fencing data is inconsistent.",
+                "PLUGIN_INVALID_PRECONDITION");
+        }
+
+        foreach (var token in lockTokens)
+            ArgumentException.ThrowIfNullOrWhiteSpace(token);
+
+        var keys = new List<RedisKey>
+        {
+            RedisKeyHelper.PluginActivationProfile(Environment),
+            ConfigurationRevisionKey,
+        };
+        var arguments = new List<RedisValue>
+        {
+            expectedRevision,
+            RedisSerializer.Serialize(ToDocument(profile)),
+            "1",
+            pluginIds.Count,
+        };
+
+        for (var index = 0; index < pluginIds.Count; index++)
+        {
+            keys.Add(RedisKeyHelper.DistributedLock($"plugin-reference:{pluginIds[index].Value}"));
+            keys.Add(RedisKeyHelper.Plugin(pluginIds[index]));
+            arguments.Add(lockTokens[index]);
+            arguments.Add(expectedIncarnations[index]);
+            arguments.Add(expectedRegistrationRevisions[index]);
+        }
+
+        var result = await Database.ScriptEvaluateAsync(
+            CompareAndSetManyFencedScript,
+            keys.ToArray(),
+            arguments.ToArray());
+
+        return TranslateResult((long)result);
+    }
+
     private async Task<bool> ReplaceAsync(
         PluginActivationProfile profile,
         long expectedRevision,
@@ -212,7 +310,11 @@ public class RedisPluginActivationProfileRepository :
                 expectedRegistrationRevision?.ToString() ?? string.Empty,
             ]);
 
-        return (long)result switch
+        return TranslateResult((long)result);
+    }
+
+    private static bool TranslateResult(long result) =>
+        result switch
         {
             1 => true,
             0 => false,
@@ -235,7 +337,6 @@ public class RedisPluginActivationProfileRepository :
                 "Plugin settings could not be read for compare-and-set.",
                 "PLUGIN_SETTINGS_INVALID_STATE"),
         };
-    }
 
     private static ActivationProfileDocument ToDocument(PluginActivationProfile profile)
     {

@@ -60,6 +60,15 @@ public class PluginSettingsUseCasesTests
                 It.IsAny<long>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+        _profiles.Setup(repository => repository.TryUpdateGatewayOrderFencedAsync(
+                It.IsAny<IReadOnlyList<DomainPluginId>>(),
+                It.IsAny<IReadOnlyList<string>>(),
+                It.IsAny<IReadOnlyList<long>>(),
+                It.IsAny<IReadOnlyList<long>>(),
+                It.IsAny<PluginActivationProfile>(),
+                It.IsAny<long>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
     }
 
     [Fact]
@@ -266,6 +275,165 @@ public class PluginSettingsUseCasesTests
 
         (await act.Should().ThrowAsync<DomainException>())
             .Which.ErrorCode.Should().Be("PLUGIN_ORDER_GROUP_INVALID");
+    }
+
+    [Fact]
+    public async Task GatewayOrderAcquiresLocksInOrdinalOrderAndUsesFencedRepository()
+    {
+        var acquiredResources = new List<string>();
+        var releasedResources = new List<string>();
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string resource, TimeSpan _, TimeSpan? __, CancellationToken ___) =>
+            {
+                acquiredResources.Add(resource);
+                var token = resource == "plugin-reference:plugin-a" ? "epoch:1:a" : "epoch:1:b";
+                return new FencedLockResult(true, token, null);
+            });
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string _, CancellationToken __) => releasedResources.Add(resource))
+            .Returns(Task.CompletedTask);
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainPluginId id, CancellationToken _) =>
+                Registered(id.Value, PluginRegistrationGroup.Gateway));
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PluginActivationProfile.Create());
+        var handler = Handler();
+
+        var result = await handler.HandleAsync(new SetPluginOrderCommand(
+            PluginOrderList.Gateway,
+            [DomainPluginId.From("plugin-b"), DomainPluginId.From("plugin-a")],
+            ExpectedRevision: 1));
+
+        result.Revision.Should().Be(2);
+        acquiredResources.Should().Equal("plugin-reference:plugin-a", "plugin-reference:plugin-b");
+        releasedResources.Should().Equal("plugin-reference:plugin-b", "plugin-reference:plugin-a");
+        _profiles.Verify(repository => repository.TryUpdateGatewayOrderFencedAsync(
+            It.Is<IReadOnlyList<DomainPluginId>>(ids =>
+                ids.Select(id => id.Value).SequenceEqual(new[] { "plugin-a", "plugin-b" })),
+            It.Is<IReadOnlyList<string>>(tokens => tokens.SequenceEqual(new[] { "epoch:1:a", "epoch:1:b" })),
+            It.Is<IReadOnlyList<long>>(incarnations => incarnations.SequenceEqual(new[] { 1L, 1L })),
+            It.Is<IReadOnlyList<long>>(revisions => revisions.SequenceEqual(new[] { 1L, 1L })),
+            It.IsAny<PluginActivationProfile>(),
+            1,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GatewayOrderNoOpDoesNotWriteButReleasesLocks()
+    {
+        var profile = PluginActivationProfile.Create();
+        profile.SetGatewayPluginOrder([DomainPluginId.From("plugin-a")]);
+        var releasedResources = new List<string>();
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:a", null));
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string _, CancellationToken __) => releasedResources.Add(resource))
+            .Returns(Task.CompletedTask);
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a", PluginRegistrationGroup.Gateway));
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profile);
+        var handler = Handler();
+
+        var result = await handler.HandleAsync(new SetPluginOrderCommand(
+            PluginOrderList.Gateway,
+            [DomainPluginId.From("plugin-a")],
+            profile.Revision));
+
+        result.Revision.Should().Be(profile.Revision);
+        _profiles.Verify(repository => repository.TryUpdateGatewayOrderFencedAsync(
+            It.IsAny<IReadOnlyList<DomainPluginId>>(),
+            It.IsAny<IReadOnlyList<string>>(),
+            It.IsAny<IReadOnlyList<long>>(),
+            It.IsAny<IReadOnlyList<long>>(),
+            It.IsAny<PluginActivationProfile>(),
+            It.IsAny<long>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        releasedResources.Should().Equal("plugin-reference:plugin-a");
+    }
+
+    [Fact]
+    public async Task ServiceRouteOrderRemainsUnfenced()
+    {
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a", PluginRegistrationGroup.ServiceRoute));
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PluginActivationProfile.Create());
+        var handler = Handler();
+
+        await handler.HandleAsync(new SetPluginOrderCommand(
+            PluginOrderList.ServiceRoute,
+            [DomainPluginId.From("plugin-a")],
+            ExpectedRevision: 1));
+
+        _fencedLock.Verify(lockService => lockService.AcquireFencedAsync(
+            It.IsAny<string>(),
+            It.IsAny<TimeSpan>(),
+            It.IsAny<TimeSpan?>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _profiles.Verify(repository => repository.TryUpdateAsync(
+            It.IsAny<PluginActivationProfile>(),
+            It.IsAny<long>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GatewayOrderPartialAcquisitionReleasesAcquiredLocks()
+    {
+        var released = new List<(string Resource, string Token)>();
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                "plugin-reference:plugin-a",
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:a", null));
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                "plugin-reference:plugin-b",
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(false, null, "Lock acquisition timeout"));
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string token, CancellationToken _) => released.Add((resource, token)))
+            .Returns(Task.CompletedTask);
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainPluginId id, CancellationToken _) =>
+                Registered(id.Value, PluginRegistrationGroup.Gateway));
+        var handler = Handler();
+
+        var act = () => handler.HandleAsync(new SetPluginOrderCommand(
+            PluginOrderList.Gateway,
+            [DomainPluginId.From("plugin-b"), DomainPluginId.From("plugin-a")],
+            ExpectedRevision: 1));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_LOCK_UNAVAILABLE");
+        released.Should().Equal(("plugin-reference:plugin-a", "epoch:1:a"));
     }
 
     private PluginSettingsCommandHandler Handler() =>

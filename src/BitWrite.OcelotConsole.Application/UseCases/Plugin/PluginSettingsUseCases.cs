@@ -182,34 +182,135 @@ public sealed class PluginSettingsCommandHandler
     public Task<PluginSettingsResponse> HandleAsync(
         SetPluginOrderCommand command,
         CancellationToken cancellationToken = default) =>
-        MutateAsync(
-            async () =>
-            {
-                var requiredGroup = command.List == PluginOrderList.Gateway
-                    ? PluginRegistrationGroup.Gateway
-                    : PluginRegistrationGroup.ServiceRoute;
-                foreach (var pluginId in command.PluginIds)
+        command.List == PluginOrderList.Gateway
+            ? MutateGatewayOrderFencedAsync(command, cancellationToken)
+            : MutateAsync(
+                async () =>
                 {
-                    var plugin = await RequireRegistrationAsync(pluginId, cancellationToken);
-                    if (plugin.Metadata.Group != requiredGroup)
+                    foreach (var pluginId in command.PluginIds)
                     {
-                        throw new DomainException(
-                            $"Plugin '{pluginId.Value}' belongs to group '{plugin.Metadata.Group}' and cannot appear in the {command.List} order.",
-                            "PLUGIN_ORDER_GROUP_INVALID");
+                        var plugin = await RequireRegistrationAsync(pluginId, cancellationToken);
+                        if (plugin.Metadata.Group != PluginRegistrationGroup.ServiceRoute)
+                        {
+                            throw new DomainException(
+                                $"Plugin '{pluginId.Value}' belongs to group '{plugin.Metadata.Group}' and cannot appear in the {command.List} order.",
+                                "PLUGIN_ORDER_GROUP_INVALID");
+                        }
                     }
-                }
-            },
-            profile =>
+                },
+                profile => profile.SetServiceRoutePluginOrder(command.PluginIds),
+                "SetPluginOrder",
+                command.ExpectedRevision,
+                "",
+                cancellationToken);
+
+    private async Task<PluginSettingsResponse> MutateGatewayOrderFencedAsync(
+        SetPluginOrderCommand command,
+        CancellationToken cancellationToken)
+    {
+        var orderedPluginIds = command.PluginIds
+            .DistinctBy(pluginId => pluginId.Value, StringComparer.Ordinal)
+            .OrderBy(pluginId => pluginId.Value, StringComparer.Ordinal)
+            .ToArray();
+        var heldLocks = new List<(string Resource, string Token)>();
+
+        try
+        {
+            foreach (var pluginId in orderedPluginIds)
             {
-                if (command.List == PluginOrderList.Gateway)
-                    profile.SetGatewayPluginOrder(command.PluginIds);
-                else
-                    profile.SetServiceRoutePluginOrder(command.PluginIds);
-            },
-            "SetPluginOrder",
-            command.ExpectedRevision,
-            "",
-            cancellationToken);
+                var resource = PluginLockResource(pluginId);
+                var acquired = await _fencedLock.AcquireFencedAsync(
+                    resource,
+                    TimeSpan.FromSeconds(30),
+                    TimeSpan.FromSeconds(10),
+                    cancellationToken);
+                if (!acquired.Success || string.IsNullOrWhiteSpace(acquired.Token))
+                {
+                    throw new DomainException(
+                        "The Plugin lock could not be acquired.",
+                        "PLUGIN_LOCK_UNAVAILABLE");
+                }
+
+                heldLocks.Add((resource, acquired.Token));
+            }
+
+            var plugins = new Dictionary<string, Domain.Aggregates.Plugin.Plugin>(StringComparer.Ordinal);
+            foreach (var pluginId in command.PluginIds)
+            {
+                var plugin = await RequireRegistrationAsync(pluginId, cancellationToken);
+                if (plugin.Metadata.Group != PluginRegistrationGroup.Gateway)
+                {
+                    throw new DomainException(
+                        $"Plugin '{pluginId.Value}' belongs to group '{plugin.Metadata.Group}' and cannot appear in the {command.List} order.",
+                        "PLUGIN_ORDER_GROUP_INVALID");
+                }
+
+                plugins[pluginId.Value] = plugin;
+            }
+
+            var profile = await _profiles.GetAsync(cancellationToken);
+            if (profile.Revision != command.ExpectedRevision)
+            {
+                throw new DomainException(
+                    $"Plugin settings revision is no longer {command.ExpectedRevision}.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+
+            var expected = profile.Revision;
+            profile.SetGatewayPluginOrder(command.PluginIds);
+            if (profile.Revision == expected)
+                return GetPluginSettingsQueryHandler.Map(profile);
+
+            var incarnations = orderedPluginIds
+                .Select(pluginId => plugins[pluginId.Value].RegistrationIncarnation
+                    ?? throw new DomainException(
+                        "Registration incarnation is not assigned.",
+                        "INVALID_REGISTRATION_INCARNATION"))
+                .ToArray();
+            var revisions = orderedPluginIds
+                .Select(pluginId => plugins[pluginId.Value].RegistrationRevision)
+                .ToArray();
+            var tokens = heldLocks.Select(held => held.Token).ToArray();
+
+            var updated = await _profiles.TryUpdateGatewayOrderFencedAsync(
+                orderedPluginIds,
+                tokens,
+                incarnations,
+                revisions,
+                profile,
+                expected,
+                cancellationToken);
+            if (!updated)
+            {
+                throw new DomainException(
+                    "Plugin settings were updated by another operation.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+
+            await _events.DispatchAsync(
+                new AuditRecorded(
+                    "api",
+                    "SetPluginOrder",
+                    "PluginSettings",
+                    expected.ToString(),
+                    "Success"),
+                cancellationToken);
+            return GetPluginSettingsQueryHandler.Map(profile);
+        }
+        finally
+        {
+            for (var index = heldLocks.Count - 1; index >= 0; index--)
+            {
+                await _fencedLock.ReleaseAsync(
+                    heldLocks[index].Resource,
+                    heldLocks[index].Token,
+                    CancellationToken.None);
+            }
+        }
+    }
+
+    private static string PluginLockResource(PluginId pluginId) =>
+        $"plugin-reference:{pluginId.Value}";
 
     private async Task<PluginSettingsResponse> MutateSinglePluginFencedAsync(
         PluginId pluginId,
@@ -221,7 +322,7 @@ public sealed class PluginSettingsCommandHandler
         string correlationId,
         CancellationToken cancellationToken)
     {
-        var resource = $"plugin-reference:{pluginId.Value}";
+        var resource = PluginLockResource(pluginId);
         var acquired = await _fencedLock.AcquireFencedAsync(
             resource,
             TimeSpan.FromSeconds(30),
