@@ -21,6 +21,34 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         return 1
         """;
 
+    private const string CreateFencedPluginScript = """
+        local function keyType(key)
+          local result = redis.call('TYPE', key)
+          return result['ok']
+        end
+
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'FENCED_OUT' end
+        if keyType(KEYS[1]) ~= 'string' then return 'INVALID_KEY_TYPE' end
+        if keyType(KEYS[2]) ~= 'none' and keyType(KEYS[2]) ~= 'string' then return 'INVALID_KEY_TYPE' end
+        if keyType(KEYS[3]) ~= 'none' and keyType(KEYS[3]) ~= 'hash' then return 'INVALID_KEY_TYPE' end
+        if keyType(KEYS[4]) ~= 'none' and keyType(KEYS[4]) ~= 'set' then return 'INVALID_KEY_TYPE' end
+        if keyType(KEYS[5]) ~= 'none' and keyType(KEYS[5]) ~= 'string' then return 'INVALID_KEY_TYPE' end
+        if redis.call('EXISTS', KEYS[3]) == 1 then return 'ALREADY_REGISTERED' end
+        local existingIncarnation = redis.call('GET', KEYS[2])
+        if existingIncarnation and not tonumber(existingIncarnation) then return 'INVALID_INCARNATION' end
+        local revision = redis.call('GET', KEYS[5])
+        if revision and not tonumber(revision) then return 'INVALID_REVISION' end
+
+        local incarnation = redis.call('INCR', KEYS[2])
+        redis.call('HSET', KEYS[3], unpack(ARGV, 3))
+        redis.call('HSET', KEYS[3],
+          'RegistrationIncarnation', incarnation,
+          'RegistrationRevision', 1)
+        redis.call('SADD', KEYS[4], ARGV[2])
+        redis.call('INCR', KEYS[5])
+        return 'OK|' .. incarnation .. '|1'
+        """;
+
     private const string UpdatePluginScript = """
         if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
         local current = tonumber(redis.call('HGET', KEYS[1], 'RegistrationRevision') or '1')
@@ -121,7 +149,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         }
     }
 
-    public Task<PluginRegistrationLifecycleToken> AddFencedAsync(
+    public async Task<PluginRegistrationLifecycleToken> AddFencedAsync(
         DomainPlugin plugin,
         string lockToken,
         CancellationToken cancellationToken = default)
@@ -129,8 +157,38 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentException.ThrowIfNullOrWhiteSpace(lockToken);
 
-        throw new NotSupportedException(
-            "Fenced registration creation is implemented by the next PE-06.02 Phase 2A commit.");
+        var result = await Database.ScriptEvaluateAsync(
+            CreateFencedPluginScript,
+            [
+                RedisKeyHelper.DistributedLock($"plugin-reference:{plugin.Id.Value}"),
+                $"ocelot:plugin-incarnation:{plugin.Id.Value}",
+                RedisKeyHelper.Plugin(plugin.Id),
+                PluginsIndexKey,
+                ConfigurationRevisionKey,
+            ],
+            FencedArguments(plugin, lockToken).ToArray());
+
+        var response = result.ToString();
+        if (response.StartsWith("OK|", StringComparison.Ordinal))
+        {
+            var parts = response.Split('|');
+            return new PluginRegistrationLifecycleToken(
+                long.Parse(parts[1]),
+                long.Parse(parts[2]));
+        }
+
+        throw response switch
+        {
+            "FENCED_OUT" => new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "The Plugin fencing token is no longer current.",
+                "PLUGIN_FENCED_OUT"),
+            "ALREADY_REGISTERED" => new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                $"Plugin '{plugin.Id.Value}' is already registered.",
+                "PLUGIN_ALREADY_REGISTERED"),
+            _ => new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                $"Fenced registration creation failed: {response}.",
+                "PLUGIN_REGISTRATION_PERSISTENCE_FAILED"),
+        };
     }
 
     public async Task UpdateAsync(DomainPlugin plugin, CancellationToken cancellationToken = default)
@@ -208,6 +266,18 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
                 "PLUGIN_NOT_REGISTERED"),
         };
     }
+
+    private static List<RedisValue> FencedArguments(
+        DomainPlugin plugin,
+        string lockToken) =>
+    [
+        lockToken,
+        plugin.Id.Value,
+        "Id", plugin.Id.Value,
+        "Metadata", JsonSerializer.Serialize(plugin.Metadata, MetadataJson),
+        "RegisteredAt", plugin.RegisteredAt.ToString("O"),
+        "UpdatedAt", plugin.UpdatedAt.ToString("O"),
+    ];
 
     private static List<RedisValue> Arguments(DomainPlugin plugin)
     {

@@ -1,0 +1,153 @@
+using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
+using BitWrite.OcelotConsole.Domain.Exceptions;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Infrastructure.Redis;
+using BitWrite.OcelotConsole.Infrastructure.Repositories;
+using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
+using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using StackExchange.Redis;
+using Xunit;
+
+namespace BitWrite.OcelotConsole.Infrastructure.Tests.Repositories;
+
+public sealed class FencedPluginRegistrationIntegrationTests : IAsyncLifetime
+{
+    private readonly IConnectionMultiplexer _redis =
+        ConnectionMultiplexer.Connect("localhost:6379");
+    private readonly EnvironmentName _environment =
+        EnvironmentName.From($"pe0602fence{Guid.NewGuid():N}");
+    private readonly string _pluginId = $"plugin-{Guid.NewGuid():N}";
+    private readonly RedisPluginRepository _repository;
+    private readonly RedisDistributedLock _locks;
+    private readonly IDatabase _database;
+
+    public FencedPluginRegistrationIntegrationTests()
+    {
+        _database = _redis.GetDatabase();
+        _repository = new RedisPluginRepository(_redis, new FixedEnvironmentContext(_environment));
+        _locks = new RedisDistributedLock(
+            _redis,
+            NullLogger<RedisDistributedLock>.Instance,
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Fencing:Epoch"] = $"epoch-{Guid.NewGuid():N}",
+                })
+                .Build());
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        await _database.KeyDeleteAsync(
+        [
+            (RedisKey)RedisKeyHelper.Plugin(PluginId.From(_pluginId)),
+            (RedisKey)$"ocelot:plugin-incarnation:{_pluginId}",
+            (RedisKey)RedisKeyHelper.ConfigurationRevision(_environment),
+            (RedisKey)RedisKeyHelper.DistributedLock($"plugin-reference:{_pluginId}"),
+            (RedisKey)$"{RedisKeyHelper.DistributedLock($"plugin-reference:{_pluginId}")}:fence",
+        ]);
+        await _database.SetRemoveAsync("ocelot:index:plugins", _pluginId);
+        _redis.Dispose();
+    }
+
+    [Fact]
+    public async Task FencedCreatePersistsLifecycleAndRejectsDuplicate()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        var plugin = NewPlugin();
+
+        var lifecycle = await _repository.AddFencedAsync(plugin, lockResult.Token!);
+
+        lifecycle.RegistrationIncarnation.Should().BePositive();
+        lifecycle.RegistrationRevision.Should().Be(1);
+        (await _repository.GetAsync(plugin.Id))!.RegistrationIncarnation
+            .Should().Be(lifecycle.RegistrationIncarnation);
+        (await _database.SetContainsAsync("ocelot:index:plugins", _pluginId)).Should().BeTrue();
+        (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+            .ToString().Should().Be("1");
+
+        var duplicate = () => _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
+        (await duplicate.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_ALREADY_REGISTERED");
+        (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+            .ToString().Should().Be("1");
+
+        await _locks.ReleaseAsync(resource, lockResult.Token!);
+    }
+
+    [Fact]
+    public async Task StaleFencingTokenCannotCreate()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var first = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        await _locks.ReleaseAsync(resource, first.Token!);
+        var second = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+
+        var create = () => _repository.AddFencedAsync(NewPlugin(), first.Token!);
+
+        (await create.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_FENCED_OUT");
+        (await _repository.GetAsync(PluginId.From(_pluginId))).Should().BeNull();
+        (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+            .IsNullOrEmpty.Should().BeTrue();
+
+        await _locks.ReleaseAsync(resource, second.Token!);
+    }
+
+    [Fact]
+    public async Task ConcurrentCreatesUnderOneTokenHaveOneWinner()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+
+        var attempts = await Task.WhenAll(
+            AttemptAsync(lockResult.Token!),
+            AttemptAsync(lockResult.Token!));
+
+        attempts.Count(success => success).Should().Be(1);
+        (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+            .ToString().Should().Be("1");
+        await _locks.ReleaseAsync(resource, lockResult.Token!);
+
+        async Task<bool> AttemptAsync(string token)
+        {
+            try
+            {
+                await _repository.AddFencedAsync(NewPlugin(), token);
+                return true;
+            }
+            catch (DomainException)
+            {
+                return false;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RecreationAfterDeletionUsesAHigherIncarnation()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var firstLock = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        var first = await _repository.AddFencedAsync(NewPlugin(), firstLock.Token!);
+        (await _repository.TryDeleteAsync(PluginId.From(_pluginId), 1)).Should().BeTrue();
+        await _locks.ReleaseAsync(resource, firstLock.Token!);
+
+        var secondLock = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        var second = await _repository.AddFencedAsync(NewPlugin(), secondLock.Token!);
+
+        second.RegistrationIncarnation.Should().BeGreaterThan(first.RegistrationIncarnation);
+        await _locks.ReleaseAsync(resource, secondLock.Token!);
+    }
+
+    private Domain.Aggregates.Plugin.Plugin NewPlugin() =>
+        Domain.Aggregates.Plugin.Plugin.Register(
+            PluginId.From(_pluginId),
+            TestPluginRegistration.Metadata(_pluginId));
+}

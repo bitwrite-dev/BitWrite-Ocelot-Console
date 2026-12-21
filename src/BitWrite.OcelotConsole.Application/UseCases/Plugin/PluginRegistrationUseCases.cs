@@ -106,38 +106,81 @@ public sealed class RegisterPluginCommandHandler
     private readonly IPluginRepository _plugins;
     private readonly IConfigurationPluginCatalog _catalog;
     private readonly IDomainEventDispatcher _events;
+    private readonly IFencedDistributedLock _fencedLock;
 
     public RegisterPluginCommandHandler(
         IPluginRepository plugins,
         IConfigurationPluginCatalog catalog,
-        IDomainEventDispatcher events)
+        IDomainEventDispatcher events,
+        IFencedDistributedLock fencedLock)
     {
         _plugins = plugins;
         _catalog = catalog;
         _events = events;
+        _fencedLock = fencedLock;
     }
 
     public async Task<PluginRegistrationResponse> HandleAsync(
         RegisterPluginCommand command,
         CancellationToken cancellationToken = default)
     {
-        var manifest = _catalog.Find(command.PluginId)?.Manifest
-            ?? throw new DomainException(
-                $"Plugin Manifest '{command.PluginId}' is not available.",
-                "PLUGIN_MANIFEST_NOT_AVAILABLE");
-        var validation = PluginManifestValidator.Validate(manifest);
-        if (!validation.IsValid)
+        var resource = $"plugin-reference:{command.PluginId}";
+        var acquired = await _fencedLock.AcquireFencedAsync(
+            resource,
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(10),
+            cancellationToken);
+
+        if (!acquired.Success || string.IsNullOrWhiteSpace(acquired.Token))
         {
             throw new DomainException(
-                "Plugin Manifest is invalid: " + string.Join(
-                    "; ",
-                    validation.Diagnostics.Select(d => $"{d.Code}: {d.Message}")),
-                "INVALID_PLUGIN_MANIFEST");
+                "The Plugin registration lock could not be acquired.",
+                "PLUGIN_LOCK_UNAVAILABLE");
         }
 
-        throw new DomainException(
-            "Plugin registration creation requires the fenced Create operation, which is not implemented yet.",
-            "PLUGIN_FENCED_CREATE_NOT_IMPLEMENTED");
+        try
+        {
+            var manifest = _catalog.Find(command.PluginId)?.Manifest
+                ?? throw new DomainException(
+                    $"Plugin Manifest '{command.PluginId}' is not available.",
+                    "PLUGIN_MANIFEST_NOT_AVAILABLE");
+            var validation = PluginManifestValidator.Validate(manifest);
+            if (!validation.IsValid)
+            {
+                throw new DomainException(
+                    "Plugin Manifest is invalid: " + string.Join(
+                        "; ",
+                        validation.Diagnostics.Select(d => $"{d.Code}: {d.Message}")),
+                    "INVALID_PLUGIN_MANIFEST");
+            }
+
+            var id = DomainPluginId.From(manifest.Id!);
+            var plugin = DomainPlugin.Register(id, PluginRegistrationMapper.FromManifest(manifest));
+            var lifecycle = await _plugins.AddFencedAsync(
+                plugin,
+                acquired.Token,
+                cancellationToken);
+            plugin.AssignRegistrationIncarnation(lifecycle.RegistrationIncarnation);
+
+            foreach (var domainEvent in plugin.DomainEvents)
+                await _events.DispatchAsync(domainEvent, cancellationToken);
+            plugin.ClearDomainEvents();
+
+            await _events.DispatchAsync(
+                new AuditRecorded(
+                    command.InitiatedBy,
+                    "RegisterPlugin",
+                    "Plugin",
+                    plugin.Id.Value,
+                    "Success"),
+                cancellationToken);
+
+            return ToResponse(plugin, "Available");
+        }
+        finally
+        {
+            await _fencedLock.ReleaseAsync(resource, acquired.Token, CancellationToken.None);
+        }
     }
 
     internal static PluginRegistrationResponse ToResponse(

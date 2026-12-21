@@ -32,15 +32,40 @@ public class PluginRegistrationUseCasesTests
         var fake = new FakePlugin();
         fake.Manifest.Id = "Com.Example_Plugin";
         _catalog.Setup(catalog => catalog.Find("Com.Example_Plugin")).Returns(fake);
+        _plugins.Setup(repository => repository.AddFencedAsync(
+                It.IsAny<DomainPlugin>(),
+                "epoch:1:owner",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PluginRegistrationLifecycleToken(7, 1));
+        var fenced = new Mock<IFencedDistributedLock>();
+        fenced.Setup(lockService => lockService.AcquireFencedAsync(
+                "plugin-reference:Com.Example_Plugin",
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:owner", null));
+        fenced.Setup(lockService => lockService.ReleaseAsync(
+                "plugin-reference:Com.Example_Plugin",
+                "epoch:1:owner",
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
         var handler = new RegisterPluginCommandHandler(
             _plugins.Object,
             _catalog.Object,
-            _events.Object);
+            _events.Object,
+            fenced.Object);
 
-        var act = () => handler.HandleAsync(new RegisterPluginCommand("Com.Example_Plugin"));
+        var result = await handler.HandleAsync(new RegisterPluginCommand("Com.Example_Plugin"));
 
-        (await act.Should().ThrowAsync<DomainException>())
-            .Which.ErrorCode.Should().Be("PLUGIN_FENCED_CREATE_NOT_IMPLEMENTED");
+        result.PluginId.Should().Be("Com.Example_Plugin");
+        result.Manifest.Id.Should().Be("Com.Example_Plugin");
+        result.RegistrationRevision.Should().Be(1);
+        _plugins.Verify(repository => repository.AddFencedAsync(
+            It.Is<DomainPlugin>(plugin =>
+                plugin.Id.Value == "Com.Example_Plugin" &&
+                plugin.RegistrationIncarnation == 7),
+            "epoch:1:owner",
+            It.IsAny<CancellationToken>()), Times.Once);
         _plugins.Verify(repository => repository.AddAsync(
             It.IsAny<DomainPlugin>(),
             It.IsAny<CancellationToken>()), Times.Never);
