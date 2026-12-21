@@ -115,6 +115,36 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         return 1
         """;
 
+    private const string DeleteFencedPluginScript = """
+        local function keyType(key)
+          local result = redis.call('TYPE', key)
+          return result['ok']
+        end
+        local function validCounter(value)
+          if not value then return true end
+          if string.match(value, '^%d+$') == nil then return false end
+          if string.len(value) > 1 and string.sub(value, 1, 1) == '0' then return false end
+          if string.len(value) > 19 then return false end
+          if string.len(value) == 19 and value >= '9223372036854775807' then return false end
+          return true
+        end
+        local lockType = keyType(KEYS[1])
+        if lockType ~= 'none' and lockType ~= 'string' then return 'INVALID_KEY_TYPE' end
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 'FENCED_OUT' end
+        if keyType(KEYS[2]) ~= 'hash' then return 'INVALID_KEY_TYPE' end
+        if keyType(KEYS[3]) ~= 'none' and keyType(KEYS[3]) ~= 'set' then return 'INVALID_KEY_TYPE' end
+        if keyType(KEYS[4]) ~= 'none' and keyType(KEYS[4]) ~= 'string' then return 'INVALID_KEY_TYPE' end
+        local incarnation = redis.call('HGET', KEYS[2], 'RegistrationIncarnation')
+        local revision = redis.call('HGET', KEYS[2], 'RegistrationRevision')
+        if not incarnation or incarnation ~= ARGV[2] then return 'INCARNATION_CONFLICT' end
+        if not revision or revision ~= ARGV[3] then return 'REVISION_CONFLICT' end
+        if not validCounter(redis.call('GET', KEYS[4])) then return 'INVALID_COUNTER' end
+        redis.call('DEL', KEYS[2])
+        redis.call('SREM', KEYS[3], ARGV[4])
+        redis.call('INCR', KEYS[4])
+        return 1
+        """;
+
     private const string DeletePluginScript = """
         if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
         local current = tonumber(redis.call('HGET', KEYS[1], 'RegistrationRevision') or '1')
@@ -381,6 +411,39 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         };
     }
 
+    public async Task<bool> TryDeleteFencedAsync(
+        PluginId id,
+        long expectedIncarnation,
+        long expectedRevision,
+        string lockToken,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Database.ScriptEvaluateAsync(
+            DeleteFencedPluginScript,
+            [
+                RedisKeyHelper.DistributedLock($"plugin-reference:{id.Value}"),
+                RedisKeyHelper.Plugin(id),
+                PluginsIndexKey,
+                ConfigurationRevisionKey,
+            ],
+            [lockToken, expectedIncarnation, expectedRevision, id.Value]);
+
+        return result.ToString() switch
+        {
+            "1" => true,
+            "FENCED_OUT" => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "The Plugin fencing token is no longer current.", "PLUGIN_FENCED_OUT"),
+            "INCARNATION_CONFLICT" => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "The Plugin registration incarnation is no longer current.", "PLUGIN_INCARNATION_CONFLICT"),
+            "REVISION_CONFLICT" => false,
+            "INVALID_COUNTER" => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "The Environment configuration revision is not a valid incrementable Redis integer.",
+                "PLUGIN_REGISTRATION_COUNTER_INVALID"),
+            _ => throw new BitWrite.OcelotConsole.Domain.Exceptions.DomainException(
+                "Fenced registration deletion failed.", "PLUGIN_REGISTRATION_PERSISTENCE_FAILED"),
+        };
+    }
+
     private static List<RedisValue> FencedArguments(
         DomainPlugin plugin,
         string lockToken) =>
@@ -452,4 +515,10 @@ public interface IPluginRepository
         CancellationToken cancellationToken = default);
     Task DeleteAsync(PluginId id, CancellationToken cancellationToken = default);
     Task<bool> TryDeleteAsync(PluginId id, long expectedRevision, CancellationToken cancellationToken = default);
+    Task<bool> TryDeleteFencedAsync(
+        PluginId id,
+        long expectedIncarnation,
+        long expectedRevision,
+        string lockToken,
+        CancellationToken cancellationToken = default);
 }

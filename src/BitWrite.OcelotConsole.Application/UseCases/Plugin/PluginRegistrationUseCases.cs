@@ -25,6 +25,7 @@ public sealed record ReplacePluginRegistrationCommand(
 
 public sealed record UnregisterPluginCommand(
     string PluginId,
+    long ExpectedIncarnation,
     long ExpectedRevision,
     string InitiatedBy = "",
     string CorrelationId = "");
@@ -344,15 +345,18 @@ public sealed class UnregisterPluginCommandHandler
     private readonly IPluginRepository _plugins;
     private readonly IPluginReferenceInspector _references;
     private readonly IDomainEventDispatcher _events;
+    private readonly IFencedDistributedLock _fencedLock;
 
     public UnregisterPluginCommandHandler(
         IPluginRepository plugins,
         IPluginReferenceInspector references,
-        IDomainEventDispatcher events)
+        IDomainEventDispatcher events,
+        IFencedDistributedLock fencedLock)
     {
         _plugins = plugins;
         _references = references;
         _events = events;
+        _fencedLock = fencedLock;
     }
 
     public async Task HandleAsync(
@@ -360,31 +364,69 @@ public sealed class UnregisterPluginCommandHandler
         CancellationToken cancellationToken = default)
     {
         var id = DomainPluginId.From(command.PluginId);
-        var plugin = await _plugins.GetAsync(id, cancellationToken)
-            ?? throw new DomainException(
-                $"Plugin '{command.PluginId}' is not registered.",
-                "PLUGIN_NOT_REGISTERED");
-
-        var references = await _references.InspectAsync(id, cancellationToken);
-        if (references.Count > 0)
-            throw new PluginReferencedException(id, references);
-
-        if (!await _plugins.TryDeleteAsync(id, command.ExpectedRevision, cancellationToken))
+        var resource = $"plugin-reference:{id.Value}";
+        var acquired = await _fencedLock.AcquireFencedAsync(
+            resource,
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(10),
+            cancellationToken);
+        if (!acquired.Success || string.IsNullOrWhiteSpace(acquired.Token))
         {
             throw new DomainException(
-                $"Plugin '{command.PluginId}' revision is no longer {command.ExpectedRevision}.",
-                "PLUGIN_REVISION_CONFLICT");
+                "The Plugin registration lock could not be acquired.",
+                "PLUGIN_LOCK_UNAVAILABLE");
         }
 
-        await _events.DispatchAsync(new PluginRegistrationRemoved(id), cancellationToken);
-        await _events.DispatchAsync(
-            new AuditRecorded(
-                command.InitiatedBy,
-                "UnregisterPlugin",
-                "Plugin",
-                id.Value,
-                "Success"),
-            cancellationToken);
+        try
+        {
+            var plugin = await _plugins.GetAsync(id, cancellationToken)
+                ?? throw new DomainException(
+                    $"Plugin '{command.PluginId}' is not registered.",
+                    "PLUGIN_NOT_REGISTERED");
+            if (plugin.RegistrationIncarnation != command.ExpectedIncarnation)
+            {
+                throw new DomainException(
+                    $"Plugin '{command.PluginId}' incarnation is no longer {command.ExpectedIncarnation}.",
+                    "PLUGIN_INCARNATION_CONFLICT");
+            }
+
+            if (plugin.RegistrationRevision != command.ExpectedRevision)
+            {
+                throw new DomainException(
+                    $"Plugin '{command.PluginId}' revision is no longer {command.ExpectedRevision}.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+
+            var references = await _references.InspectAsync(id, cancellationToken);
+            if (references.Count > 0)
+                throw new PluginReferencedException(id, references);
+
+            if (!await _plugins.TryDeleteFencedAsync(
+                    id,
+                    command.ExpectedIncarnation,
+                    command.ExpectedRevision,
+                    acquired.Token,
+                    cancellationToken))
+            {
+                throw new DomainException(
+                    $"Plugin '{command.PluginId}' revision is no longer {command.ExpectedRevision}.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+
+            await _events.DispatchAsync(new PluginRegistrationRemoved(id), cancellationToken);
+            await _events.DispatchAsync(
+                new AuditRecorded(
+                    command.InitiatedBy,
+                    "UnregisterPlugin",
+                    "Plugin",
+                    id.Value,
+                    "Success"),
+                cancellationToken);
+        }
+        finally
+        {
+            await _fencedLock.ReleaseAsync(resource, acquired.Token, CancellationToken.None);
+        }
     }
 }
 

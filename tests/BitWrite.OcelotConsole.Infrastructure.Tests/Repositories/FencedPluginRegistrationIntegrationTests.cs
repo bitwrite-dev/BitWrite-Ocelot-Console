@@ -355,6 +355,40 @@ public sealed class FencedPluginRegistrationIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FencedUnregisterValidatesLifecycleAndRetainsIncarnation()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var firstLock = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        var created = await _repository.AddFencedAsync(NewPlugin(), firstLock.Token!);
+
+        (await _repository.TryDeleteFencedAsync(
+            PluginId.From(_pluginId), created.RegistrationIncarnation, 2, firstLock.Token!))
+            .Should().BeFalse();
+        var wrongIncarnation = () => _repository.TryDeleteFencedAsync(
+            PluginId.From(_pluginId), created.RegistrationIncarnation + 1, 1, firstLock.Token!);
+        (await wrongIncarnation.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_INCARNATION_CONFLICT");
+
+        await _locks.ReleaseAsync(resource, firstLock.Token!);
+        var secondLock = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        var staleToken = () => _repository.TryDeleteFencedAsync(
+            PluginId.From(_pluginId), created.RegistrationIncarnation, 1, firstLock.Token!);
+        (await staleToken.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_FENCED_OUT");
+
+        (await _repository.TryDeleteFencedAsync(
+            PluginId.From(_pluginId), created.RegistrationIncarnation, 1, secondLock.Token!))
+            .Should().BeTrue();
+        (await _repository.GetAsync(PluginId.From(_pluginId))).Should().BeNull();
+        (await _database.SetContainsAsync("ocelot:index:plugins", _pluginId)).Should().BeFalse();
+        (await _database.StringGetAsync($"ocelot:plugin-incarnation:{_pluginId}"))
+            .ToString().Should().Be(created.RegistrationIncarnation.ToString());
+        (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+            .ToString().Should().Be("2");
+        await _locks.ReleaseAsync(resource, secondLock.Token!);
+    }
+
+    [Fact]
     public async Task RecreationAfterDeletionUsesAHigherIncarnation()
     {
         var resource = $"plugin-reference:{_pluginId}";

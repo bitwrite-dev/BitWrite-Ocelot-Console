@@ -82,6 +82,21 @@ public class PluginRepositoryAdapter : AppIPluginRepository
             cancellationToken);
     }
 
+    public Task<bool> TryDeleteFencedAsync(
+        AppPluginId id,
+        long expectedIncarnation,
+        long expectedRevision,
+        string lockToken,
+        CancellationToken cancellationToken = default)
+    {
+        return _infraRepository.TryDeleteFencedAsync(
+            id,
+            expectedIncarnation,
+            expectedRevision,
+            lockToken,
+            cancellationToken);
+    }
+
     public Task DeleteAsync(AppPluginId id, CancellationToken cancellationToken = default)
     {
         return _infraRepository.DeleteAsync(id, cancellationToken);

@@ -227,6 +227,7 @@ public class PluginRegistrationUseCasesTests
         var existing = DomainPlugin.Register(
             DomainPluginId.From(fake.Manifest.Id!),
             PluginRegistrationMapper.FromManifest(fake.Manifest));
+        existing.AssignRegistrationIncarnation(1);
         _plugins.Setup(repository => repository.GetAsync(
                 existing.Id,
                 It.IsAny<CancellationToken>()))
@@ -244,10 +245,11 @@ public class PluginRegistrationUseCasesTests
         var handler = new UnregisterPluginCommandHandler(
             _plugins.Object,
             _references.Object,
-            _events.Object);
+            _events.Object,
+            FencedLock().Object);
 
         var act = () => handler.HandleAsync(
-            new UnregisterPluginCommand(existing.Id.Value, 1));
+            new UnregisterPluginCommand(existing.Id.Value, 1, 1));
 
         (await act.Should().ThrowAsync<PluginReferencedException>())
             .Which.References.Should().ContainSingle();
@@ -264,6 +266,7 @@ public class PluginRegistrationUseCasesTests
         var existing = DomainPlugin.Register(
             DomainPluginId.From(fake.Manifest.Id!),
             PluginRegistrationMapper.FromManifest(fake.Manifest));
+        existing.AssignRegistrationIncarnation(1);
         _plugins.Setup(repository => repository.GetAsync(
                 existing.Id,
                 It.IsAny<CancellationToken>()))
@@ -272,21 +275,26 @@ public class PluginRegistrationUseCasesTests
                 existing.Id,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        _plugins.Setup(repository => repository.TryDeleteAsync(
+        _plugins.Setup(repository => repository.TryDeleteFencedAsync(
                 existing.Id,
                 1,
+                1,
+                "epoch:1:owner",
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         var handler = new UnregisterPluginCommandHandler(
             _plugins.Object,
             _references.Object,
-            _events.Object);
+            _events.Object,
+            FencedLock().Object);
 
-        await handler.HandleAsync(new UnregisterPluginCommand(existing.Id.Value, 1));
+        await handler.HandleAsync(new UnregisterPluginCommand(existing.Id.Value, 1, 1));
 
-        _plugins.Verify(repository => repository.TryDeleteAsync(
+        _plugins.Verify(repository => repository.TryDeleteFencedAsync(
             existing.Id,
             1,
+            1,
+            "epoch:1:owner",
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

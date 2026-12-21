@@ -141,7 +141,7 @@ public sealed class PluginRegistrationsController : BaseApiController
         string pluginId,
         CancellationToken cancellationToken)
     {
-        if (!TryReadExpectedRevision(out var revision, out var error))
+        if (!TryReadExpectedLifecycle(out var incarnation, out var revision, out var error))
             return error;
 
         try
@@ -149,6 +149,7 @@ public sealed class PluginRegistrationsController : BaseApiController
             await _unregister.HandleAsync(
                 new UnregisterPluginCommand(
                     pluginId,
+                    incarnation,
                     revision,
                     User.Identity?.Name ?? "system"),
                 cancellationToken);
