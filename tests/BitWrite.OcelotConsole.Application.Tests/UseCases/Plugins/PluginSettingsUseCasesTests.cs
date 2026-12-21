@@ -18,9 +18,21 @@ public class PluginSettingsUseCasesTests
     private readonly Mock<IPluginActivationProfileRepository> _profiles = new();
     private readonly Mock<IConfigurationPluginCatalog> _catalog = new();
     private readonly Mock<IDomainEventDispatcher> _events = new();
+    private readonly Mock<IFencedDistributedLock> _fencedLock = new();
 
     public PluginSettingsUseCasesTests()
     {
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:owner", null));
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                "epoch:1:owner",
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
         _events.Setup(dispatcher => dispatcher.DispatchAsync(
                 It.IsAny<DomainEvent>(),
                 It.IsAny<CancellationToken>()))
@@ -31,6 +43,15 @@ public class PluginSettingsUseCasesTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _profiles.Setup(repository => repository.TryUpdateFencedAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<PluginActivationProfile>(),
+                It.IsAny<long>(),
+                It.IsAny<string>(),
+                It.IsAny<long>(),
+                It.IsAny<long>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _profiles.Setup(repository => repository.TryUpdateGatewayConfigurationFencedAsync(
                 It.IsAny<DomainPluginId>(),
                 It.IsAny<PluginActivationProfile>(),
                 It.IsAny<long>(),
@@ -153,6 +174,76 @@ public class PluginSettingsUseCasesTests
             .Which.ErrorCode.Should().Be("GATEWAY_PLUGIN_CONFIGURATION_SCOPE_INVALID");
     }
 
+    [Fact]
+    public async Task GatewayConfigurationUsesFencedRepositoryAndReleasesLock()
+    {
+        var pluginId = DomainPluginId.From("plugin-a");
+        var profile = PluginActivationProfile.Create();
+        profile.SetGatewayPluginConfiguration(pluginId, """{"limit":1}""");
+        var expectedRevision = profile.Revision;
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a", PluginRegistrationGroup.Gateway));
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profile);
+        var handler = Handler();
+
+        var result = await handler.HandleAsync(new SetGatewayPluginConfigurationCommand(
+            pluginId,
+            null,
+            expectedRevision));
+
+        result.Revision.Should().Be(expectedRevision + 1);
+        _profiles.Verify(repository => repository.TryUpdateGatewayConfigurationFencedAsync(
+            pluginId,
+            profile,
+            expectedRevision,
+            "epoch:1:owner",
+            1,
+            1,
+            It.IsAny<CancellationToken>()), Times.Once);
+        _fencedLock.Verify(lockService => lockService.ReleaseAsync(
+            "plugin-reference:plugin-a",
+            "epoch:1:owner",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GatewayConfigurationReleasesLockWhenRevisionIsStale()
+    {
+        var pluginId = DomainPluginId.From("plugin-a");
+        var profile = PluginActivationProfile.Create();
+        profile.SetGatewayPluginConfiguration(pluginId, """{"limit":1}""");
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Registered("plugin-a", PluginRegistrationGroup.Gateway));
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profile);
+        var handler = Handler();
+
+        var act = () => handler.HandleAsync(new SetGatewayPluginConfigurationCommand(
+            pluginId,
+            null,
+            ExpectedRevision: 1));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_REVISION_CONFLICT");
+        _profiles.Verify(repository => repository.TryUpdateGatewayConfigurationFencedAsync(
+            It.IsAny<DomainPluginId>(),
+            It.IsAny<PluginActivationProfile>(),
+            It.IsAny<long>(),
+            It.IsAny<string>(),
+            It.IsAny<long>(),
+            It.IsAny<long>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _fencedLock.Verify(lockService => lockService.ReleaseAsync(
+            "plugin-reference:plugin-a",
+            "epoch:1:owner",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [InlineData(PluginOrderList.Gateway, PluginRegistrationGroup.ServiceRoute)]
     [InlineData(PluginOrderList.ServiceRoute, PluginRegistrationGroup.Gateway)]
@@ -178,24 +269,7 @@ public class PluginSettingsUseCasesTests
     }
 
     private PluginSettingsCommandHandler Handler() =>
-        new(_plugins.Object, _profiles.Object, _catalog.Object, _events.Object, FencedLock().Object);
-
-    private static Mock<IFencedDistributedLock> FencedLock()
-    {
-        var fenced = new Mock<IFencedDistributedLock>();
-        fenced.Setup(lockService => lockService.AcquireFencedAsync(
-                It.IsAny<string>(),
-                It.IsAny<TimeSpan>(),
-                It.IsAny<TimeSpan?>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FencedLockResult(true, "epoch:1:owner", null));
-        fenced.Setup(lockService => lockService.ReleaseAsync(
-                It.IsAny<string>(),
-                "epoch:1:owner",
-                It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        return fenced;
-    }
+        new(_plugins.Object, _profiles.Object, _catalog.Object, _events.Object, _fencedLock.Object);
 
     private static DomainPlugin Registered(
         string id,

@@ -21,6 +21,10 @@ public class RedisPluginActivationProfileRepository :
     IPluginActivationProfileRepository
 {
     private const string CompareAndSetScript = """
+        local function keyType(key)
+          local result = redis.call('TYPE', key)
+          return result['ok']
+        end
         local function validCounter(value)
           if not value then return true end
           if string.match(value, '^%d+$') == nil then return false end
@@ -29,7 +33,11 @@ public class RedisPluginActivationProfileRepository :
           if string.len(value) == 19 and value >= '9223372036854775807' then return false end
           return true
         end
+        if keyType(KEYS[1]) ~= 'none' and keyType(KEYS[1]) ~= 'string' then return -7 end
+        if keyType(KEYS[2]) ~= 'none' and keyType(KEYS[2]) ~= 'string' then return -7 end
+        if keyType(KEYS[3]) ~= 'none' and keyType(KEYS[3]) ~= 'string' then return -7 end
         if ARGV[4] == '1' then
+          if keyType(KEYS[4]) ~= 'hash' then return -7 end
           if redis.call('GET', KEYS[3]) ~= ARGV[5] then return -3 end
           local incarnation = redis.call('HGET', KEYS[4], 'RegistrationIncarnation')
           local registrationRevision = redis.call('HGET', KEYS[4], 'RegistrationRevision')
@@ -147,6 +155,23 @@ public class RedisPluginActivationProfileRepository :
             expectedIncarnation,
             expectedRegistrationRevision);
 
+    public Task<bool> TryUpdateGatewayConfigurationFencedAsync(
+        Domain.ValueObjects.Identity.PluginId pluginId,
+        PluginActivationProfile profile,
+        long expectedRevision,
+        string lockToken,
+        long expectedIncarnation,
+        long expectedRegistrationRevision,
+        CancellationToken cancellationToken = default) =>
+        TryUpdateFencedAsync(
+            pluginId,
+            profile,
+            expectedRevision,
+            lockToken,
+            expectedIncarnation,
+            expectedRegistrationRevision,
+            cancellationToken);
+
     private async Task<bool> ReplaceAsync(
         PluginActivationProfile profile,
         long expectedRevision,
@@ -203,6 +228,9 @@ public class RedisPluginActivationProfileRepository :
             -6 => throw new DomainException(
                 "The Environment configuration revision is not a valid incrementable Redis integer.",
                 "PLUGIN_REGISTRATION_COUNTER_INVALID"),
+            -7 => throw new DomainException(
+                "Plugin settings storage contains an invalid key type.",
+                "PLUGIN_SETTINGS_INVALID_STATE"),
             _ => throw new DomainException(
                 "Plugin settings could not be read for compare-and-set.",
                 "PLUGIN_SETTINGS_INVALID_STATE"),

@@ -101,6 +101,12 @@ public sealed class GetPluginSettingsQueryHandler
 
 public sealed class PluginSettingsCommandHandler
 {
+    private enum FencedProfileWrite
+    {
+        Activation,
+        GatewayConfiguration,
+    }
+
     private readonly IPluginRepository _plugins;
     private readonly IPluginActivationProfileRepository _profiles;
     private readonly IConfigurationPluginCatalog _catalog;
@@ -124,10 +130,12 @@ public sealed class PluginSettingsCommandHandler
     public Task<PluginSettingsResponse> HandleAsync(
         SetPluginActivationCommand command,
         CancellationToken cancellationToken = default) =>
-        MutateActivationAsync(
+        MutateSinglePluginFencedAsync(
             command.PluginId,
             command.ExpectedRevision,
+            null,
             profile => profile.SetActivation(command.Scope, command.PluginId, command.Activation),
+            FencedProfileWrite.Activation,
             "SetPluginActivation",
             command.CorrelationId,
             cancellationToken);
@@ -135,10 +143,12 @@ public sealed class PluginSettingsCommandHandler
     public Task<PluginSettingsResponse> HandleAsync(
         RemovePluginActivationCommand command,
         CancellationToken cancellationToken = default) =>
-        MutateActivationAsync(
+        MutateSinglePluginFencedAsync(
             command.PluginId,
             command.ExpectedRevision,
+            null,
             profile => profile.RemoveActivation(command.Scope, command.PluginId),
+            FencedProfileWrite.Activation,
             "RemovePluginActivation",
             command.CorrelationId,
             cancellationToken);
@@ -146,10 +156,11 @@ public sealed class PluginSettingsCommandHandler
     public Task<PluginSettingsResponse> HandleAsync(
         SetGatewayPluginConfigurationCommand command,
         CancellationToken cancellationToken = default) =>
-        MutateAsync(
-            async () =>
+        MutateSinglePluginFencedAsync(
+            command.PluginId,
+            command.ExpectedRevision,
+            plugin =>
             {
-                var plugin = await RequireRegistrationAsync(command.PluginId, cancellationToken);
                 if (plugin.Metadata.Group != PluginRegistrationGroup.Gateway)
                 {
                     throw new DomainException(
@@ -158,12 +169,13 @@ public sealed class PluginSettingsCommandHandler
                 }
 
                 ValidateGatewayConfiguration(plugin, command.Configuration);
+                return Task.CompletedTask;
             },
             profile => profile.SetGatewayPluginConfiguration(
                 command.PluginId,
                 command.Configuration),
+            FencedProfileWrite.GatewayConfiguration,
             "SetGatewayPluginConfiguration",
-            command.ExpectedRevision,
             command.CorrelationId,
             cancellationToken);
 
@@ -199,10 +211,12 @@ public sealed class PluginSettingsCommandHandler
             "",
             cancellationToken);
 
-    private async Task<PluginSettingsResponse> MutateActivationAsync(
+    private async Task<PluginSettingsResponse> MutateSinglePluginFencedAsync(
         PluginId pluginId,
         long expectedRevision,
+        Func<Domain.Aggregates.Plugin.Plugin, Task>? validatePlugin,
         Action<PluginActivationProfile> mutate,
+        FencedProfileWrite writeKind,
         string action,
         string correlationId,
         CancellationToken cancellationToken)
@@ -216,13 +230,16 @@ public sealed class PluginSettingsCommandHandler
         if (!acquired.Success || string.IsNullOrWhiteSpace(acquired.Token))
         {
             throw new DomainException(
-                "The Plugin Activation lock could not be acquired.",
+                "The Plugin lock could not be acquired.",
                 "PLUGIN_LOCK_UNAVAILABLE");
         }
 
         try
         {
             var plugin = await RequireRegistrationAsync(pluginId, cancellationToken);
+            if (validatePlugin is not null)
+                await validatePlugin(plugin);
+
             var profile = await _profiles.GetAsync(cancellationToken);
             if (profile.Revision != expectedRevision)
             {
@@ -236,17 +253,28 @@ public sealed class PluginSettingsCommandHandler
             if (profile.Revision == expected)
                 return GetPluginSettingsQueryHandler.Map(profile);
 
-            if (!await _profiles.TryUpdateFencedAsync(
+            var incarnation = plugin.RegistrationIncarnation
+                ?? throw new DomainException(
+                    "Registration incarnation is not assigned.",
+                    "INVALID_REGISTRATION_INCARNATION");
+            var updated = writeKind == FencedProfileWrite.GatewayConfiguration
+                ? await _profiles.TryUpdateGatewayConfigurationFencedAsync(
                     plugin.Id,
                     profile,
                     expected,
                     acquired.Token,
-                    plugin.RegistrationIncarnation
-                        ?? throw new DomainException(
-                            "Registration incarnation is not assigned.",
-                            "INVALID_REGISTRATION_INCARNATION"),
+                    incarnation,
                     plugin.RegistrationRevision,
-                    cancellationToken))
+                    cancellationToken)
+                : await _profiles.TryUpdateFencedAsync(
+                    plugin.Id,
+                    profile,
+                    expected,
+                    acquired.Token,
+                    incarnation,
+                    plugin.RegistrationRevision,
+                    cancellationToken);
+            if (!updated)
             {
                 throw new DomainException(
                     "Plugin settings were updated by another operation.",
