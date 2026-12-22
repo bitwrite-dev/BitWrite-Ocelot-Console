@@ -70,28 +70,44 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
     public async Task AddAsync(Service service, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Service(service.Id, Environment);
-        var entries = new HashEntry[]
-        {
-            new("Id", service.Id.Value.ToString()),
-            new("Name", service.Name),
-            new("Description", service.Description ?? ""),
-            new("CreatedAt", service.CreatedAt.ToString("O")),
-            new("UpdatedAt", service.UpdatedAt.ToString("O")),
-            new("IsDraft", service.IsDraft.ToString()),
-            // Endpoints were never persisted, so they could not survive a reload.
-            new("Endpoints", RedisSerializer.Serialize(SerializeEndpoints(service.Endpoints))),
-            new("PluginBindings", RedisSerializer.Serialize(service.PluginBindings
-                .Select(binding => new PluginBindingRecord(
-                    binding.PluginId.Value,
-                    binding.Required,
-                    binding.Configuration,
-                    binding.Activation.ToString()))
-                .ToList()))
-        };
-
-        await SetHashAndBumpRevisionAsync(key, entries);
+        await SetHashAndBumpRevisionAsync(key, BuildEntries(service));
         await SetAddAsync(RedisKeyHelper.IndexServices(Environment), service.Id.Value.ToString());
     }
+
+    public Task UpdateFencedAsync(
+        Service service,
+        FencedPluginWrite fence,
+        CancellationToken cancellationToken = default) =>
+        SetHashAndBumpRevisionFencedAsync(
+            RedisKeyHelper.Service(service.Id, Environment),
+            BuildEntries(service),
+            fence,
+            cancellationToken);
+
+    public async Task<long> GetConfigurationRevisionAsync(CancellationToken cancellationToken = default)
+    {
+        var revision = await base.GetConfigurationRevisionAsync();
+        return revision.Value;
+    }
+
+    private static HashEntry[] BuildEntries(Service service) =>
+    [
+        new("Id", service.Id.Value.ToString()),
+        new("Name", service.Name),
+        new("Description", service.Description ?? ""),
+        new("CreatedAt", service.CreatedAt.ToString("O")),
+        new("UpdatedAt", service.UpdatedAt.ToString("O")),
+        new("IsDraft", service.IsDraft.ToString()),
+        // Endpoints were never persisted, so they could not survive a reload.
+        new("Endpoints", RedisSerializer.Serialize(SerializeEndpoints(service.Endpoints))),
+        new("PluginBindings", RedisSerializer.Serialize(service.PluginBindings
+            .Select(binding => new PluginBindingRecord(
+                binding.PluginId.Value,
+                binding.Required,
+                binding.Configuration,
+                binding.Activation.ToString()))
+            .ToList()))
+    ];
 
     public async Task MarkCapturedAsync(ServiceId id, CancellationToken cancellationToken = default)
     {

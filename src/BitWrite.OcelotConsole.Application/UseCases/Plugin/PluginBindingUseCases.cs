@@ -5,6 +5,7 @@ using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
+using Microsoft.Extensions.Logging;
 using PluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
@@ -42,15 +43,21 @@ public sealed class ServicePluginBindingCommandHandler
     private readonly IServiceRepository _services;
     private readonly IPluginRepository _plugins;
     private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IFencedDistributedLock _fencedLock;
+    private readonly ILogger<ServicePluginBindingCommandHandler>? _logger;
 
     public ServicePluginBindingCommandHandler(
         IServiceRepository services,
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog)
+        IConfigurationPluginCatalog catalog,
+        IFencedDistributedLock fencedLock,
+        ILogger<ServicePluginBindingCommandHandler>? logger = null)
     {
         _services = services;
         _plugins = plugins;
         _catalog = catalog;
+        _fencedLock = fencedLock;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyList<PluginBindingResponse>> HandleAsync(
@@ -68,49 +75,79 @@ public sealed class ServicePluginBindingCommandHandler
         SetServicePluginBindingCommand command,
         CancellationToken cancellationToken = default)
     {
-        var plugin = await _plugins.GetAsync(command.PluginId, cancellationToken)
-            ?? throw new DomainException(
-                $"Plugin '{command.PluginId.Value}' is not registered.",
-                "PLUGIN_NOT_REGISTERED");
-        if (plugin.Metadata.Group != PluginRegistrationGroup.ServiceRoute)
+        var lease = await PluginFenceCoordinator.AcquireAsync(
+            _fencedLock, [command.PluginId], cancellationToken);
+
+        try
         {
-            throw new DomainException(
-                $"Plugin '{command.PluginId.Value}' is not a ServiceRoute Plugin.",
-                "PLUGIN_BINDING_GROUP_INVALID");
+            var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(
+                _plugins,
+                lease.PluginIds,
+                PluginRegistrationGroup.ServiceRoute,
+                cancellationToken);
+            var plugin = registrations[command.PluginId.Value];
+            var schema = _catalog.Find(plugin.Id.Value)?.GetSchema(ConfigurationScope.Service);
+            ValidateConfiguration(schema, command.Configuration, ConfigurationScope.Service, plugin.Id);
+
+            var service = await _services.GetAsync(command.ServiceId, cancellationToken)
+                ?? throw new DomainException(
+                    $"Service {command.ServiceId} was not found.",
+                    "SERVICE_NOT_FOUND");
+            var bindings = service.PluginBindings.ToList();
+            bindings.RemoveAll(binding => binding.PluginId == command.PluginId);
+            bindings.Add(new PluginBinding(
+                command.PluginId,
+                command.Required,
+                command.Configuration,
+                command.Activation));
+            service.SetPluginBindings(bindings);
+
+            var configurationRevision = await _services.GetConfigurationRevisionAsync(cancellationToken);
+            await _services.UpdateFencedAsync(
+                service,
+                PluginFenceCoordinator.ToWrite(lease, registrations, configurationRevision),
+                cancellationToken);
+            return service.PluginBindings.Select(Map).ToArray();
         }
-
-        var schema = _catalog.Find(plugin.Id.Value)?.GetSchema(ConfigurationScope.Service);
-        ValidateConfiguration(schema, command.Configuration, ConfigurationScope.Service, plugin.Id);
-
-        var service = await _services.GetAsync(command.ServiceId, cancellationToken)
-            ?? throw new DomainException(
-                $"Service {command.ServiceId} was not found.",
-                "SERVICE_NOT_FOUND");
-        var bindings = service.PluginBindings.ToList();
-        bindings.RemoveAll(binding => binding.PluginId == command.PluginId);
-        bindings.Add(new PluginBinding(
-            command.PluginId,
-            command.Required,
-            command.Configuration,
-            command.Activation));
-        service.SetPluginBindings(bindings);
-        await _services.UpdateAsync(service, cancellationToken);
-        return service.PluginBindings.Select(Map).ToArray();
+        finally
+        {
+            await PluginFenceCoordinator.ReleaseAsync(_fencedLock, lease.HeldLocks, _logger);
+        }
     }
 
     public async Task<IReadOnlyList<PluginBindingResponse>> HandleAsync(
         RemoveServicePluginBindingCommand command,
         CancellationToken cancellationToken = default)
     {
-        var service = await _services.GetAsync(command.ServiceId, cancellationToken)
-            ?? throw new DomainException(
-                $"Service {command.ServiceId} was not found.",
-                "SERVICE_NOT_FOUND");
-        service.SetPluginBindings(service.PluginBindings
-            .Where(binding => binding.PluginId != command.PluginId)
-            .ToArray());
-        await _services.UpdateAsync(service, cancellationToken);
-        return service.PluginBindings.Select(Map).ToArray();
+        var lease = await PluginFenceCoordinator.AcquireAsync(
+            _fencedLock, [command.PluginId], cancellationToken);
+
+        try
+        {
+            var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(
+                _plugins,
+                lease.PluginIds,
+                PluginRegistrationGroup.ServiceRoute,
+                cancellationToken);
+            var service = await _services.GetAsync(command.ServiceId, cancellationToken)
+                ?? throw new DomainException(
+                    $"Service {command.ServiceId} was not found.",
+                    "SERVICE_NOT_FOUND");
+            service.SetPluginBindings(service.PluginBindings
+                .Where(binding => binding.PluginId != command.PluginId)
+                .ToArray());
+
+            var configurationRevision = await _services.GetConfigurationRevisionAsync(cancellationToken);
+            await _services.UpdateFencedAsync(
+                service,
+                PluginFenceCoordinator.ToWrite(lease, registrations, configurationRevision),
+                cancellationToken);
+            return service.PluginBindings.Select(Map).ToArray();
+        }
+        finally
+        {
+            await PluginFenceCoordinator.ReleaseAsync(_fencedLock, lease.HeldLocks, _logger);
+        }
     }
 
     private static void ValidateConfiguration(
@@ -161,15 +198,21 @@ public sealed class RoutePluginBindingCommandHandler
     private readonly IRouteRepository _routes;
     private readonly IPluginRepository _plugins;
     private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IFencedDistributedLock _fencedLock;
+    private readonly ILogger<RoutePluginBindingCommandHandler>? _logger;
 
     public RoutePluginBindingCommandHandler(
         IRouteRepository routes,
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog)
+        IConfigurationPluginCatalog catalog,
+        IFencedDistributedLock fencedLock,
+        ILogger<RoutePluginBindingCommandHandler>? logger = null)
     {
         _routes = routes;
         _plugins = plugins;
         _catalog = catalog;
+        _fencedLock = fencedLock;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyList<PluginBindingResponse>> HandleAsync(
@@ -187,76 +230,106 @@ public sealed class RoutePluginBindingCommandHandler
         SetRoutePluginBindingCommand command,
         CancellationToken cancellationToken = default)
     {
-        var plugin = await _plugins.GetAsync(command.PluginId, cancellationToken)
-            ?? throw new DomainException(
-                $"Plugin '{command.PluginId.Value}' is not registered.",
-                "PLUGIN_NOT_REGISTERED");
-        if (plugin.Metadata.Group != PluginRegistrationGroup.ServiceRoute)
+        var lease = await PluginFenceCoordinator.AcquireAsync(
+            _fencedLock, [command.PluginId], cancellationToken);
+
+        try
         {
-            throw new DomainException(
-                $"Plugin '{command.PluginId.Value}' is not a ServiceRoute Plugin.",
-                "PLUGIN_BINDING_GROUP_INVALID");
-        }
+            var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(
+                _plugins,
+                lease.PluginIds,
+                PluginRegistrationGroup.ServiceRoute,
+                cancellationToken);
+            var plugin = registrations[command.PluginId.Value];
+            var schema = _catalog.Find(plugin.Id.Value)?.GetSchema(ConfigurationScope.Route);
+            if (!string.IsNullOrWhiteSpace(command.Configuration))
+            {
+                if (schema is null)
+                {
+                    throw new DomainException(
+                        $"Configuration schema for '{plugin.Id.Value}' is unavailable at Route scope.",
+                        "PLUGIN_CONFIGURATION_SCHEMA_UNAVAILABLE");
+                }
 
-        var schema = _catalog.Find(plugin.Id.Value)?.GetSchema(ConfigurationScope.Route);
-        if (!string.IsNullOrWhiteSpace(command.Configuration))
+                if (!ConfigurationDocument.TryFromJson(command.Configuration, out var document, out var error))
+                {
+                    throw new DomainException(
+                        $"Plugin configuration is not valid JSON: {error}",
+                        "PLUGIN_CONFIGURATION_INVALID");
+                }
+
+                var validation = ConfigurationSchemaValidator.ValidateConfiguration(
+                    schema,
+                    document,
+                    ConfigurationScope.Route,
+                    BitWrite.OcelotConsole.Plugin.Abstractions.PluginId.Create(plugin.Id.Value));
+                if (!validation.IsValid)
+                {
+                    throw new DomainException(
+                        string.Join("; ", validation.Diagnostics.Select(d => $"{d.Code}: {d.Message}")),
+                        "PLUGIN_CONFIGURATION_INVALID");
+                }
+            }
+
+            var route = await _routes.GetAsync(command.RouteId, cancellationToken)
+                ?? throw new DomainException(
+                    $"Route {command.RouteId} was not found.",
+                    "ROUTE_NOT_FOUND");
+            var bindings = route.PluginBindings.ToList();
+            bindings.RemoveAll(binding => binding.PluginId == command.PluginId);
+            bindings.Add(new PluginBinding(
+                command.PluginId,
+                command.Required,
+                command.Configuration,
+                command.Activation));
+            route.SetPluginBindings(bindings);
+
+            var configurationRevision = await _routes.GetConfigurationRevisionAsync(cancellationToken);
+            await _routes.UpdateFencedAsync(
+                route,
+                PluginFenceCoordinator.ToWrite(lease, registrations, configurationRevision),
+                cancellationToken);
+            return route.PluginBindings.Select(Map).ToArray();
+        }
+        finally
         {
-            if (schema is null)
-            {
-                throw new DomainException(
-                    $"Configuration schema for '{plugin.Id.Value}' is unavailable at Route scope.",
-                    "PLUGIN_CONFIGURATION_SCHEMA_UNAVAILABLE");
-            }
-
-            if (!ConfigurationDocument.TryFromJson(command.Configuration, out var document, out var error))
-            {
-                throw new DomainException(
-                    $"Plugin configuration is not valid JSON: {error}",
-                    "PLUGIN_CONFIGURATION_INVALID");
-            }
-
-            var validation = ConfigurationSchemaValidator.ValidateConfiguration(
-                schema,
-                document,
-                ConfigurationScope.Route,
-                BitWrite.OcelotConsole.Plugin.Abstractions.PluginId.Create(plugin.Id.Value));
-            if (!validation.IsValid)
-            {
-                throw new DomainException(
-                    string.Join("; ", validation.Diagnostics.Select(d => $"{d.Code}: {d.Message}")),
-                    "PLUGIN_CONFIGURATION_INVALID");
-            }
+            await PluginFenceCoordinator.ReleaseAsync(_fencedLock, lease.HeldLocks, _logger);
         }
-
-        var route = await _routes.GetAsync(command.RouteId, cancellationToken)
-            ?? throw new DomainException(
-                $"Route {command.RouteId} was not found.",
-                "ROUTE_NOT_FOUND");
-        var bindings = route.PluginBindings.ToList();
-        bindings.RemoveAll(binding => binding.PluginId == command.PluginId);
-        bindings.Add(new PluginBinding(
-            command.PluginId,
-            command.Required,
-            command.Configuration,
-            command.Activation));
-        route.SetPluginBindings(bindings);
-        await _routes.UpdateAsync(route, cancellationToken);
-        return route.PluginBindings.Select(Map).ToArray();
     }
 
     public async Task<IReadOnlyList<PluginBindingResponse>> HandleAsync(
         RemoveRoutePluginBindingCommand command,
         CancellationToken cancellationToken = default)
     {
-        var route = await _routes.GetAsync(command.RouteId, cancellationToken)
-            ?? throw new DomainException(
-                $"Route {command.RouteId} was not found.",
-                "ROUTE_NOT_FOUND");
-        route.SetPluginBindings(route.PluginBindings
-            .Where(binding => binding.PluginId != command.PluginId)
-            .ToArray());
-        await _routes.UpdateAsync(route, cancellationToken);
-        return route.PluginBindings.Select(Map).ToArray();
+        var lease = await PluginFenceCoordinator.AcquireAsync(
+            _fencedLock, [command.PluginId], cancellationToken);
+
+        try
+        {
+            var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(
+                _plugins,
+                lease.PluginIds,
+                PluginRegistrationGroup.ServiceRoute,
+                cancellationToken);
+            var route = await _routes.GetAsync(command.RouteId, cancellationToken)
+                ?? throw new DomainException(
+                    $"Route {command.RouteId} was not found.",
+                    "ROUTE_NOT_FOUND");
+            route.SetPluginBindings(route.PluginBindings
+                .Where(binding => binding.PluginId != command.PluginId)
+                .ToArray());
+
+            var configurationRevision = await _routes.GetConfigurationRevisionAsync(cancellationToken);
+            await _routes.UpdateFencedAsync(
+                route,
+                PluginFenceCoordinator.ToWrite(lease, registrations, configurationRevision),
+                cancellationToken);
+            return route.PluginBindings.Select(Map).ToArray();
+        }
+        finally
+        {
+            await PluginFenceCoordinator.ReleaseAsync(_fencedLock, lease.HeldLocks, _logger);
+        }
     }
 
     private static PluginBindingResponse Map(PluginBinding binding) =>

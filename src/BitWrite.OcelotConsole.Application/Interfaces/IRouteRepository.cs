@@ -8,7 +8,10 @@ public interface IRouteRepository
     Task<Route?> GetAsync(RouteId id, CancellationToken cancellationToken = default);
     Task<List<Route>> GetAllAsync(CancellationToken cancellationToken = default);
     Task AddAsync(Route route, CancellationToken cancellationToken = default);
+    Task AddFencedAsync(Route route, FencedPluginWrite fence, CancellationToken cancellationToken = default);
     Task UpdateAsync(Route route, CancellationToken cancellationToken = default);
+    Task UpdateFencedAsync(Route route, FencedPluginWrite fence, CancellationToken cancellationToken = default);
+    Task<long> GetConfigurationRevisionAsync(CancellationToken cancellationToken = default);
     Task DeleteAsync(RouteId id, CancellationToken cancellationToken = default);
 
     /// <summary>

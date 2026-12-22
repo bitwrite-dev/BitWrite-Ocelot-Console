@@ -132,65 +132,53 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         await PersistAsync(route, cancellationToken);
     }
 
+    public async Task AddFencedAsync(
+        Route route,
+        FencedPluginWrite fence,
+        CancellationToken cancellationToken = default)
+    {
+        await ClaimRouteKeyAsync(route);
+
+        try
+        {
+            await PersistFencedAsync(route, fence, cancellationToken);
+        }
+        catch
+        {
+            await ReleaseRouteKeyAsync(route.Key, route.Id);
+            throw;
+        }
+    }
+
+    public async Task<long> GetConfigurationRevisionAsync(CancellationToken cancellationToken = default)
+    {
+        var revision = await base.GetConfigurationRevisionAsync();
+        return revision.Value;
+    }
+
     private async Task PersistAsync(Route route, CancellationToken cancellationToken)
     {
-        var key = RedisKeyHelper.Route(route.Id, Environment);
-        var entries = new HashEntry[]
-        {
-            new("Id", route.Id.Value.ToString()),
-            // "Key" holds the composite RouteKey signature. The caller-supplied
-            // friendly key was never persisted, so it was replaced by that
-            // signature on every read; it lives in its own field now.
-            new("Key", route.RouteKey.ToSignature()),
-            new("FriendlyKey", route.Key ?? ""),
-            new("Method", route.Method.Value),
-            new("UpstreamPath", route.UpstreamPath.Value),
-            new("Host", route.Host ?? ""),
-            new("ServiceId", route.ServiceId.Value.ToString()),
-            new("IsEnabled", route.IsEnabled.ToString()),
-            new("IsDraft", route.IsDraft.ToString()),
-            new("Priority", route.Priority.ToString()),
-            new("RouteIsCaseSensitive", route.RouteIsCaseSensitive.ToString()),
-            new("DownstreamTemplate", route.DownstreamTemplate?.Value ?? ""),
-            new("DownstreamMethod", route.DownstreamMethod?.Value ?? ""),
-            new("DownstreamHttpVersion", route.DownstreamHttpVersion ?? ""),
-            new("DownstreamHttpVersionPolicy", route.DownstreamHttpVersionPolicy ?? ""),
-            new("DangerousAcceptAnyServerCertificateValidator", route.DangerousAcceptAnyServerCertificateValidator.ToString()),
-            new("DelegatingHandlers", RedisSerializer.Serialize(route.DelegatingHandlers.ToList())),
-            new("HttpClientOptions", Serialize(route.HttpClientOptions, o => new HttpClientRecord(
-                o.AllowAutoRedirect,
-                o.MaxConnectionsPerServer,
-                o.PooledConnectionLifetimeSeconds,
-                o.UseCookieContainer,
-                o.UseProxy,
-                o.UseTracing))),
-            new("TimeoutSeconds", route.TimeoutSeconds?.ToString() ?? ""),
-            new("DownstreamTargets", RedisSerializer.Serialize(SerializeTargets(route.DownstreamTargets))),
-            // Every feature config is persisted. They were all missing, so a
-            // route came back from storage with nothing configured and the
-            // response that followed a create — built from the in-memory
-            // aggregate — disagreed with the next read. See #476.
-            new("AuthenticationOptions", Serialize(route.AuthenticationOptions, o => new AuthenticationRecord(o.Scheme, o.Provider, o.Properties))),
-            new("AuthorizationOptions", Serialize(route.AuthorizationOptions, o => new AuthorizationRecord(o.Policies, o.Scopes, o.Requirements))),
-            new("RateLimitOptions", Serialize(route.RateLimitOptions, o => new RateLimitRecord(o.Limit, o.Period, o.PeriodSeconds, o.ClientIdHeader, o.Whitelist))),
-            new("QoSOptions", Serialize(route.QoSOptions, o => new QoSRecord(o.TimeoutSeconds, o.RetryCount, o.UseCircuitBreaker, o.CircuitBreakerTimeoutSeconds, o.CircuitBreakerExceptionsAllowedBeforeBreaking))),
-            new("CacheOptions", Serialize(route.CacheOptions, o => new CacheRecord(o.TtlSeconds, o.Key, o.Region, o.HeaderNames))),
-            new("LoadBalancerOptions", Serialize(route.LoadBalancerOptions, o => new LoadBalancerRecord(o.Algorithm, o.Key))),
-            new("HeaderOptions", Serialize(route.HeaderOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
-            new("ClaimOptions", Serialize(route.ClaimOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
-            new("QueryOptions", Serialize(route.QueryOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
-            new("PluginBindings", RedisSerializer.Serialize(route.PluginBindings
-                .Select(b => new PluginBindingRecord(
-                    b.PluginId.Value,
-                    b.Required,
-                    b.Configuration,
-                    b.Activation.ToString()))
-                .ToList())),
-            new("CreatedAt", route.CreatedAt.ToString("O")),
-            new("UpdatedAt", route.UpdatedAt.ToString("O"))
-        };
+        await SetHashAndBumpRevisionAsync(
+            RedisKeyHelper.Route(route.Id, Environment),
+            BuildEntries(route));
+        await UpdateIndexesAsync(route);
+    }
 
-        await SetHashAndBumpRevisionAsync(key, entries);
+    private async Task PersistFencedAsync(
+        Route route,
+        FencedPluginWrite fence,
+        CancellationToken cancellationToken)
+    {
+        await SetHashAndBumpRevisionFencedAsync(
+            RedisKeyHelper.Route(route.Id, Environment),
+            BuildEntries(route),
+            fence,
+            cancellationToken);
+        await UpdateIndexesAsync(route);
+    }
+
+    private async Task UpdateIndexesAsync(Route route)
+    {
         await SetAddAsync(RedisKeyHelper.IndexRoutes(Environment), route.Id.Value.ToString());
 
         // Update service-route index
@@ -200,6 +188,61 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         var signature = route.RouteKey.ToSignature();
         await StringSetAsync(RedisKeyHelper.IndexRouteSignature(signature, Environment), route.Id.Value.ToString());
     }
+
+    private static HashEntry[] BuildEntries(Route route) =>
+    [
+        new("Id", route.Id.Value.ToString()),
+        // "Key" holds the composite RouteKey signature. The caller-supplied
+        // friendly key was never persisted, so it was replaced by that
+        // signature on every read; it lives in its own field now.
+        new("Key", route.RouteKey.ToSignature()),
+        new("FriendlyKey", route.Key ?? ""),
+        new("Method", route.Method.Value),
+        new("UpstreamPath", route.UpstreamPath.Value),
+        new("Host", route.Host ?? ""),
+        new("ServiceId", route.ServiceId.Value.ToString()),
+        new("IsEnabled", route.IsEnabled.ToString()),
+        new("IsDraft", route.IsDraft.ToString()),
+        new("Priority", route.Priority.ToString()),
+        new("RouteIsCaseSensitive", route.RouteIsCaseSensitive.ToString()),
+        new("DownstreamTemplate", route.DownstreamTemplate?.Value ?? ""),
+        new("DownstreamMethod", route.DownstreamMethod?.Value ?? ""),
+        new("DownstreamHttpVersion", route.DownstreamHttpVersion ?? ""),
+        new("DownstreamHttpVersionPolicy", route.DownstreamHttpVersionPolicy ?? ""),
+        new("DangerousAcceptAnyServerCertificateValidator", route.DangerousAcceptAnyServerCertificateValidator.ToString()),
+        new("DelegatingHandlers", RedisSerializer.Serialize(route.DelegatingHandlers.ToList())),
+        new("HttpClientOptions", Serialize(route.HttpClientOptions, o => new HttpClientRecord(
+            o.AllowAutoRedirect,
+            o.MaxConnectionsPerServer,
+            o.PooledConnectionLifetimeSeconds,
+            o.UseCookieContainer,
+            o.UseProxy,
+            o.UseTracing))),
+        new("TimeoutSeconds", route.TimeoutSeconds?.ToString() ?? ""),
+        new("DownstreamTargets", RedisSerializer.Serialize(SerializeTargets(route.DownstreamTargets))),
+        // Every feature config is persisted. They were all missing, so a
+        // route came back from storage with nothing configured and the
+        // response that followed a create — built from the in-memory
+        // aggregate — disagreed with the next read. See #476.
+        new("AuthenticationOptions", Serialize(route.AuthenticationOptions, o => new AuthenticationRecord(o.Scheme, o.Provider, o.Properties))),
+        new("AuthorizationOptions", Serialize(route.AuthorizationOptions, o => new AuthorizationRecord(o.Policies, o.Scopes, o.Requirements))),
+        new("RateLimitOptions", Serialize(route.RateLimitOptions, o => new RateLimitRecord(o.Limit, o.Period, o.PeriodSeconds, o.ClientIdHeader, o.Whitelist))),
+        new("QoSOptions", Serialize(route.QoSOptions, o => new QoSRecord(o.TimeoutSeconds, o.RetryCount, o.UseCircuitBreaker, o.CircuitBreakerTimeoutSeconds, o.CircuitBreakerExceptionsAllowedBeforeBreaking))),
+        new("CacheOptions", Serialize(route.CacheOptions, o => new CacheRecord(o.TtlSeconds, o.Key, o.Region, o.HeaderNames))),
+        new("LoadBalancerOptions", Serialize(route.LoadBalancerOptions, o => new LoadBalancerRecord(o.Algorithm, o.Key))),
+        new("HeaderOptions", Serialize(route.HeaderOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
+        new("ClaimOptions", Serialize(route.ClaimOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
+        new("QueryOptions", Serialize(route.QueryOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
+        new("PluginBindings", RedisSerializer.Serialize(route.PluginBindings
+            .Select(b => new PluginBindingRecord(
+                b.PluginId.Value,
+                b.Required,
+                b.Configuration,
+                b.Activation.ToString()))
+            .ToList())),
+        new("CreatedAt", route.CreatedAt.ToString("O")),
+        new("UpdatedAt", route.UpdatedAt.ToString("O"))
+    ];
 
     public async Task MarkCapturedAsync(RouteId id, CancellationToken cancellationToken = default)
     {
@@ -239,6 +282,35 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         }
 
         // The Route is persisted under the new key, so the old claim is stale.
+        await ReleaseRouteKeyAsync(existing.Key, route.Id);
+    }
+
+    public async Task UpdateFencedAsync(
+        Route route,
+        FencedPluginWrite fence,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await GetAsync(route.Id, cancellationToken);
+
+        if (existing is null ||
+            string.Equals(existing.Key, route.Key, StringComparison.Ordinal))
+        {
+            await AddFencedAsync(route, fence, cancellationToken);
+            return;
+        }
+
+        await ClaimRouteKeyAsync(route);
+
+        try
+        {
+            await PersistFencedAsync(route, fence, cancellationToken);
+        }
+        catch
+        {
+            await ReleaseRouteKeyAsync(route.Key, route.Id);
+            throw;
+        }
+
         await ReleaseRouteKeyAsync(existing.Key, route.Id);
     }
 

@@ -18,6 +18,8 @@ public class CreateRouteCommandHandlerTests
 {
     private readonly Mock<IRouteRepository> _mockRouteRepository;
     private readonly Mock<IServiceRepository> _mockServiceRepository;
+    private readonly Mock<IPluginRepository> _mockPluginRepository = new();
+    private readonly IFencedDistributedLock _fencedLock = Mock.Of<IFencedDistributedLock>();
     private readonly Mock<IDomainEventDispatcher> _mockEventDispatcher;
     private readonly CreateRouteCommandHandler _handler;
 
@@ -26,7 +28,12 @@ public class CreateRouteCommandHandlerTests
         _mockRouteRepository = new Mock<IRouteRepository>();
         _mockServiceRepository = new Mock<IServiceRepository>();
         _mockEventDispatcher = new Mock<IDomainEventDispatcher>();
-        _handler = new CreateRouteCommandHandler(_mockRouteRepository.Object, _mockServiceRepository.Object, _mockEventDispatcher.Object);
+        _handler = new CreateRouteCommandHandler(
+            _mockRouteRepository.Object,
+            _mockServiceRepository.Object,
+            _mockPluginRepository.Object,
+            _fencedLock,
+            _mockEventDispatcher.Object);
     }
 
     [Fact]
@@ -176,6 +183,8 @@ public class ReplaceRouteCommandHandlerTests
 {
     private readonly Mock<IRouteRepository> _mockRouteRepository;
     private readonly Mock<IServiceRepository> _mockServiceRepository;
+    private readonly Mock<IPluginRepository> _mockPluginRepository = new();
+    private readonly IFencedDistributedLock _fencedLock = Mock.Of<IFencedDistributedLock>();
     private readonly Mock<IDomainEventDispatcher> _mockEventDispatcher;
     private readonly ReplaceRouteCommandHandler _handler;
 
@@ -187,6 +196,8 @@ public class ReplaceRouteCommandHandlerTests
         _handler = new ReplaceRouteCommandHandler(
             _mockRouteRepository.Object,
             _mockServiceRepository.Object,
+            _mockPluginRepository.Object,
+            _fencedLock,
             _mockEventDispatcher.Object);
     }
 
