@@ -169,7 +169,9 @@ public class SnapshotCompositionWorkflowTests
             DomainService? service = null,
             GlobalConfigAggregate? global = null,
             long currentRevision = 1,
-            long capturedRevision = 0)
+            long capturedRevision = 0,
+            Mock<ISnapshotRepository>? snapshotRepository = null,
+            IFencedDistributedLock? fencedLock = null)
     {
         route ??= ARoute(out _);
         service ??= DomainService.Create("orders");
@@ -186,7 +188,8 @@ public class SnapshotCompositionWorkflowTests
         services.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<DomainService> { service });
 
-        var snapshots = new Mock<ISnapshotRepository>();
+        snapshotRepository ??= new Mock<ISnapshotRepository>();
+        var snapshots = snapshotRepository;
 
         var ocelotBuilder = new Mock<IConfigurationBuilder>();
         ocelotBuilder.Setup(b => b.BuildConfiguration(
@@ -251,9 +254,103 @@ public class SnapshotCompositionWorkflowTests
             revision.Object,
             captureProvider.Object,
             ValidSnapshotValidator(),
-            FencedLock());
+            fencedLock ?? FencedLock());
 
         return (handler, snapshots, revision, routes, profile);
+    }
+
+    [Fact]
+    public async Task CancellationDuringLockAcquisitionPreventsSnapshotPersistence()
+    {
+        var locks = new Mock<IFencedDistributedLock>();
+        locks.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var snapshots = new Mock<ISnapshotRepository>();
+        var (handler, _, _, _, _) = BuildHandler(
+            ActiveCapture(),
+            snapshotRepository: snapshots,
+            fencedLock: locks.Object);
+
+        var act = () => handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        snapshots.Verify(repository => repository.AddFencedAsync(
+            It.IsAny<SnapshotAggregate>(),
+            It.IsAny<FencedPluginWrite>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CancellationAfterLockAcquisitionReleasesSnapshotLocks()
+    {
+        var released = new List<string>();
+        var locks = new Mock<IFencedDistributedLock>();
+        locks.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:test", null));
+        locks.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string _, CancellationToken __) => released.Add(resource))
+            .Returns(Task.CompletedTask);
+        var snapshots = new Mock<ISnapshotRepository>();
+        snapshots.Setup(repository => repository.AddFencedAsync(
+                It.IsAny<SnapshotAggregate>(),
+                It.IsAny<FencedPluginWrite>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var (handler, _, _, _, _) = BuildHandler(
+            ActiveCapture(),
+            snapshotRepository: snapshots,
+            fencedLock: locks.Object);
+
+        var act = () => handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        released.Should().Equal("plugin-reference:plugin-a");
+    }
+
+    [Fact]
+    public async Task ReleaseFailureDoesNotHideCancellation()
+    {
+        var locks = new Mock<IFencedDistributedLock>();
+        locks.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:test", null));
+        locks.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("release failed"));
+        var snapshots = new Mock<ISnapshotRepository>();
+        snapshots.Setup(repository => repository.AddFencedAsync(
+                It.IsAny<SnapshotAggregate>(),
+                It.IsAny<FencedPluginWrite>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var (handler, _, _, _, _) = BuildHandler(
+            ActiveCapture(),
+            snapshotRepository: snapshots,
+            fencedLock: locks.Object);
+
+        var act = () => handler.HandleAsync(new CreateSnapshotCommand("admin"));
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        locks.Verify(lockService => lockService.ReleaseAsync(
+            "plugin-reference:plugin-a",
+            "epoch:1:test",
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static Mock<IPluginRepository> PluginRepository()

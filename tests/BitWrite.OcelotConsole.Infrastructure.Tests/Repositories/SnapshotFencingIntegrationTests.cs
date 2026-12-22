@@ -248,6 +248,64 @@ public sealed class SnapshotFencingIntegrationTests : IAsyncLifetime
                 """{"manifest":true}"""));
 
     [Fact]
+    public async Task ConcurrentPluginMutationRejectsTheStaleSnapshotWriter()
+    {
+        var pluginId = PluginId.From(_firstPluginId);
+        var pluginRepository = new RedisPluginRepository(
+            _redis,
+            new FixedEnvironmentContext(_environment));
+        await _database.KeyDeleteAsync(RedisKeyHelper.Plugin(pluginId));
+        await pluginRepository.AddAsync(ValidPlugin(_firstPluginId));
+
+        var configuration = new Mock<IConfiguration>();
+        configuration.Setup(candidate => candidate["Fencing:Epoch"]).Returns("test");
+        var redisLock = new RedisDistributedLock(
+            _redis,
+            Mock.Of<ILogger<RedisDistributedLock>>(),
+            configuration.Object);
+        var resource = $"plugin-reference:{_firstPluginId}";
+        await _database.KeyDeleteAsync(RedisKeyHelper.DistributedLock(resource));
+        var staleLease = await redisLock.AcquireFencedAsync(
+            resource, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(2));
+        staleLease.Success.Should().BeTrue();
+
+        await _database.KeyDeleteAsync(RedisKeyHelper.DistributedLock(resource));
+        var currentLease = await redisLock.AcquireFencedAsync(
+            resource, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(2));
+        currentLease.Success.Should().BeTrue();
+
+        var expectedRevision = await _repository.GetConfigurationRevisionAsync();
+        var snapshotTask = _repository.AddFencedAsync(
+            NewSnapshot(),
+            new FencedPluginWrite(
+                [pluginId],
+                [staleLease.Token!],
+                [1],
+                [1],
+                expectedRevision));
+
+        var registration = await pluginRepository.GetAsync(pluginId);
+        registration!.ReplaceMetadata(registration.Metadata with { Description = "changed" });
+        var mutationSucceeded = await pluginRepository.TryUpdateFencedAsync(
+            registration, 1, currentLease.Token!);
+
+        mutationSucceeded.Should().BeTrue();
+        var act = () => snapshotTask;
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().BeOneOf(
+                "PLUGIN_FENCED_OUT",
+                "PLUGIN_REVISION_CONFLICT");
+        (await _repository.GetAsync(_version)).Should().BeNull();
+        (await _database.SortedSetScoreAsync(
+            RedisKeyHelper.IndexSnapshots(_environment), _version.Value.ToString()))
+            .Should().BeNull();
+
+        await redisLock.ReleaseAsync(resource, currentLease.Token!);
+        (await _database.StringGetAsync(
+            RedisKeyHelper.DistributedLock(resource))).IsNull.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ClonePreservesExactArtifactsAndValidatesSourcePluginLock()
     {
         var source = DomainSnapshot.Create(
