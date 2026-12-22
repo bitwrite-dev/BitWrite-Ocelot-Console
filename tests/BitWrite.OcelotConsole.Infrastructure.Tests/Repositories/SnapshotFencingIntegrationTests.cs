@@ -1,11 +1,17 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
+using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Infrastructure.Adapters;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using BitWrite.OcelotConsole.Infrastructure.Repositories;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 using Xunit;
 using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
@@ -21,11 +27,13 @@ public sealed class SnapshotFencingIntegrationTests : IAsyncLifetime
     private readonly string _firstPluginId = $"plugin-a-{Guid.NewGuid():N}";
     private readonly string _secondPluginId = $"plugin-z-{Guid.NewGuid():N}";
     private readonly SnapshotVersion _version = SnapshotVersion.From(Random.Shared.Next(1, int.MaxValue));
+    private readonly SnapshotVersion _cloneVersion;
     private readonly RedisSnapshotRepository _repository;
     private readonly IDatabase _database;
 
     public SnapshotFencingIntegrationTests()
     {
+        _cloneVersion = SnapshotVersion.From(_version.Value + 1);
         _database = _redis.GetDatabase();
         _repository = new RedisSnapshotRepository(
             _redis,
@@ -60,6 +68,7 @@ public sealed class SnapshotFencingIntegrationTests : IAsyncLifetime
         var keys = new List<RedisKey>
         {
             RedisKeyHelper.Snapshot(_version, _environment),
+            RedisKeyHelper.Snapshot(_cloneVersion, _environment),
             RedisKeyHelper.IndexSnapshots(_environment),
             RedisKeyHelper.ConfigurationRevision(_environment),
         };
@@ -237,6 +246,75 @@ public sealed class SnapshotFencingIntegrationTests : IAsyncLifetime
                 "{}",
                 """{"extensions":true}""",
                 """{"manifest":true}"""));
+
+    [Fact]
+    public async Task ClonePreservesExactArtifactsAndValidatesSourcePluginLock()
+    {
+        var source = DomainSnapshot.Create(
+            "{}",
+            ConfigurationHash.FromString(new string('a', 64)),
+            _version,
+            "tester",
+            artifacts: SnapshotArtifactSet.Create(
+                1,
+                "{}",
+                """{"extensions":true}""",
+                $$"""{"plugins":[{"pluginId":"{{_firstPluginId}}"}]}"""));
+        await _repository.AddAsync(source);
+
+        var pluginRepository = new RedisPluginRepository(
+            _redis,
+            new FixedEnvironmentContext(_environment));
+        await _database.KeyDeleteAsync(RedisKeyHelper.Plugin(PluginId.From(_firstPluginId)));
+        await pluginRepository.AddAsync(ValidPlugin(_firstPluginId));
+        await _database.KeyDeleteAsync(
+            RedisKeyHelper.DistributedLock($"plugin-reference:{_firstPluginId}"));
+
+        var configuration = new Mock<IConfiguration>();
+        configuration.Setup(candidate => candidate["Fencing:Epoch"]).Returns("test");
+        var redisLock = new RedisDistributedLock(
+            _redis,
+            Mock.Of<ILogger<RedisDistributedLock>>(),
+            configuration.Object);
+        var allocator = new Mock<ISnapshotVersionAllocator>();
+        allocator.Setup(candidate => candidate.AllocateNext()).Returns(_cloneVersion);
+        var events = new Mock<IDomainEventDispatcher>();
+        events.Setup(dispatcher => dispatcher.DispatchAsync(
+                It.IsAny<DomainEvent>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var handler = new CloneSnapshotCommandHandler(
+            _repository,
+            allocator.Object,
+            new PluginRepositoryAdapter(pluginRepository),
+            redisLock,
+            events.Object);
+
+        var response = await handler.HandleAsync(
+            new CloneSnapshotCommand(_version, "copy", "tester"));
+
+        response.Should().NotBeNull();
+        var cloned = await _repository.GetAsync(_cloneVersion);
+        cloned.Should().NotBeNull();
+        cloned!.Content.Should().Be(source.Content);
+        cloned.Artifacts!.AggregateHash.Should().Be(source.Artifacts!.AggregateHash);
+        cloned.Artifacts.ManifestJson.Content.Should().Be(source.Artifacts.ManifestJson.Content);
+        cloned.Artifacts.ExtensionsJson.Content.Should().Be(source.Artifacts.ExtensionsJson.Content);
+        (await _database.StringGetAsync(
+            RedisKeyHelper.DistributedLock($"plugin-reference:{_firstPluginId}"))).IsNull.Should().BeTrue();
+    }
+
+    private static Domain.Aggregates.Plugin.Plugin ValidPlugin(string id)
+    {
+        var plugin = Domain.Aggregates.Plugin.Plugin.Register(
+            PluginId.From(id),
+            new PluginRegistrationMetadata(
+                "1.0", id, "1.0.0", null, "BitWrite", null, null, null,
+                $"{id}.package", "sha256:test", PluginRegistrationGroup.ServiceRoute,
+                new PluginCompatibilityMetadata("1.0.0", ["net10.0"], ["20.0.0"]),
+                [], [], [], null));
+        plugin.AssignRegistrationIncarnation(1);
+        return plugin;
+    }
 
     private FencedPluginWrite Fence(
         long secondIncarnation = 1,

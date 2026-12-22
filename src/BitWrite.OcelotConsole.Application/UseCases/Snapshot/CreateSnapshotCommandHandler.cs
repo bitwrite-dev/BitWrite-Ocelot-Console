@@ -4,6 +4,7 @@ using BitWrite.OcelotConsole.Application.UseCases.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration;
 using BitWrite.OcelotConsole.Domain.Aggregates.Service;
 using BitWrite.OcelotConsole.Domain.Events;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -320,6 +321,7 @@ public class CreateSnapshotCommandHandler
                 lease.PluginIds,
                 requiredGroup: null,
                 cancellationToken);
+            ValidatePlanAgainstRegistrations(executionPlan, registrations);
             await _snapshotRepository.AddFencedAsync(
                 snapshot,
                 PluginFenceCoordinator.ToWrite(lease, registrations, capturedRevision.Value),
@@ -408,4 +410,27 @@ public class CreateSnapshotCommandHandler
 
         return features;
     }
+    private static void ValidatePlanAgainstRegistrations(
+        BitWrite.OcelotConsole.Gateway.Abstractions.PluginExecutionPlan plan,
+        IReadOnlyDictionary<string, BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin> registrations)
+    {
+        foreach (var entry in SnapshotManifestBuilder.LockPlugins(plan))
+        {
+            var registration = registrations[entry.PluginId];
+            if (!string.Equals(
+                    registration.Metadata.Version,
+                    entry.PackageVersion,
+                    StringComparison.Ordinal) ||
+                !string.Equals(
+                    registration.Metadata.PackageDigest,
+                    entry.ContentDigest,
+                    StringComparison.Ordinal))
+            {
+                throw new DomainException(
+                    $"Plugin '{entry.PluginId}' metadata changed after the execution plan was composed.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+        }
+    }
+
 }
