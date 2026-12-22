@@ -167,8 +167,20 @@ public class PublishSnapshotCommandHandler
             // 9. Mark snapshot as Published
             if (snapshot.Status != SnapshotStatus.Published)
             {
+                var expectedMetadataRevision = snapshot.MetadataRevision;
+                var expectedStatus = snapshot.Status.Value;
+                var expectedArtifactHash = snapshot.Artifacts?.AggregateHash.Value;
                 snapshot.Publish();
-                await _snapshotRepository.UpdateAsync(snapshot, cancellationToken);
+                if (!await _snapshotRepository.UpdateMetadataAsync(
+                        snapshot,
+                        expectedMetadataRevision,
+                        expectedStatus,
+                        expectedArtifactHash,
+                        cancellationToken))
+                {
+                    throw new InvalidOperationException(
+                        $"Snapshot {snapshot.Version.Value} changed while its publication status was being updated.");
+                }
             }
 
             // 10. Raise domain events only for a registration this call performed.

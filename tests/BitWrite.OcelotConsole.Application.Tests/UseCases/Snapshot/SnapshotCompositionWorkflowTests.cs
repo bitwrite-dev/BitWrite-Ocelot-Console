@@ -131,7 +131,7 @@ public class SnapshotCompositionWorkflowTests
         (await act.Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should().Contain("composition failed");
         snapshots.Invocations.Should().NotContain(invocation =>
-            invocation.Method.Name == nameof(ISnapshotRepository.AddAsync));
+            invocation.Method.Name == nameof(ISnapshotRepository.AddFencedAsync));
         revision.Verify(r => r.AcknowledgeAsync(
             It.IsAny<ConfigurationRevision>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -246,13 +246,51 @@ public class SnapshotCompositionWorkflowTests
             new IntegrityVerifierAdapter(),
             allocator.Object,
             Mock.Of<IDomainEventDispatcher>(),
-            Mock.Of<IPluginRepository>(),
+            PluginRepository().Object,
             profile.Object,
             revision.Object,
             captureProvider.Object,
-            ValidSnapshotValidator());
+            ValidSnapshotValidator(),
+            FencedLock());
 
         return (handler, snapshots, revision, routes, profile);
+    }
+
+    private static Mock<IPluginRepository> PluginRepository()
+    {
+        var repository = new Mock<IPluginRepository>();
+        repository.Setup(candidate => candidate.GetAsync(
+                It.IsAny<DomainPluginId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainPluginId id, CancellationToken _) =>
+                BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin.Reconstitute(
+                    id,
+                    new PluginRegistrationMetadata(
+                        "1.0", id.Value, "1.0.0", null, "BitWrite", null, null, null,
+                        $"{id.Value}.package", "sha256:abc", PluginRegistrationGroup.ServiceRoute,
+                        new PluginCompatibilityMetadata("1.0.0", ["net10.0"], ["20.0.0"]),
+                        [], [], [], null),
+                    DateTimeOffset.UtcNow,
+                    DateTimeOffset.UtcNow,
+                    1,
+                    1));
+        return repository;
+    }
+
+    private static IFencedDistributedLock FencedLock()
+    {
+        var fenced = new Mock<IFencedDistributedLock>();
+        fenced.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:test", null));
+        fenced.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        return fenced.Object;
     }
 
     private static DomainRoute ARoute(out ServiceId serviceId)
@@ -328,7 +366,7 @@ public class SnapshotCompositionWorkflowTests
 
     private static SnapshotAggregate Persisted(Mock<ISnapshotRepository> snapshots) =>
         (SnapshotAggregate)snapshots.Invocations
-            .Single(invocation => invocation.Method.Name == nameof(ISnapshotRepository.AddAsync))
+            .Single(invocation => invocation.Method.Name == nameof(ISnapshotRepository.AddFencedAsync))
             .Arguments[0]!;
 
     private sealed class IntegrityVerifierAdapter : ISnapshotIntegrityVerifier

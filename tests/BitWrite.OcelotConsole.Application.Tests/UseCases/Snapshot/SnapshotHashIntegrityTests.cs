@@ -145,12 +145,30 @@ public class SnapshotHashIntegrityTests
             Mock.Of<IPluginActivationProfileRepository>(),
             PendingRevisionStore(),
             CaptureProvider(PendingRevisionStore()),
-            ValidSnapshotValidator());
+            ValidSnapshotValidator(),
+            FencedLock());
+    }
+
+    private static IFencedDistributedLock FencedLock()
+    {
+        var fenced = new Mock<IFencedDistributedLock>();
+        fenced.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:test", null));
+        fenced.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        return fenced.Object;
     }
 
     private static SnapshotAggregate PersistedSnapshot(Mock<ISnapshotRepository> snapshots) =>
         (SnapshotAggregate)snapshots.Invocations
-            .Single(i => i.Method.Name == nameof(ISnapshotRepository.AddAsync))
+            .Single(i => i.Method.Name == nameof(ISnapshotRepository.AddFencedAsync))
             .Arguments[0]!;
 
     [Fact]

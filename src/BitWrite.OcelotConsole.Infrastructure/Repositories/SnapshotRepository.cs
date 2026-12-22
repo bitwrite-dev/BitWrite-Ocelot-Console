@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
@@ -16,6 +17,72 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true
     };
+
+    private const string AddFencedScript = """
+        local function keyType(key)
+          local result = redis.call('TYPE', key)
+          return result['ok']
+        end
+        local function validCounter(value)
+          if not value then return true end
+          if string.match(value, '^%d+$') == nil then return false end
+          if string.len(value) > 1 and string.sub(value, 1, 1) == '0' then return false end
+          if string.len(value) > 19 then return false end
+          if string.len(value) == 19 and value >= '9223372036854775807' then return false end
+          return true
+        end
+        if keyType(KEYS[1]) ~= 'none' and keyType(KEYS[1]) ~= 'string' then return -7 end
+        if keyType(KEYS[2]) ~= 'none' and keyType(KEYS[2]) ~= 'zset' then return -7 end
+        if keyType(KEYS[3]) ~= 'none' and keyType(KEYS[3]) ~= 'string' then return -7 end
+        local rawRevision = redis.call('GET', KEYS[3])
+        if not validCounter(rawRevision) then return -6 end
+        local currentRevision = 0
+        if rawRevision then currentRevision = tonumber(rawRevision) end
+        if currentRevision ~= tonumber(ARGV[2]) then return -8 end
+        local count = tonumber(ARGV[1])
+        for i = 1, count do
+          local lockKey = KEYS[3 + i * 2 - 1]
+          local registrationKey = KEYS[3 + i * 2]
+          local token = ARGV[3 + (i - 1) * 3]
+          local incarnation = ARGV[4 + (i - 1) * 3]
+          local registrationRevision = ARGV[5 + (i - 1) * 3]
+          if keyType(lockKey) ~= 'none' and keyType(lockKey) ~= 'string' then return -7 end
+          if keyType(registrationKey) ~= 'hash' then return -7 end
+          if redis.call('GET', lockKey) ~= token then return -3 end
+          local currentIncarnation = redis.call('HGET', registrationKey, 'RegistrationIncarnation')
+          local currentRegistrationRevision = redis.call('HGET', registrationKey, 'RegistrationRevision')
+          if not currentIncarnation or currentIncarnation ~= incarnation then return -4 end
+          if not currentRegistrationRevision or currentRegistrationRevision ~= registrationRevision then return -5 end
+        end
+        local payload = 2 + count * 3
+        redis.call('SET', KEYS[1], ARGV[payload + 1])
+        redis.call('ZADD', KEYS[2], ARGV[payload + 2], ARGV[payload + 3])
+        redis.call('INCR', KEYS[3])
+        return 1
+        """;
+
+    private const string UpdateMetadataScript = """
+        local function keyType(key)
+          local result = redis.call('TYPE', key)
+          return result['ok']
+        end
+        if keyType(KEYS[1]) ~= 'string' then return -7 end
+        local raw = redis.call('GET', KEYS[1])
+        if not raw then return 0 end
+        local ok, document = pcall(cjson.decode, raw)
+        if not ok then return -2 end
+        if document.id ~= ARGV[1] then return 0 end
+        local metadataRevision = tonumber(document.metadataRevision or 1)
+        if metadataRevision ~= tonumber(ARGV[2]) then return 0 end
+        if document.status ~= ARGV[3] then return 0 end
+        local aggregateHash = ''
+        if document.artifacts and document.artifacts.aggregateHash then
+          aggregateHash = document.artifacts.aggregateHash
+        end
+        if aggregateHash ~= ARGV[4] then return 0 end
+        redis.call('SET', KEYS[1], ARGV[5])
+        return 1
+        """;
 
     public RedisSnapshotRepository(IConnectionMultiplexer connectionMultiplexer, IEnvironmentContext environmentContext)
         : base(connectionMultiplexer, environmentContext)
@@ -57,7 +124,8 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
             string.IsNullOrWhiteSpace(document.Id)
                 ? throw new InvalidOperationException(
                     $"Snapshot {document.Version} in environment {Environment.Value} has no SnapshotId; data from earlier development versions is not migrated.")
-                : SnapshotId.From(document.Id));
+                : SnapshotId.From(document.Id),
+            document.MetadataRevision == 0 ? 1 : document.MetadataRevision);
     }
 
     public async Task<Snapshot?> GetLatestAsync(CancellationToken cancellationToken = default)
@@ -94,7 +162,141 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
     public async Task AddAsync(Snapshot snapshot, CancellationToken cancellationToken = default)
     {
         var key = RedisKeyHelper.Snapshot(snapshot.Version, Environment);
-        var document = new SnapshotDocument
+        var document = ToDocument(snapshot);
+
+        await StringSetAsync(key, JsonSerializer.Serialize(document, JsonOptions));
+        await SortedSetAddAsync(RedisKeyHelper.IndexSnapshots(Environment), snapshot.Version.Value.ToString(), snapshot.Version.Value);
+    }
+
+    public async Task AddFencedAsync(
+        Snapshot snapshot,
+        FencedPluginWrite fence,
+        CancellationToken cancellationToken = default)
+    {
+        if (fence.PluginIds.Count != fence.LockTokens.Count ||
+            fence.PluginIds.Count != fence.Incarnations.Count ||
+            fence.PluginIds.Count != fence.RegistrationRevisions.Count)
+        {
+            throw new DomainException(
+                "Snapshot Plugin fencing data is inconsistent.",
+                "PLUGIN_INVALID_PRECONDITION");
+        }
+
+        var keys = new List<RedisKey>
+        {
+            RedisKeyHelper.Snapshot(snapshot.Version, Environment),
+            RedisKeyHelper.IndexSnapshots(Environment),
+            ConfigurationRevisionKey,
+        };
+        foreach (var pluginId in fence.PluginIds)
+        {
+            keys.Add(RedisKeyHelper.DistributedLock($"plugin-reference:{pluginId.Value}"));
+            keys.Add(RedisKeyHelper.Plugin(pluginId));
+        }
+
+        var arguments = new List<RedisValue>
+        {
+            fence.PluginIds.Count,
+            fence.ExpectedConfigurationRevision,
+        };
+        for (var index = 0; index < fence.PluginIds.Count; index++)
+        {
+            arguments.Add(fence.LockTokens[index]);
+            arguments.Add(fence.Incarnations[index]);
+            arguments.Add(fence.RegistrationRevisions[index]);
+        }
+
+        arguments.Add(JsonSerializer.Serialize(ToDocument(snapshot), JsonOptions));
+        arguments.Add(snapshot.Version.Value);
+        arguments.Add(snapshot.Version.Value.ToString());
+
+        var result = await Database.ScriptEvaluateAsync(
+            AddFencedScript,
+            keys.ToArray(),
+            arguments.ToArray());
+
+        switch ((long)result)
+        {
+            case 1:
+                return;
+            case -3:
+                throw new DomainException(
+                    "The Plugin fencing token is no longer current.",
+                    "PLUGIN_FENCED_OUT");
+            case -4:
+                throw new DomainException(
+                    "The Plugin registration incarnation is no longer current.",
+                    "PLUGIN_INCARNATION_CONFLICT");
+            case -5:
+                throw new DomainException(
+                    "The Plugin registration revision is no longer current.",
+                    "PLUGIN_REVISION_CONFLICT");
+            case -6:
+                throw new DomainException(
+                    "The Environment configuration revision is not a valid incrementable Redis integer.",
+                    "PLUGIN_REGISTRATION_COUNTER_INVALID");
+            case -7:
+                throw new DomainException(
+                    "Snapshot storage contains an invalid key type.",
+                    "SNAPSHOT_INVALID_STATE");
+            case -8:
+                throw new DomainException(
+                    "The Environment configuration revision is no longer current.",
+                    "PLUGIN_REVISION_CONFLICT");
+            default:
+                throw new DomainException(
+                    "The Snapshot could not be persisted.",
+                    "SNAPSHOT_PERSISTENCE_FAILED");
+        }
+    }
+
+    public async Task<long> GetConfigurationRevisionAsync(CancellationToken cancellationToken = default)
+    {
+        var revision = await base.GetConfigurationRevisionAsync();
+        return revision.Value;
+    }
+
+    public async Task<bool> UpdateMetadataAsync(
+        Snapshot snapshot,
+        long expectedMetadataRevision,
+        string expectedStatus,
+        string? expectedArtifactAggregateHash,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Database.ScriptEvaluateAsync(
+            UpdateMetadataScript,
+            [RedisKeyHelper.Snapshot(snapshot.Version, Environment)],
+            [
+                snapshot.Id.Value.ToString(),
+                expectedMetadataRevision,
+                expectedStatus,
+                expectedArtifactAggregateHash ?? string.Empty,
+                JsonSerializer.Serialize(ToDocument(snapshot), JsonOptions),
+            ]);
+
+        return (long)result switch
+        {
+            1 => true,
+            0 => false,
+            -2 => throw new DomainException(
+                "The stored Snapshot document is not readable.",
+                "SNAPSHOT_INVALID_STATE"),
+            -7 => throw new DomainException(
+                "Snapshot storage contains an invalid key type.",
+                "SNAPSHOT_INVALID_STATE"),
+            _ => throw new DomainException(
+                "The Snapshot metadata could not be updated.",
+                "SNAPSHOT_PERSISTENCE_FAILED"),
+        };
+    }
+
+    public async Task UpdateAsync(Snapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        await AddAsync(snapshot, cancellationToken);
+    }
+
+    private static SnapshotDocument ToDocument(Snapshot snapshot) =>
+        new()
         {
             Id = snapshot.Id.Value.ToString(),
             Version = snapshot.Version.Value,
@@ -105,9 +307,7 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
             CreatedAt = snapshot.CreatedAt,
             PublishedAt = snapshot.PublishedAt,
             ArchivedAt = snapshot.ArchivedAt,
-            // Without this the rules were computed, attached to the aggregate, and
-            // lost on the way to storage — so a snapshot read back showed no
-            // validation at all, which is what the column has always displayed.
+            MetadataRevision = snapshot.MetadataRevision,
             Artifacts = snapshot.Artifacts is null
                 ? null
                 : new SnapshotArtifactsDocument
@@ -125,17 +325,8 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
                     IsValid = result.IsValid,
                     Message = result.Message,
                 })
-                .ToList()
+                .ToList(),
         };
-
-        await StringSetAsync(key, JsonSerializer.Serialize(document, JsonOptions));
-        await SortedSetAddAsync(RedisKeyHelper.IndexSnapshots(Environment), snapshot.Version.Value.ToString(), snapshot.Version.Value);
-    }
-
-    public async Task UpdateAsync(Snapshot snapshot, CancellationToken cancellationToken = default)
-    {
-        await AddAsync(snapshot, cancellationToken);
-    }
 
     private sealed class SnapshotDocument
     {
@@ -148,6 +339,7 @@ public class RedisSnapshotRepository : RedisRepositoryBase, ISnapshotRepository
         public DateTimeOffset CreatedAt { get; set; }
         public DateTimeOffset? PublishedAt { get; set; }
         public DateTimeOffset? ArchivedAt { get; set; }
+        public long MetadataRevision { get; set; } = 1;
         /// <summary>
         /// The rules run when the snapshot was sealed. Absent on documents written
         /// before this field existed, which deserializes as an empty list.

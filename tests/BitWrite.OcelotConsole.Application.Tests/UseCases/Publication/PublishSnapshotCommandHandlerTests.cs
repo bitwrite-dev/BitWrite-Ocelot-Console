@@ -37,8 +37,13 @@ public class PublishSnapshotCommandHandlerTests
             "dashboard");
         _snapshots.Setup(repository => repository.GetAsync(SnapshotVersion.From(2), It.IsAny<CancellationToken>()))
             .ReturnsAsync(snapshot);
-        _snapshots.Setup(repository => repository.UpdateAsync(snapshot, It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        _snapshots.Setup(repository => repository.UpdateMetadataAsync(
+                snapshot,
+                It.IsAny<long>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         _publications.Setup(repository => repository.RegisterCurrentAsync(
                 It.IsAny<DomainPublication>(),
                 It.IsAny<CancellationToken>()))
@@ -198,8 +203,13 @@ public class PublishSnapshotCommandHandlerTests
 
         _snapshots.Setup(repository => repository.GetAsync(SnapshotVersion.From(2), It.IsAny<CancellationToken>()))
             .ReturnsAsync(snapshot);
-        _snapshots.Setup(repository => repository.UpdateAsync(snapshot, It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        _snapshots.Setup(repository => repository.UpdateMetadataAsync(
+                snapshot,
+                It.IsAny<long>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         _publications.Setup(repository => repository.RegisterCurrentAsync(
                 It.IsAny<DomainPublication>(),
                 It.IsAny<CancellationToken>()))

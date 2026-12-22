@@ -24,6 +24,7 @@ public class Snapshot
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
     public DateTimeOffset? ArchivedAt { get; private set; }
+    public long MetadataRevision { get; private set; } = 1;
 
     /// <summary>
     /// The immutable three-artifact release, when this Snapshot was sealed with
@@ -65,7 +66,8 @@ public class Snapshot
             Content = content,
             CreatedBy = createdBy.Trim(),
             CreatedAt = DateTimeOffset.UtcNow,
-            Artifacts = artifacts
+            Artifacts = artifacts,
+            MetadataRevision = 1
         };
 
         if (validationResults != null)
@@ -103,7 +105,8 @@ public class Snapshot
         DateTimeOffset? archivedAt = null,
         IReadOnlyList<ValidationResult>? validationResults = null,
         SnapshotArtifactSet? artifacts = null,
-        SnapshotId? id = null)
+        SnapshotId? id = null,
+        long metadataRevision = 1)
     {
         if (string.IsNullOrWhiteSpace(content))
             throw new DomainException("Snapshot content cannot be empty", "EMPTY_SNAPSHOT_CONTENT");
@@ -124,7 +127,8 @@ public class Snapshot
             CreatedAt = createdAt,
             PublishedAt = publishedAt,
             ArchivedAt = archivedAt,
-            Artifacts = artifacts
+            Artifacts = artifacts,
+            MetadataRevision = metadataRevision
         };
 
         if (validationResults is not null)
@@ -184,6 +188,7 @@ public class Snapshot
 
         Status = SnapshotStatus.Published;
         PublishedAt = DateTimeOffset.UtcNow;
+        MetadataRevision++;
 
         AddDomainEvent(new SnapshotPublished(Version));
     }
@@ -198,6 +203,7 @@ public class Snapshot
 
         Status = SnapshotStatus.Archived;
         ArchivedAt = DateTimeOffset.UtcNow;
+        MetadataRevision++;
 
         AddDomainEvent(new SnapshotArchived(Version));
     }

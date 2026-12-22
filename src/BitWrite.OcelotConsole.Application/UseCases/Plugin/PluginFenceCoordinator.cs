@@ -82,7 +82,7 @@ internal static class PluginFenceCoordinator
     internal static async Task<IReadOnlyDictionary<string, DomainPlugin>> CaptureRegistrationsAsync(
         IPluginRepository plugins,
         IEnumerable<PluginId> pluginIds,
-        PluginRegistrationGroup requiredGroup,
+        PluginRegistrationGroup? requiredGroup,
         CancellationToken cancellationToken)
     {
         var captured = new Dictionary<string, DomainPlugin>(StringComparer.Ordinal);
@@ -92,10 +92,10 @@ internal static class PluginFenceCoordinator
                 ?? throw new DomainException(
                     $"Plugin '{pluginId.Value}' is not registered.",
                     "PLUGIN_NOT_REGISTERED");
-            if (plugin.Metadata.Group != requiredGroup)
+            if (requiredGroup is { } group && plugin.Metadata.Group != group)
             {
                 throw new DomainException(
-                    $"Plugin '{pluginId.Value}' is not a {requiredGroup} Plugin.",
+                    $"Plugin '{pluginId.Value}' is not a {group} Plugin.",
                     "PLUGIN_BINDING_GROUP_INVALID");
             }
 
