@@ -10,8 +10,14 @@ Management API client for BitWrite Ocelot Console.
 ## Contents
 
 - `OcelotConsoleClient` for the Management API.
-- Typed clients for gateways, routes, services, and snapshots.
+- Typed clients for gateways, routes, services, snapshots, and Plugins.
+- `IPluginsClient` for the Plugin catalog, registrations, Environment settings,
+  Service/Route bindings and observations.
 - JWT authentication support and dependency-injection registration.
+
+Plugin registration and settings writes accept the persisted lifecycle or
+settings revision and send it as `If-Match`; a stale precondition is rejected by
+the API rather than silently overwriting a newer value.
 
 ## Install
 
