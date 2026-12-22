@@ -2,6 +2,8 @@ using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Events;
+using BitWrite.OcelotConsole.Domain.Exceptions;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using Microsoft.Extensions.Logging;
 using DomainRoute = BitWrite.OcelotConsole.Domain.Aggregates.Route.Route;
 
@@ -59,45 +61,85 @@ public class ReplaceRouteCommandHandler
                 throw new InvalidOperationException($"Service {command.ServiceId} not found");
         }
 
-        var affectedPluginIds = route.PluginBindings
+        var requiredPluginIds = RequiredPluginIds(route, command);
+        for (var attempt = 1; attempt <= MaxLockSetAttempts; attempt++)
+        {
+            if (requiredPluginIds.Length == 0)
+            {
+                var current = await _routeRepository.GetAsync(command.Id, cancellationToken);
+                if (current == null)
+                    return null;
+
+                var recomputed = RequiredPluginIds(current, command);
+                if (recomputed.Length != 0)
+                {
+                    requiredPluginIds = recomputed;
+                    continue;
+                }
+
+                ApplyReplace(current, command);
+                await _routeRepository.UpdateAsync(current, cancellationToken);
+                await PublishAsync(current, command.InitiatedBy, cancellationToken);
+                return RouteResponseMapper.Map(current);
+            }
+
+            var lease = await PluginFenceCoordinator.AcquireAsync(
+                _fencedLock, requiredPluginIds, cancellationToken, _logger);
+            try
+            {
+                var configurationRevision = await _routeRepository.GetConfigurationRevisionAsync(cancellationToken);
+                var current = await _routeRepository.GetAsync(command.Id, cancellationToken);
+                if (current == null)
+                    return null;
+
+                var recomputed = RequiredPluginIds(current, command);
+                if (!lease.PluginIds.Select(id => id.Value)
+                        .SequenceEqual(recomputed.Select(id => id.Value)))
+                {
+                    requiredPluginIds = recomputed;
+                    if (attempt == MaxLockSetAttempts)
+                    {
+                        throw new DomainException(
+                            "Route Plugin bindings changed repeatedly while locks were being acquired.",
+                            "PLUGIN_REVISION_CONFLICT");
+                    }
+
+                    continue;
+                }
+
+                var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(
+                    _plugins,
+                    lease.PluginIds,
+                    PluginRegistrationGroup.ServiceRoute,
+                    cancellationToken);
+                ApplyReplace(current, command);
+                await _routeRepository.UpdateFencedAsync(
+                    current,
+                    PluginFenceCoordinator.ToWrite(lease, registrations, configurationRevision),
+                    cancellationToken);
+                await PublishAsync(current, command.InitiatedBy, cancellationToken);
+                return RouteResponseMapper.Map(current);
+            }
+            finally
+            {
+                await PluginFenceCoordinator.ReleaseAsync(_fencedLock, lease.HeldLocks, _logger);
+            }
+        }
+
+        throw new DomainException(
+            "Route Plugin bindings changed repeatedly while locks were being acquired.",
+            "PLUGIN_REVISION_CONFLICT");
+    }
+
+    private const int MaxLockSetAttempts = 3;
+
+    private static PluginId[] RequiredPluginIds(DomainRoute route, ReplaceRouteCommand command) =>
+        route.PluginBindings
             .Select(binding => binding.PluginId)
             .Concat((command.PluginBindings ?? []).Select(binding => binding.PluginId))
+            .DistinctBy(id => id.Value, StringComparer.Ordinal)
+            .OrderBy(id => id.Value, StringComparer.Ordinal)
             .ToArray();
-        if (affectedPluginIds.Length == 0)
-        {
-            ApplyReplace(route, command);
-            await _routeRepository.UpdateAsync(route, cancellationToken);
-            await PublishAsync(route, command.InitiatedBy, cancellationToken);
-            return RouteResponseMapper.Map(route);
-        }
-
-        var lease = await PluginFenceCoordinator.AcquireAsync(
-            _fencedLock, affectedPluginIds, cancellationToken);
-        try
-        {
-            var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(
-                _plugins,
-                lease.PluginIds,
-                PluginRegistrationGroup.ServiceRoute,
-                cancellationToken);
-            var current = await _routeRepository.GetAsync(command.Id, cancellationToken);
-            if (current == null)
-                return null;
-
-            ApplyReplace(current, command);
-            var configurationRevision = await _routeRepository.GetConfigurationRevisionAsync(cancellationToken);
-            await _routeRepository.UpdateFencedAsync(
-                current,
-                PluginFenceCoordinator.ToWrite(lease, registrations, configurationRevision),
-                cancellationToken);
-            await PublishAsync(current, command.InitiatedBy, cancellationToken);
-            return RouteResponseMapper.Map(current);
-        }
-        finally
-        {
-            await PluginFenceCoordinator.ReleaseAsync(_fencedLock, lease.HeldLocks, _logger);
-        }
-    }
 
     private static void ApplyReplace(DomainRoute route, ReplaceRouteCommand command) =>
         route.Replace(

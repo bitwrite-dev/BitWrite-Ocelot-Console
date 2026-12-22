@@ -112,6 +112,52 @@ public sealed class PluginBindingFencingApplicationTests
     }
 
     [Fact]
+    public async Task CoordinatorLogsCleanupFailureDuringPartialAcquisitionAndReleasesRemainingLocks()
+    {
+        var released = new List<string>();
+        var logger = new Mock<ILogger>();
+        var locks = new Mock<IFencedDistributedLock>();
+        locks.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string resource, TimeSpan _, TimeSpan? __, CancellationToken ___) =>
+                resource == "plugin-reference:plugin-c"
+                    ? new FencedLockResult(false, null, "timeout")
+                    : new FencedLockResult(true, $"epoch:1:{resource}", null));
+        locks.Setup(lockService => lockService.ReleaseAsync(
+                "plugin-reference:plugin-b",
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("release failed"));
+        locks.Setup(lockService => lockService.ReleaseAsync(
+                "plugin-reference:plugin-a",
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string _, CancellationToken __) => released.Add(resource))
+            .Returns(Task.CompletedTask);
+
+        var act = () => PluginFenceCoordinator.AcquireAsync(
+            locks.Object,
+            [DomainPluginId.From("plugin-c"), DomainPluginId.From("plugin-b"), DomainPluginId.From("plugin-a")],
+            CancellationToken.None,
+            logger.Object);
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_LOCK_UNAVAILABLE");
+        released.Should().Equal("plugin-reference:plugin-a");
+        logger.Verify(
+            log => log.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    [Fact]
     public async Task ServiceBindingHandlerPassesFenceAndReleasesLock()
     {
         var services = new Mock<IServiceRepository>();
@@ -176,6 +222,32 @@ public sealed class PluginBindingFencingApplicationTests
 
         (await act.Should().ThrowAsync<DomainException>())
             .Which.ErrorCode.Should().Be("PLUGIN_REVISION_CONFLICT");
+        released.Should().Equal("plugin-reference:plugin-a");
+    }
+
+    [Fact]
+    public async Task RemoveServiceBindingFailsClosedWhenRegistrationIsMissing()
+    {
+        var services = new Mock<IServiceRepository>();
+        var plugins = new Mock<IPluginRepository>();
+        plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainPlugin?)null);
+        var catalog = new Mock<IConfigurationPluginCatalog>();
+        var (locks, _, released) = LockMock();
+        var handler = new ServicePluginBindingCommandHandler(
+            services.Object, plugins.Object, catalog.Object, locks.Object);
+
+        var act = () => handler.HandleAsync(new RemoveServicePluginBindingCommand(
+            ServiceId.New(), DomainPluginId.From("plugin-a")));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_NOT_REGISTERED");
+        services.Verify(repository => repository.UpdateFencedAsync(
+            It.IsAny<DomainService>(),
+            It.IsAny<FencedPluginWrite>(),
+            It.IsAny<CancellationToken>()), Times.Never);
         released.Should().Equal("plugin-reference:plugin-a");
     }
 

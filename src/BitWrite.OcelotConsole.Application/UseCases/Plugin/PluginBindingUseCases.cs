@@ -76,7 +76,7 @@ public sealed class ServicePluginBindingCommandHandler
         CancellationToken cancellationToken = default)
     {
         var lease = await PluginFenceCoordinator.AcquireAsync(
-            _fencedLock, [command.PluginId], cancellationToken);
+            _fencedLock, [command.PluginId], cancellationToken, _logger);
 
         try
         {
@@ -120,7 +120,7 @@ public sealed class ServicePluginBindingCommandHandler
         CancellationToken cancellationToken = default)
     {
         var lease = await PluginFenceCoordinator.AcquireAsync(
-            _fencedLock, [command.PluginId], cancellationToken);
+            _fencedLock, [command.PluginId], cancellationToken, _logger);
 
         try
         {
@@ -231,7 +231,7 @@ public sealed class RoutePluginBindingCommandHandler
         CancellationToken cancellationToken = default)
     {
         var lease = await PluginFenceCoordinator.AcquireAsync(
-            _fencedLock, [command.PluginId], cancellationToken);
+            _fencedLock, [command.PluginId], cancellationToken, _logger);
 
         try
         {
@@ -302,7 +302,7 @@ public sealed class RoutePluginBindingCommandHandler
         CancellationToken cancellationToken = default)
     {
         var lease = await PluginFenceCoordinator.AcquireAsync(
-            _fencedLock, [command.PluginId], cancellationToken);
+            _fencedLock, [command.PluginId], cancellationToken, _logger);
 
         try
         {

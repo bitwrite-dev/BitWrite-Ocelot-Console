@@ -54,7 +54,7 @@ public class CreateRouteCommandHandler
         }
 
         var lease = await PluginFenceCoordinator.AcquireAsync(
-            _fencedLock, affectedPluginIds, cancellationToken);
+            _fencedLock, affectedPluginIds, cancellationToken, _logger);
         try
         {
             var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(

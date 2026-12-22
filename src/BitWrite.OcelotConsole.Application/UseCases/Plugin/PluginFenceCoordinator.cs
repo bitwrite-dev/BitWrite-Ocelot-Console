@@ -18,7 +18,8 @@ internal static class PluginFenceCoordinator
     internal static async Task<Lease> AcquireAsync(
         IFencedDistributedLock locks,
         IEnumerable<PluginId> pluginIds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ILogger? logger = null)
     {
         var orderedPluginIds = pluginIds
             .DistinctBy(id => id.Value, StringComparer.Ordinal)
@@ -50,7 +51,7 @@ internal static class PluginFenceCoordinator
         }
         catch
         {
-            await ReleaseAsync(locks, heldLocks, null);
+            await ReleaseAsync(locks, heldLocks, logger);
             throw;
         }
     }
