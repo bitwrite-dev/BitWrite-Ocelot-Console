@@ -61,6 +61,25 @@ public class OcelotConsoleClient : IDisposable
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<T> DeleteAsync<T>(string endpoint, CancellationToken cancellationToken = default)
+    {
+        var request = await CreateAuthenticatedRequestAsync(HttpMethod.Delete, endpoint, cancellationToken);
+        var response = await _httpClient.SendAsync(request, cancellationToken);
+        return await HandleResponseAsync<T>(response, cancellationToken);
+    }
+
+    public async Task<T> DeleteAsync<T>(
+        string endpoint,
+        string headerName,
+        string headerValue,
+        CancellationToken cancellationToken = default)
+    {
+        var request = await CreateAuthenticatedRequestAsync(HttpMethod.Delete, endpoint, cancellationToken);
+        request.Headers.TryAddWithoutValidation(headerName, headerValue);
+        var response = await _httpClient.SendAsync(request, cancellationToken);
+        return await HandleResponseAsync<T>(response, cancellationToken);
+    }
+
     public async Task<T> PatchAsync<T, TRequest>(string endpoint, TRequest request, CancellationToken cancellationToken = default)
     {
         var httpRequest = await CreateAuthenticatedRequestAsync(HttpMethod.Patch, endpoint, cancellationToken);
@@ -81,6 +100,32 @@ public class OcelotConsoleClient : IDisposable
         httpRequest.Content = CreateJsonContent(request);
         var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         return await HandleResponseAsync<T>(response, cancellationToken);
+    }
+
+    public async Task<T> PutAsync<T, TRequest>(
+        string endpoint,
+        TRequest request,
+        string headerName,
+        string headerValue,
+        CancellationToken cancellationToken = default)
+    {
+        var httpRequest = await CreateAuthenticatedRequestAsync(HttpMethod.Put, endpoint, cancellationToken);
+        httpRequest.Headers.TryAddWithoutValidation(headerName, headerValue);
+        httpRequest.Content = CreateJsonContent(request);
+        var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+        return await HandleResponseAsync<T>(response, cancellationToken);
+    }
+
+    public async Task DeleteAsync(
+        string endpoint,
+        string headerName,
+        string headerValue,
+        CancellationToken cancellationToken = default)
+    {
+        var request = await CreateAuthenticatedRequestAsync(HttpMethod.Delete, endpoint, cancellationToken);
+        request.Headers.TryAddWithoutValidation(headerName, headerValue);
+        var response = await _httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
     }
 
     private async Task<HttpRequestMessage> CreateAuthenticatedRequestAsync(HttpMethod method, string endpoint, CancellationToken cancellationToken)

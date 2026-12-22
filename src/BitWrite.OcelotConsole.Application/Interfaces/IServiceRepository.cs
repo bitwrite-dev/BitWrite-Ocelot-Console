@@ -9,6 +9,8 @@ public interface IServiceRepository
     Task<List<Service>> GetAllAsync(CancellationToken cancellationToken = default);
     Task AddAsync(Service service, CancellationToken cancellationToken = default);
     Task UpdateAsync(Service service, CancellationToken cancellationToken = default);
+    Task UpdateFencedAsync(Service service, FencedPluginWrite fence, CancellationToken cancellationToken = default);
+    Task<long> GetConfigurationRevisionAsync(CancellationToken cancellationToken = default);
     Task DeleteAsync(ServiceId id, CancellationToken cancellationToken = default);
 
     /// <summary>

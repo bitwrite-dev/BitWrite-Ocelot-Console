@@ -4,10 +4,12 @@ using BitWrite.OcelotConsole.Application.UseCases.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration;
 using BitWrite.OcelotConsole.Domain.Aggregates.Service;
 using BitWrite.OcelotConsole.Domain.Events;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
+using Microsoft.Extensions.Logging;
 using DomainDownstreamTarget = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.DownstreamTarget;
 using DomainGlobalConfig = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
 using DomainRoute = BitWrite.OcelotConsole.Domain.Aggregates.Route.Route;
@@ -38,6 +40,8 @@ public class CreateSnapshotCommandHandler
     private readonly IConfigurationRevisionStore _revisionStore;
     private readonly IPluginExecutionConfigurationCaptureProvider _captureProvider;
     private readonly ISnapshotValidator _snapshotValidator;
+    private readonly IFencedDistributedLock _fencedLock;
+    private readonly ILogger<CreateSnapshotCommandHandler>? _logger;
 
     public CreateSnapshotCommandHandler(
         IGlobalConfigurationRepository globalConfigRepository,
@@ -57,7 +61,9 @@ public class CreateSnapshotCommandHandler
         IPluginActivationProfileRepository activationProfileRepository,
         IConfigurationRevisionStore revisionStore,
         IPluginExecutionConfigurationCaptureProvider captureProvider,
-        ISnapshotValidator snapshotValidator)
+        ISnapshotValidator snapshotValidator,
+        IFencedDistributedLock fencedLock,
+        ILogger<CreateSnapshotCommandHandler>? logger = null)
     {
         _globalConfigRepository = globalConfigRepository;
         _routeRepository = routeRepository;
@@ -77,6 +83,8 @@ public class CreateSnapshotCommandHandler
         _revisionStore = revisionStore;
         _captureProvider = captureProvider;
         _snapshotValidator = snapshotValidator;
+        _fencedLock = fencedLock;
+        _logger = logger;
     }
 
     public async Task<SnapshotVersion> HandleAsync(CreateSnapshotCommand command, CancellationToken cancellationToken = default)
@@ -300,8 +308,29 @@ public class CreateSnapshotCommandHandler
             throw new InvalidOperationException($"Snapshot validation failed: {details}");
         }
 
-        // 7. Persist Snapshot
-        await _snapshotRepository.AddAsync(snapshot, cancellationToken);
+        // 7. Persist Snapshot under every Plugin lock in the execution plan.
+        var snapshotPluginIds = SnapshotManifestBuilder.LockPlugins(executionPlan)
+            .Select(entry => PluginId.From(entry.PluginId))
+            .ToArray();
+        var lease = await PluginFenceCoordinator.AcquireAsync(
+            _fencedLock, snapshotPluginIds, cancellationToken, _logger);
+        try
+        {
+            var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(
+                _pluginRepository,
+                lease.PluginIds,
+                requiredGroup: null,
+                cancellationToken);
+            ValidatePlanAgainstRegistrations(executionPlan, registrations);
+            await _snapshotRepository.AddFencedAsync(
+                snapshot,
+                PluginFenceCoordinator.ToWrite(lease, registrations, capturedRevision.Value),
+                cancellationToken);
+        }
+        finally
+        {
+            await PluginFenceCoordinator.ReleaseAsync(_fencedLock, lease.HeldLocks, _logger);
+        }
 
         // 7.5 Clear the pending-capture flag on everything the snapshot sealed.
         //
@@ -381,4 +410,27 @@ public class CreateSnapshotCommandHandler
 
         return features;
     }
+    private static void ValidatePlanAgainstRegistrations(
+        BitWrite.OcelotConsole.Gateway.Abstractions.PluginExecutionPlan plan,
+        IReadOnlyDictionary<string, BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin> registrations)
+    {
+        foreach (var entry in SnapshotManifestBuilder.LockPlugins(plan))
+        {
+            var registration = registrations[entry.PluginId];
+            if (!string.Equals(
+                    registration.Metadata.Version,
+                    entry.PackageVersion,
+                    StringComparison.Ordinal) ||
+                !string.Equals(
+                    registration.Metadata.PackageDigest,
+                    entry.ContentDigest,
+                    StringComparison.Ordinal))
+            {
+                throw new DomainException(
+                    $"Plugin '{entry.PluginId}' metadata changed after the execution plan was composed.",
+                    "PLUGIN_REVISION_CONFLICT");
+            }
+        }
+    }
+
 }

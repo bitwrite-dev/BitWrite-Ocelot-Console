@@ -1,8 +1,10 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Application.UseCases.Route;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using Microsoft.Extensions.Logging;
 using DomainRoute = BitWrite.OcelotConsole.Domain.Aggregates.Route.Route;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Route;
@@ -11,27 +13,72 @@ public class CreateRouteCommandHandler
 {
     private readonly IRouteRepository _routeRepository;
     private readonly IServiceRepository _serviceRepository;
+    private readonly IPluginRepository _plugins;
+    private readonly IFencedDistributedLock _fencedLock;
     private readonly IDomainEventDispatcher _eventDispatcher;
+    private readonly ILogger<CreateRouteCommandHandler>? _logger;
 
     public CreateRouteCommandHandler(
         IRouteRepository routeRepository,
         IServiceRepository serviceRepository,
-        IDomainEventDispatcher eventDispatcher)
+        IPluginRepository plugins,
+        IFencedDistributedLock fencedLock,
+        IDomainEventDispatcher eventDispatcher,
+        ILogger<CreateRouteCommandHandler>? logger = null)
     {
         _routeRepository = routeRepository;
         _serviceRepository = serviceRepository;
+        _plugins = plugins;
+        _fencedLock = fencedLock;
         _eventDispatcher = eventDispatcher;
+        _logger = logger;
     }
 
     public async Task<RouteResponse> HandleAsync(CreateRouteCommand command, CancellationToken cancellationToken = default)
     {
-        // Validate service exists
         var service = await _serviceRepository.GetAsync(command.ServiceId, cancellationToken);
         if (service == null)
         {
             throw new InvalidOperationException($"Service {command.ServiceId} not found");
         }
 
+        var affectedPluginIds = (command.PluginBindings ?? [])
+            .Select(binding => binding.PluginId)
+            .ToArray();
+        if (affectedPluginIds.Length == 0)
+        {
+            var route = BuildRoute(command);
+            await _routeRepository.AddAsync(route, cancellationToken);
+            await PublishAsync(route, command.InitiatedBy, cancellationToken);
+            return RouteResponseMapper.Map(route);
+        }
+
+        var lease = await PluginFenceCoordinator.AcquireAsync(
+            _fencedLock, affectedPluginIds, cancellationToken, _logger);
+        try
+        {
+            var registrations = await PluginFenceCoordinator.CaptureRegistrationsAsync(
+                _plugins,
+                lease.PluginIds,
+                PluginRegistrationGroup.ServiceRoute,
+                cancellationToken);
+            var route = BuildRoute(command);
+            var configurationRevision = await _routeRepository.GetConfigurationRevisionAsync(cancellationToken);
+            await _routeRepository.AddFencedAsync(
+                route,
+                PluginFenceCoordinator.ToWrite(lease, registrations, configurationRevision),
+                cancellationToken);
+            await PublishAsync(route, command.InitiatedBy, cancellationToken);
+            return RouteResponseMapper.Map(route);
+        }
+        finally
+        {
+            await PluginFenceCoordinator.ReleaseAsync(_fencedLock, lease.HeldLocks, _logger);
+        }
+    }
+
+    private static DomainRoute BuildRoute(CreateRouteCommand command)
+    {
         // Create Route aggregate
         var route = DomainRoute.Create(
             command.Method,
@@ -56,27 +103,25 @@ public class CreateRouteCommandHandler
         if (command.LoadBalancerOptions != null)
             route.SetLoadBalancer(command.LoadBalancerOptions);
 
-        // Persist
-        await _routeRepository.AddAsync(route, cancellationToken);
-
-        // Dispatch domain events
-        foreach (var domainEvent in route.DomainEvents)
-        {
-            await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
-        }
-        route.ClearDomainEvents();
-
-        // Dispatch audit event
-        var auditEvent = new AuditRecorded(
-            command.InitiatedBy,
-            "CreateRoute",
-            "Route",
-            route.Id.Value.ToString(),
-            "Success"
-        );
-        await _eventDispatcher.DispatchAsync(auditEvent, cancellationToken);
-
-        return RouteResponseMapper.Map(route);
+        return route;
     }
 
+    private async Task PublishAsync(
+        DomainRoute route,
+        string initiatedBy,
+        CancellationToken cancellationToken)
+    {
+        foreach (var domainEvent in route.DomainEvents)
+            await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
+        route.ClearDomainEvents();
+
+        await _eventDispatcher.DispatchAsync(
+            new AuditRecorded(
+                initiatedBy,
+                "CreateRoute",
+                "Route",
+                route.Id.Value.ToString(),
+                "Success"),
+            cancellationToken);
+    }
 }

@@ -1,3 +1,4 @@
+using BitWrite.OcelotConsole.Api.Middleware;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
 using Microsoft.AspNetCore.Authorization;
@@ -44,6 +45,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpGet]
+    [PluginLegacyEndpoint("/api/v1/plugin-registrations")]
     [Authorize(Policy = "perm:plugins.read")]
     public async Task<ActionResult<ApiDtos.PluginListResponse>> GetPlugins(
         [FromQuery] int page = 1,
@@ -70,6 +72,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpGet("available")]
+    [PluginLegacyEndpoint("/api/v1/plugin-catalog")]
     [Authorize(Policy = "perm:plugins.read")]
     public async Task<ActionResult<ApiDtos.AvailablePluginListResponse>> GetAvailablePlugins()
     {
@@ -97,6 +100,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpPost]
+    [PluginLegacyEndpoint("/api/v1/plugin-registrations")]
     [Authorize(Policy = "perm:plugins.manage")]
     public async Task<ActionResult<ApiDtos.PluginResponse>> InstallPlugin(ApiDtos.InstallPluginRequest request)
     {
@@ -124,6 +128,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpGet("{id}")]
+    [PluginLegacyEndpoint("/api/v1/plugin-registrations")]
     [Authorize(Policy = "perm:plugins.read")]
     public async Task<ActionResult<ApiDtos.PluginResponse>> GetPlugin(string id)
     {
@@ -144,6 +149,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpPatch("{id}/enable")]
+    [PluginLegacyEndpoint("/api/v1/plugin-settings")]
     [Authorize(Policy = "perm:plugins.manage")]
     public async Task<ActionResult<ApiDtos.PluginResponse>> EnablePlugin(string id)
     {
@@ -164,6 +170,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpPatch("{id}/disable")]
+    [PluginLegacyEndpoint("/api/v1/plugin-settings")]
     [Authorize(Policy = "perm:plugins.manage")]
     public async Task<ActionResult<ApiDtos.PluginResponse>> DisablePlugin(string id)
     {
@@ -184,6 +191,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpDelete("{id}")]
+    [PluginLegacyEndpoint("/api/v1/plugin-registrations")]
     [Authorize(Policy = "perm:plugins.manage")]
     public async Task<ActionResult> UninstallPlugin(string id)
     {
@@ -204,6 +212,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpPut("{id}/upgrade")]
+    [PluginLegacyEndpoint("/api/v1/plugin-registrations")]
     [Authorize(Policy = "perm:plugins.manage")]
     public async Task<ActionResult<ApiDtos.PluginResponse>> UpgradePlugin(string id, UpgradePluginRequest request)
     {
@@ -225,6 +234,7 @@ public class PluginsController : BaseApiController
     }
 
     [HttpPut("{id}/configuration")]
+    [PluginLegacyEndpoint("/api/v1/plugin-settings")]
     [Authorize(Policy = "perm:plugins.manage")]
     public async Task<ActionResult<ApiDtos.PluginResponse>> UpdateConfiguration(
         string id,

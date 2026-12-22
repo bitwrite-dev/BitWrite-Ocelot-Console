@@ -27,6 +27,26 @@ internal static class RevisionScriptEmulator
                 It.IsAny<CommandFlags>()))
             .Returns<string, RedisKey[], RedisValue[], CommandFlags>((script, keys, values, _) =>
             {
+                if (script.Contains("cjson.decode", StringComparison.Ordinal))
+                {
+                    var current = strings.TryGetValue(keys[0].ToString()!, out var raw)
+                        ? System.Text.Json.JsonDocument.Parse(raw).RootElement
+                            .GetProperty("revision").GetInt64()
+                        : 1;
+                    if (current != long.Parse(values[0].ToString()))
+                    {
+                        return Task.FromResult(RedisResult.Create((RedisValue)0L));
+                    }
+
+                    strings[keys[0].ToString()!] = values[1].ToString()!;
+                    if (values[2].ToString() == "1")
+                    {
+                        Bump(strings, keys[1]);
+                    }
+
+                    return Task.FromResult(RedisResult.Create((RedisValue)1L));
+                }
+
                 if (script.Contains("HSET", StringComparison.Ordinal))
                 {
                     ApplyHash(hashes, keys[0], values);

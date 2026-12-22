@@ -160,7 +160,7 @@ public class SnapshotCreationClearsDraftTests
         await handler.HandleAsync(new CreateSnapshotCommand("admin"));
 
         snapshots.Invocations.Should().Contain(invocation =>
-            invocation.Method.Name == nameof(ISnapshotRepository.AddAsync));
+            invocation.Method.Name == nameof(ISnapshotRepository.AddFencedAsync));
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public class SnapshotCreationClearsDraftTests
         await handler.HandleAsync(new CreateSnapshotCommand("admin"));
 
         snapshots.Invocations.Should().Contain(invocation =>
-            invocation.Method.Name == nameof(ISnapshotRepository.AddAsync));
+            invocation.Method.Name == nameof(ISnapshotRepository.AddFencedAsync));
     }
 
     [Fact]
@@ -242,7 +242,7 @@ public class SnapshotCreationClearsDraftTests
         await handler.HandleAsync(new CreateSnapshotCommand("admin"));
 
         snapshots.Invocations.Should().Contain(invocation =>
-            invocation.Method.Name == nameof(ISnapshotRepository.AddAsync));
+            invocation.Method.Name == nameof(ISnapshotRepository.AddFencedAsync));
     }
 
     [Fact]
@@ -354,7 +354,10 @@ public class SnapshotCreationClearsDraftTests
         var snapshots = new Mock<ISnapshotRepository>();
         if (snapshotsFail)
         {
-            snapshots.Setup(r => r.AddAsync(It.IsAny<SnapshotAggregate>(), It.IsAny<CancellationToken>()))
+            snapshots.Setup(r => r.AddFencedAsync(
+                    It.IsAny<SnapshotAggregate>(),
+                    It.IsAny<FencedPluginWrite>(),
+                    It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("storage refused the snapshot"));
         }
 
@@ -462,14 +465,32 @@ public class SnapshotCreationClearsDraftTests
             Mock.Of<IPluginActivationProfileRepository>(),
             revision ?? PendingRevisionStore(),
             CaptureProvider(revision ?? PendingRevisionStore()),
-            ValidSnapshotValidator());
+            ValidSnapshotValidator(),
+            FencedLock());
 
         return (handler, routes, services, globalConfigs, snapshots);
     }
 
+    private static IFencedDistributedLock FencedLock()
+    {
+        var fenced = new Mock<IFencedDistributedLock>();
+        fenced.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:test", null));
+        fenced.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        return fenced.Object;
+    }
+
     private static SnapshotAggregate PersistedSnapshot(Mock<ISnapshotRepository> snapshots) =>
         (SnapshotAggregate)snapshots.Invocations
-            .Single(i => i.Method.Name == nameof(ISnapshotRepository.AddAsync))
+            .Single(i => i.Method.Name == nameof(ISnapshotRepository.AddFencedAsync))
             .Arguments[0]!;
 
     private static IConfigurationRevisionStore PendingRevisionStore()

@@ -101,7 +101,9 @@ public sealed class ConfigurationRevisionIntegrationTests : IDisposable
     {
         var context = TestEnvironment.Context(_environment);
         var plugins = new RedisPluginRepository(_redis, context);
-        var plugin = TestPluginRegistration.Register("plugin-a");
+        var pluginId = $"plugin-{Guid.NewGuid():N}";
+        var plugin = TestPluginRegistration.Register(pluginId);
+        plugin.AssignRegistrationIncarnation(1);
 
         await plugins.AddAsync(plugin);
         (await RevisionAsync(context)).Should().Be(1);
@@ -110,7 +112,7 @@ public sealed class ConfigurationRevisionIntegrationTests : IDisposable
             BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute);
         loaded.Metadata.Version.Should().Be("1.0.0");
 
-        plugin.ReplaceMetadata(TestPluginRegistration.Metadata("plugin-a", "2.0.0"));
+        plugin.ReplaceMetadata(TestPluginRegistration.Metadata(pluginId, "2.0.0"));
         await plugins.UpdateAsync(plugin);
         (await RevisionAsync(context)).Should().Be(2);
 

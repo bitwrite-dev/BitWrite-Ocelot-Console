@@ -140,8 +140,20 @@ public class ExecutePublicationCommandHandler
             // 8. Mark snapshot as Published (if not already)
             if (snapshot.Status != SnapshotStatus.Published)
             {
+                var expectedMetadataRevision = snapshot.MetadataRevision;
+                var expectedStatus = snapshot.Status.Value;
+                var expectedArtifactHash = snapshot.Artifacts?.AggregateHash.Value;
                 snapshot.Publish();
-                await _snapshotRepository.UpdateAsync(snapshot, cancellationToken);
+                if (!await _snapshotRepository.UpdateMetadataAsync(
+                        snapshot,
+                        expectedMetadataRevision,
+                        expectedStatus,
+                        expectedArtifactHash,
+                        cancellationToken))
+                {
+                    throw new InvalidOperationException(
+                        $"Snapshot {snapshot.Version.Value} changed while its publication status was being updated.");
+                }
             }
 
             // 6.6. Update publication progress in Redis for real-time tracking (pending state)

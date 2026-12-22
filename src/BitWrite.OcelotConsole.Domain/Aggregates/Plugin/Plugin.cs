@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -22,6 +23,13 @@ public class Plugin
     public PluginRegistrationMetadata Metadata { get; private set; } = null!;
     public DateTimeOffset RegisteredAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+    public long RegistrationRevision { get; private set; }
+
+    /// <summary>
+    /// Durable lifecycle generation assigned by the registration repository.
+    /// Null is permitted only before a new registration is persisted.
+    /// </summary>
+    public long? RegistrationIncarnation { get; private set; }
 
     public IReadOnlyList<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
@@ -44,6 +52,7 @@ public class Plugin
             Metadata = metadata,
             RegisteredAt = now,
             UpdatedAt = now,
+            RegistrationRevision = 1,
         };
 
         plugin.AddDomainEvent(new PluginRegistered(plugin.Id, metadata.Version));
@@ -54,12 +63,20 @@ public class Plugin
         PluginId id,
         PluginRegistrationMetadata metadata,
         DateTimeOffset registeredAt,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        long registrationIncarnation,
+        long registrationRevision = 1)
     {
         if (id is null)
             throw new DomainException("Plugin id is required", "INVALID_PLUGIN_ID");
 
         ValidateMetadata(metadata);
+        if (registrationIncarnation <= 0)
+        {
+            throw new DomainException(
+                "Registration incarnation must be positive",
+                "INVALID_REGISTRATION_INCARNATION");
+        }
 
         return new Plugin
         {
@@ -67,6 +84,8 @@ public class Plugin
             Metadata = metadata,
             RegisteredAt = registeredAt,
             UpdatedAt = updatedAt,
+            RegistrationRevision = registrationRevision,
+            RegistrationIncarnation = registrationIncarnation,
         };
     }
 
@@ -88,9 +107,15 @@ public class Plugin
                 "PLUGIN_GROUP_IMMUTABLE");
         }
 
+        if (Fingerprint(Metadata) == Fingerprint(metadata))
+        {
+            return;
+        }
+
         var previousVersion = Metadata.Version;
         Metadata = metadata;
         UpdatedAt = DateTimeOffset.UtcNow;
+        RegistrationRevision++;
 
         AddDomainEvent(new PluginRegistrationMetadataUpdated(
             Id,
@@ -98,10 +123,35 @@ public class Plugin
             metadata.Version));
     }
 
+    /// <summary>
+    /// Assigns the incarnation allocated atomically by the registration store.
+    /// </summary>
+    public void AssignRegistrationIncarnation(long registrationIncarnation)
+    {
+        if (registrationIncarnation <= 0)
+        {
+            throw new DomainException(
+                "Registration incarnation must be positive",
+                "INVALID_REGISTRATION_INCARNATION");
+        }
+
+        if (RegistrationIncarnation is not null)
+        {
+            throw new DomainException(
+                "Registration incarnation is already assigned",
+                "REGISTRATION_INCARNATION_ALREADY_ASSIGNED");
+        }
+
+        RegistrationIncarnation = registrationIncarnation;
+    }
+
     public void Unregister(string correlationId = "")
     {
         AddDomainEvent(new PluginRegistrationRemoved(Id));
     }
+
+    private static string Fingerprint(PluginRegistrationMetadata metadata) =>
+        JsonSerializer.Serialize(metadata);
 
     private static void ValidateMetadata(PluginRegistrationMetadata? metadata)
     {

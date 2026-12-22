@@ -30,6 +30,11 @@ public static class DomainErrorClassification
     /// </summary>
     public static int StatusFor(string errorCode) => errorCode switch
     {
+        // A stale Plugin lifecycle/settings ETag is a failed precondition, not a
+        // generic state conflict: the caller must re-read and retry with the new
+        // revision.
+        "PLUGIN_REVISION_CONFLICT" => StatusCodes.Status412PreconditionFailed,
+
         // "That does not exist" — a stale id, or a resource someone else removed.
         _ when Contains(errorCode, "NOT_FOUND") => StatusCodes.Status404NotFound,
 

@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Infrastructure.Redis;
 using StackExchange.Redis;
@@ -42,6 +43,50 @@ public abstract class RedisRepositoryBase
     private const string HashAndBumpScript = """
         if #ARGV > 0 then
           redis.call('HSET', KEYS[1], unpack(ARGV))
+        end
+        redis.call('INCR', KEYS[2])
+        return 1
+        """;
+
+    private const string FencedHashAndBumpScript = """
+        local function keyType(key)
+          local result = redis.call('TYPE', key)
+          return result['ok']
+        end
+        local function validCounter(value)
+          if not value then return true end
+          if string.match(value, '^%d+$') == nil then return false end
+          if string.len(value) > 1 and string.sub(value, 1, 1) == '0' then return false end
+          if string.len(value) > 19 then return false end
+          if string.len(value) == 19 and value >= '9223372036854775807' then return false end
+          return true
+        end
+        if keyType(KEYS[1]) ~= 'none' and keyType(KEYS[1]) ~= 'hash' then return -7 end
+        if keyType(KEYS[2]) ~= 'none' and keyType(KEYS[2]) ~= 'string' then return -7 end
+        local rawRevision = redis.call('GET', KEYS[2])
+        if not validCounter(rawRevision) then return -6 end
+        local currentRevision = 0
+        if rawRevision then currentRevision = tonumber(rawRevision) end
+        if currentRevision ~= tonumber(ARGV[2]) then return -8 end
+        local count = tonumber(ARGV[1])
+        for i = 1, count do
+          local lockKey = KEYS[2 + i * 2 - 1]
+          local registrationKey = KEYS[2 + i * 2]
+          local token = ARGV[3 + (i - 1) * 3]
+          local incarnation = ARGV[4 + (i - 1) * 3]
+          local registrationRevision = ARGV[5 + (i - 1) * 3]
+          if keyType(lockKey) ~= 'none' and keyType(lockKey) ~= 'string' then return -7 end
+          if keyType(registrationKey) ~= 'hash' then return -7 end
+          if redis.call('GET', lockKey) ~= token then return -3 end
+          local currentIncarnation = redis.call('HGET', registrationKey, 'RegistrationIncarnation')
+          local currentRevision = redis.call('HGET', registrationKey, 'RegistrationRevision')
+          if not currentIncarnation or currentIncarnation ~= incarnation then return -4 end
+          if not currentRevision or currentRevision ~= registrationRevision then return -5 end
+        end
+        local base = 3 + count * 3
+        local entryCount = tonumber(ARGV[base])
+        for i = 0, entryCount - 1 do
+          redis.call('HSET', KEYS[1], ARGV[base + 1 + i * 2], ARGV[base + 2 + i * 2])
         end
         redis.call('INCR', KEYS[2])
         return 1
@@ -110,6 +155,93 @@ public abstract class RedisRepositoryBase
             HashAndBumpScript,
             [key, ConfigurationRevisionKey],
             arguments);
+    }
+
+    /// <summary>
+    /// Writes a hash record and bumps the configuration revision atomically,
+    /// after validating every Plugin fence in the same Redis script.
+    /// </summary>
+    protected async Task SetHashAndBumpRevisionFencedAsync(
+        string key,
+        HashEntry[] entries,
+        FencedPluginWrite fence,
+        CancellationToken cancellationToken)
+    {
+        if (entries.Length == 0) return;
+
+        if (fence.PluginIds.Count != fence.LockTokens.Count ||
+            fence.PluginIds.Count != fence.Incarnations.Count ||
+            fence.PluginIds.Count != fence.RegistrationRevisions.Count)
+        {
+            throw new DomainException(
+                "Plugin binding fencing data is inconsistent.",
+                "PLUGIN_INVALID_PRECONDITION");
+        }
+
+        var keys = new List<RedisKey> { key, ConfigurationRevisionKey };
+        foreach (var pluginId in fence.PluginIds)
+        {
+            keys.Add(RedisKeyHelper.DistributedLock($"plugin-reference:{pluginId.Value}"));
+            keys.Add(RedisKeyHelper.Plugin(pluginId));
+        }
+
+        var arguments = new List<RedisValue>
+        {
+            fence.PluginIds.Count,
+            fence.ExpectedConfigurationRevision,
+        };
+        for (var index = 0; index < fence.PluginIds.Count; index++)
+        {
+            arguments.Add(fence.LockTokens[index]);
+            arguments.Add(fence.Incarnations[index]);
+            arguments.Add(fence.RegistrationRevisions[index]);
+        }
+
+        arguments.Add(entries.Length);
+        foreach (var entry in entries)
+        {
+            arguments.Add(entry.Name);
+            arguments.Add(entry.Value);
+        }
+
+        var result = await Database.ScriptEvaluateAsync(
+            FencedHashAndBumpScript,
+            keys.ToArray(),
+            arguments.ToArray());
+
+        switch ((long)result)
+        {
+            case 1:
+                return;
+            case -3:
+                throw new DomainException(
+                    "The Plugin fencing token is no longer current.",
+                    "PLUGIN_FENCED_OUT");
+            case -4:
+                throw new DomainException(
+                    "The Plugin registration incarnation is no longer current.",
+                    "PLUGIN_INCARNATION_CONFLICT");
+            case -5:
+                throw new DomainException(
+                    "The Plugin registration revision is no longer current.",
+                    "PLUGIN_REVISION_CONFLICT");
+            case -6:
+                throw new DomainException(
+                    "The Environment configuration revision is not a valid incrementable Redis integer.",
+                    "PLUGIN_REGISTRATION_COUNTER_INVALID");
+            case -7:
+                throw new DomainException(
+                    "Plugin binding storage contains an invalid key type.",
+                    "PLUGIN_SETTINGS_INVALID_STATE");
+            case -8:
+                throw new DomainException(
+                    "The Environment configuration revision is no longer current.",
+                    "PLUGIN_REVISION_CONFLICT");
+            default:
+                throw new DomainException(
+                    "Plugin bindings could not be persisted.",
+                    "PLUGIN_SETTINGS_INVALID_STATE");
+        }
     }
 
     /// <summary>
