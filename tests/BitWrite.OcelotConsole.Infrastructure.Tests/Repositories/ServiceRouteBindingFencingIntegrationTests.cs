@@ -76,7 +76,6 @@ public sealed class ServiceRouteBindingFencingIntegrationTests : IAsyncLifetime
             RedisKeyHelper.ConfigurationRevision(_environment),
             RedisKeyHelper.IndexServices(_environment),
             RedisKeyHelper.IndexRoutes(_environment),
-            "ocelot:index:plugins",
         };
         keys.AddRange(_extraRouteIds.Select(id => (RedisKey)RedisKeyHelper.Route(id, _environment)));
         foreach (var pluginId in new[] { _pluginId, _secondPluginId })
@@ -87,6 +86,9 @@ public sealed class ServiceRouteBindingFencingIntegrationTests : IAsyncLifetime
         }
 
         await _database.KeyDeleteAsync(keys.ToArray());
+        await _database.SetRemoveAsync(
+            "ocelot:index:plugins",
+            [PluginId.From(_pluginId).Value, PluginId.From(_secondPluginId).Value]);
         _redis.Dispose();
     }
 
