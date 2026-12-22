@@ -66,6 +66,7 @@ public class ReplaceRouteCommandHandler
         {
             if (requiredPluginIds.Length == 0)
             {
+                var configurationRevision = await _routeRepository.GetConfigurationRevisionAsync(cancellationToken);
                 var current = await _routeRepository.GetAsync(command.Id, cancellationToken);
                 if (current == null)
                     return null;
@@ -78,7 +79,10 @@ public class ReplaceRouteCommandHandler
                 }
 
                 ApplyReplace(current, command);
-                await _routeRepository.UpdateAsync(current, cancellationToken);
+                await _routeRepository.UpdateFencedAsync(
+                    current,
+                    new FencedPluginWrite([], [], [], [], configurationRevision),
+                    cancellationToken);
                 await PublishAsync(current, command.InitiatedBy, cancellationToken);
                 return RouteResponseMapper.Map(current);
             }

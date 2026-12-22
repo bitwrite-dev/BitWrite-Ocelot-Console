@@ -218,7 +218,10 @@ public class ReplaceRouteCommandHandlerTests
             .ReturnsAsync(route);
 
     private void AllowUpdate() =>
-        _mockRouteRepository.Setup(r => r.UpdateAsync(It.IsAny<DomainRoute>(), It.IsAny<CancellationToken>()))
+        _mockRouteRepository.Setup(r => r.UpdateFencedAsync(
+                It.IsAny<DomainRoute>(),
+                It.IsAny<FencedPluginWrite>(),
+                It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
     [Fact]
@@ -261,7 +264,7 @@ public class ReplaceRouteCommandHandlerTests
             .Which.Port.Should().Be(5002);
         route.Host.Should().Be("other.example.com");
 
-        _mockRouteRepository.Verify(r => r.UpdateAsync(route, It.IsAny<CancellationToken>()), Times.Once);
+        _mockRouteRepository.Verify(r => r.UpdateFencedAsync(route, It.IsAny<FencedPluginWrite>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockEventDispatcher.Verify(d => d.DispatchAsync(It.Is<DomainEvent>(e => e is RouteUpdated), It.IsAny<CancellationToken>()), Times.Once);
         _mockEventDispatcher.Verify(d => d.DispatchAsync(It.Is<DomainEvent>(e => e is AuditRecorded), It.IsAny<CancellationToken>()), Times.Once);
     }

@@ -123,6 +123,57 @@ public sealed class ReplaceRouteFencingApplicationTests
         released.Should().Equal("plugin-reference:plugin-b", "plugin-reference:plugin-a");
     }
 
+    [Fact]
+    public async Task EmptyLockSetUsesRevisionValidatedPersistence()
+    {
+        var route = StoredRoute();
+        var routes = new Mock<IRouteRepository>();
+        routes.Setup(repository => repository.GetAsync(
+                It.IsAny<RouteId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(route);
+        routes.Setup(repository => repository.GetConfigurationRevisionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(12);
+        var (locks, _, _) = LockMock();
+        var handler = Handler(routes, new Mock<IPluginRepository>(), locks);
+
+        await handler.HandleAsync(Command(route, null));
+
+        routes.Verify(repository => repository.UpdateFencedAsync(
+            route,
+            It.Is<FencedPluginWrite>(fence =>
+                fence.PluginIds.Count == 0 &&
+                fence.ExpectedConfigurationRevision == 12),
+            It.IsAny<CancellationToken>()), Times.Once);
+        routes.Verify(repository => repository.UpdateAsync(
+            It.IsAny<DomainRoute>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task EmptyLockSetCasConflictIsPropagatedAndRouteIsNotUpdated()
+    {
+        var route = StoredRoute();
+        var routes = new Mock<IRouteRepository>();
+        routes.Setup(repository => repository.GetAsync(
+                It.IsAny<RouteId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(route);
+        routes.Setup(repository => repository.GetConfigurationRevisionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(12);
+        routes.Setup(repository => repository.UpdateFencedAsync(
+                It.IsAny<DomainRoute>(),
+                It.IsAny<FencedPluginWrite>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DomainException("stale", "PLUGIN_REVISION_CONFLICT"));
+        var (locks, _, _) = LockMock();
+        var handler = Handler(routes, new Mock<IPluginRepository>(), locks);
+
+        var act = () => handler.HandleAsync(Command(route, null));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_REVISION_CONFLICT");
+        routes.Verify(repository => repository.UpdateAsync(
+            It.IsAny<DomainRoute>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private static ReplaceRouteCommandHandler Handler(
         Mock<IRouteRepository> routes,
         Mock<IPluginRepository> plugins,
@@ -141,19 +192,24 @@ public sealed class ReplaceRouteFencingApplicationTests
             events.Object);
     }
 
-    private static ReplaceRouteCommand Command(DomainRoute route, string pluginId) =>
-        new(
+    private static ReplaceRouteCommand Command(DomainRoute route, string? pluginId)
+    {
+        var bindings = pluginId is null
+            ? Array.Empty<PluginBinding>()
+            : new[]
+            {
+                new PluginBinding(
+                    DomainPluginId.From(pluginId), true, null, PluginActivation.Inherit),
+            };
+        return new ReplaceRouteCommand(
             route.Id,
             DomainHttpMethod.Get,
             UpstreamPath.From("/replacement"),
             route.ServiceId,
             [DownstreamTarget.Create("http", "localhost", 5001)],
             Key: route.Key,
-            PluginBindings:
-            [
-                new PluginBinding(
-                    DomainPluginId.From(pluginId), true, null, PluginActivation.Inherit),
-            ]);
+            PluginBindings: bindings);
+    }
 
     private static DomainRoute StoredRoute(params string[] pluginIds) =>
         DomainRoute.Create(

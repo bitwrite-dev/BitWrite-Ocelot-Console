@@ -304,6 +304,35 @@ public sealed class ServiceRouteBindingFencingIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EmptyOrderReplaceWithStaleRevisionDoesNotDiscardConcurrentBinding()
+    {
+        var expectedRevision = await _routes.GetConfigurationRevisionAsync();
+        var route = await _routes.GetAsync(_routeId);
+        route!.SetPluginBindings([Binding(_pluginId)]);
+        await _routes.UpdateFencedAsync(
+            route,
+            new FencedPluginWrite(
+                [PluginId.From(_pluginId)],
+                [LockToken],
+                [1],
+                [1],
+                expectedRevision));
+
+        var stale = await _routes.GetAsync(_routeId);
+        stale!.SetPluginBindings([]);
+        var act = () => _routes.UpdateFencedAsync(
+            stale,
+            new FencedPluginWrite([], [], [], [], expectedRevision));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_REVISION_CONFLICT");
+        var loaded = await _routes.GetAsync(_routeId);
+        loaded!.PluginBindings.Should().ContainSingle(binding => binding.PluginId.Value == _pluginId);
+        (await _database.StringGetAsync(RedisKeyHelper.ConfigurationRevision(_environment)))
+            .ToString().Should().Be((expectedRevision + 1).ToString());
+    }
+
+    [Fact]
     public async Task ConcurrentBindingWriterCommitsBeforeUnregisterScanAndUnregisterAborts()
     {
         var configuration = new Mock<IConfiguration>();
