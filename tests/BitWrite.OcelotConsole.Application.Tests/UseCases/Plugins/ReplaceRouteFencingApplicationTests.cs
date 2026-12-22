@@ -9,10 +9,10 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using FluentAssertions;
 using Moq;
 using Xunit;
+using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 using DomainRoute = BitWrite.OcelotConsole.Domain.Aggregates.Route.Route;
-using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 
 namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Plugins;
 

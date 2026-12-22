@@ -13,11 +13,11 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
+using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
-using DomainService = BitWrite.OcelotConsole.Domain.Aggregates.Service.Service;
 using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 using DomainRoute = BitWrite.OcelotConsole.Domain.Aggregates.Route.Route;
-using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
+using DomainService = BitWrite.OcelotConsole.Domain.Aggregates.Service.Service;
 
 namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Plugins;
 
