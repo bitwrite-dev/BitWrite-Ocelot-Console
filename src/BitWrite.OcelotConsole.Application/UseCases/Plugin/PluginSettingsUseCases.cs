@@ -5,6 +5,7 @@ using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
+using Microsoft.Extensions.Logging;
 using PluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
@@ -112,19 +113,22 @@ public sealed class PluginSettingsCommandHandler
     private readonly IConfigurationPluginCatalog _catalog;
     private readonly IDomainEventDispatcher _events;
     private readonly IFencedDistributedLock _fencedLock;
+    private readonly ILogger<PluginSettingsCommandHandler>? _logger;
 
     public PluginSettingsCommandHandler(
         IPluginRepository plugins,
         IPluginActivationProfileRepository profiles,
         IConfigurationPluginCatalog catalog,
         IDomainEventDispatcher events,
-        IFencedDistributedLock fencedLock)
+        IFencedDistributedLock fencedLock,
+        ILogger<PluginSettingsCommandHandler>? logger = null)
     {
         _plugins = plugins;
         _profiles = profiles;
         _catalog = catalog;
         _events = events;
         _fencedLock = fencedLock;
+        _logger = logger;
     }
 
     public Task<PluginSettingsResponse> HandleAsync(
@@ -301,10 +305,22 @@ public sealed class PluginSettingsCommandHandler
         {
             for (var index = heldLocks.Count - 1; index >= 0; index--)
             {
-                await _fencedLock.ReleaseAsync(
-                    heldLocks[index].Resource,
-                    heldLocks[index].Token,
-                    CancellationToken.None);
+                var held = heldLocks[index];
+                try
+                {
+                    await _fencedLock.ReleaseAsync(
+                        held.Resource,
+                        held.Token,
+                        CancellationToken.None);
+                }
+                catch (Exception exception)
+                {
+                    _logger?.LogWarning(
+                        exception,
+                        "Failed to release Plugin lock {LockResource} with token {LockToken} after Gateway ordering operation.",
+                        held.Resource,
+                        held.Token);
+                }
             }
         }
     }

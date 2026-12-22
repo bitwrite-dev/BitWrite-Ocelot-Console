@@ -5,6 +5,7 @@ using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
@@ -436,8 +437,148 @@ public class PluginSettingsUseCasesTests
         released.Should().Equal(("plugin-reference:plugin-a", "epoch:1:a"));
     }
 
-    private PluginSettingsCommandHandler Handler() =>
-        new(_plugins.Object, _profiles.Object, _catalog.Object, _events.Object, _fencedLock.Object);
+    [Fact]
+    public async Task GatewayOrderReleaseFailureStillReleasesRemainingLocks()
+    {
+        var attempts = new List<(string Resource, string Token)>();
+        var logger = new Mock<ILogger<PluginSettingsCommandHandler>>();
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string resource, TimeSpan _, TimeSpan? __, CancellationToken ___) =>
+                new FencedLockResult(
+                    true,
+                    resource == "plugin-reference:plugin-a" ? "epoch:1:a" : "epoch:1:b",
+                    null));
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                "plugin-reference:plugin-b",
+                "epoch:1:b",
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string token, CancellationToken _) => attempts.Add((resource, token)))
+            .ThrowsAsync(new InvalidOperationException("Release failed"));
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                "plugin-reference:plugin-a",
+                "epoch:1:a",
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string token, CancellationToken _) => attempts.Add((resource, token)))
+            .Returns(Task.CompletedTask);
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainPluginId id, CancellationToken _) =>
+                Registered(id.Value, PluginRegistrationGroup.Gateway));
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PluginActivationProfile.Create());
+        var handler = Handler(logger.Object);
+
+        var result = await handler.HandleAsync(new SetPluginOrderCommand(
+            PluginOrderList.Gateway,
+            [DomainPluginId.From("plugin-b"), DomainPluginId.From("plugin-a")],
+            ExpectedRevision: 1));
+
+        result.Revision.Should().Be(2);
+        attempts.Should().Equal(
+            ("plugin-reference:plugin-b", "epoch:1:b"),
+            ("plugin-reference:plugin-a", "epoch:1:a"));
+        logger.Verify(
+            log => log.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GatewayOrderCleanupFailureDoesNotReplaceOperationFailure()
+    {
+        var attempts = new List<(string Resource, string Token)>();
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string resource, TimeSpan _, TimeSpan? __, CancellationToken ___) =>
+                new FencedLockResult(
+                    true,
+                    resource == "plugin-reference:plugin-a" ? "epoch:1:a" : "epoch:1:b",
+                    null));
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                "plugin-reference:plugin-b",
+                "epoch:1:b",
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string token, CancellationToken _) => attempts.Add((resource, token)))
+            .ThrowsAsync(new InvalidOperationException("Release failed"));
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                "plugin-reference:plugin-a",
+                "epoch:1:a",
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string token, CancellationToken _) => attempts.Add((resource, token)))
+            .Returns(Task.CompletedTask);
+        _plugins.Setup(repository => repository.GetAsync(
+                It.IsAny<DomainPluginId>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainPluginId id, CancellationToken _) =>
+                Registered(id.Value, PluginRegistrationGroup.Gateway));
+        var profile = PluginActivationProfile.Create();
+        profile.SetGatewayPluginOrder([DomainPluginId.From("plugin-a")]);
+        _profiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profile);
+        var handler = Handler();
+
+        var act = () => handler.HandleAsync(new SetPluginOrderCommand(
+            PluginOrderList.Gateway,
+            [DomainPluginId.From("plugin-b"), DomainPluginId.From("plugin-a")],
+            ExpectedRevision: 1));
+
+        (await act.Should().ThrowAsync<DomainException>())
+            .Which.ErrorCode.Should().Be("PLUGIN_REVISION_CONFLICT");
+        attempts.Should().Equal(
+            ("plugin-reference:plugin-b", "epoch:1:b"),
+            ("plugin-reference:plugin-a", "epoch:1:a"));
+    }
+
+    [Fact]
+    public async Task GatewayOrderCancellationDuringAcquisitionReleasesAcquiredLocks()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var released = new List<string>();
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                "plugin-reference:plugin-a",
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FencedLockResult(true, "epoch:1:a", null));
+        _fencedLock.Setup(lockService => lockService.AcquireFencedAsync(
+                "plugin-reference:plugin-b",
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException(cancellation.Token));
+        _fencedLock.Setup(lockService => lockService.ReleaseAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .Callback((string resource, string _, CancellationToken __) => released.Add(resource))
+            .Returns(Task.CompletedTask);
+        var handler = Handler();
+        cancellation.Cancel();
+
+        var act = () => handler.HandleAsync(new SetPluginOrderCommand(
+            PluginOrderList.Gateway,
+            [DomainPluginId.From("plugin-b"), DomainPluginId.From("plugin-a")],
+            ExpectedRevision: 1),
+            cancellation.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        released.Should().Equal("plugin-reference:plugin-a");
+    }
+
+    private PluginSettingsCommandHandler Handler(ILogger<PluginSettingsCommandHandler>? logger = null) =>
+        new(_plugins.Object, _profiles.Object, _catalog.Object, _events.Object, _fencedLock.Object, logger);
 
     private static DomainPlugin Registered(
         string id,
