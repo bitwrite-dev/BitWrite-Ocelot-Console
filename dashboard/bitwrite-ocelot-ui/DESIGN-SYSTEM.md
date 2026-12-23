@@ -25,7 +25,8 @@ These dimensions must remain visually distinct. A saved Draft is not live Gatewa
 
 The supplied Dashboard HTML is the primary reference for the overall visual language:
 
-- Light, calm, high-clarity workspace.
+- Light, calm, high-clarity workspace over a very pale blue canvas.
+- A subtle, evenly spaced square grid (fine horizontal and vertical lines) across the content workspace, visible behind page content but subdued enough not to compete with cards.
 - White surfaces with restrained pale-blue secondary surfaces.
 - Fine borders, subtle elevation and carefully controlled corner radii.
 - Clear typography and compact technical metadata.
@@ -81,6 +82,8 @@ Throughout this document:
 The palette below is a proposed starting token set inspired by the light-blue/white reference. It is not claimed to be an exact extraction of the HTML source. Validate contrast when implementing components.
 
 ### 4.1 Light theme
+
+The application canvas is pale blue rather than neutral white. The workspace uses a fine square grid texture made from low-contrast horizontal and vertical one-pixel lines. The grid belongs to the workspace background, not to cards or form controls; cards remain clean white surfaces. Keep the top bar opaque enough to read clearly above the grid. The sidebar is a deep navy surface, distinct from the lighter blue workspace.
 
 | Token | Value | Intended use |
 |---|---|---|
@@ -178,7 +181,7 @@ Shape and elevation:
 
 ### 7.1 Desktop layout
 
-- Fixed or sticky **dark-navy** left sidebar, approximately 248–264 px wide. The content workspace remains light.
+- Fixed or sticky **deep-navy** left sidebar, approximately 248–264 px wide. The content workspace remains pale blue with a subtle square grid texture.
 - Main workspace uses the remaining width and can scroll independently.
 - Top header spans the workspace and contains page context, Environment selection and global actions.
 - Main content maximum width should be generous enough for operational tables and split editors; avoid constraining the whole application to a narrow marketing-site column.
@@ -198,7 +201,7 @@ Use grouped, collapsible navigation with concise labels and restrained icons. Re
 
 This is a navigation proposal, not permission to build unsupported pages. The final route inventory must be reconciled with the API matrix in FRONTEND-ARCHITECTURE.md. Do not create Environment CRUD: the current backend has an Environment request context, not an Environment management resource.
 
-**The sidebar surface is dark navy**, as shown in both supplied HTML references. Keep the main workspace light; do not make the entire application dark. Sidebar navigation uses muted blue-gray labels and icons, a restrained lighter-blue hover surface, and a distinct medium-blue active surface with a narrow pale-blue accent indicator. Maintain readable high-contrast text and visible keyboard focus. Do not use large saturated blocks or oversized icon tiles.
+**The sidebar surface is deep navy**, as shown in the supplied Create Route reference. Keep the main workspace pale blue with the fine square grid visible in that reference; do not make the entire application dark. Sidebar navigation uses muted blue-gray labels and icons, a restrained lighter-blue hover surface, and a distinct medium-blue active surface with a narrow pale-blue accent indicator. Maintain readable high-contrast text and visible keyboard focus. Do not use large saturated blocks or oversized icon tiles.
 
 ### 7.3 Header
 
