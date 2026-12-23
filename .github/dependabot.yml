@@ -16,7 +16,7 @@ updates:
 
   # Node.js dependencies (dashboard)
   - package-ecosystem: "npm"
-    directory: "/dashboard"
+    directory: "/dashboard/bitwrite-ocelot-ui-0"
     schedule:
       interval: "weekly"
       day: "monday"
