@@ -349,7 +349,7 @@ Controller: `ServicesController` — `/api/v1/services`
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/services?page=&pageSize=&search=` | Paged Service list |
+| GET | `/api/v1/services?page=&pageSize=` | Paged Service list |
 | GET | `/api/v1/services/{id}` | Service detail |
 | POST | `/api/v1/services` | Create Service |
 | PUT | `/api/v1/services/{id}` | Update Service |
@@ -773,7 +773,6 @@ The following are not established by the audited API surface and must not be inv
 6. A general-purpose persistent Draft document API for unsaved frontend forms.
 7. A browser-safe refresh-token storage strategy; deployment/JWT authority and token security must be resolved.
 8. A fully verified endpoint-to-permission matrix for every administration action.
-9. Any separate Capability product entity or terminology.
 10. Any new backend contract required solely to preserve a legacy Dashboard interaction.
 
 When the UI needs a missing capability, record it as an explicit backend/product dependency. Do not simulate it with fake data or a local-only action that looks persisted.
