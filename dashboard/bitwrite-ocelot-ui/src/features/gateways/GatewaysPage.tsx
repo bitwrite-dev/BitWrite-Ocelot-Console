@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle, ArrowLeft, ArrowRight, Clock3, Plus, RadioTower,
   RefreshCw, Server, X,
 } from 'lucide-react'
 
-import { ApiError } from '../../api/errors'
 import { createGateway, getGateways } from '../../api/gateways'
 
 const PAGE_SIZE = 10
@@ -68,7 +68,7 @@ export function GatewaysPage() {
     return `${first}–${last}`
   }, [result])
 
-  function submitRegistration(event: React.FormEvent<HTMLFormElement>) {
+  function submitRegistration(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setFormError(null)
     createMutation.mutate({
