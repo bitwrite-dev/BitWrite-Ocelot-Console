@@ -83,7 +83,7 @@ The palette below is a proposed starting token set inspired by the light-blue/wh
 
 ### 4.1 Light theme
 
-The application canvas is pale blue rather than neutral white. The workspace uses a fine square grid texture made from low-contrast horizontal and vertical one-pixel lines. The grid belongs to the workspace background, not to cards or form controls; cards remain clean white surfaces. Keep the top bar opaque enough to read clearly above the grid. The sidebar is a deep navy surface, distinct from the lighter blue workspace.
+The application canvas is pale blue rather than neutral white. The workspace uses a fine square grid texture made from low-contrast horizontal and vertical one-pixel lines. The grid is strongest immediately below the top bar and progressively fades toward the bottom of the viewport/page, becoming effectively invisible at the lower edge. Implement the fade on the grid layer itself (for example with a vertical CSS mask), never on the content, cards or controls. The grid belongs to the workspace background, not to cards or form controls; cards remain clean white surfaces. Keep the top bar opaque enough to read clearly above the grid. The sidebar is a deep navy surface, distinct from the lighter blue workspace.
 
 | Token | Value | Intended use |
 |---|---|---|
