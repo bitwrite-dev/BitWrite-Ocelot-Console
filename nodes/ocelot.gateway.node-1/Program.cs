@@ -24,7 +24,8 @@ var host = Host.CreateDefaultBuilder(args)
     {
         web.ConfigureAppConfiguration((context, config) =>
         {
-            var published = PublishedEnvironment.FromConfiguration(context.Configuration);
+            var applicationConfiguration = config.Build();
+            var published = PublishedEnvironment.FromConfiguration(applicationConfiguration);
 
             // The content root the host resolved, captured so the file registration below
             // reads the same directory Ocelot will.

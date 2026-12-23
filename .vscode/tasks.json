@@ -41,13 +41,14 @@
             "type": "shell",
             "command": "dotnet run --project nodes/ocelot.gateway.node-1/ocelot.gateway.node-1.csproj",
             "options": {
-                "cwd": "${workspaceFolder}",
+                "cwd": "${workspaceFolder}/nodes/ocelot.gateway.node-1",
                 "env": {
                     "ASPNETCORE_ENVIRONMENT": "Development",
                     "ASPNETCORE_URLS": "http://localhost:8080",
-                    "Gateway:Environment": "Development",
-                    "Gateway:NodeName": "ocelot.gateway.node-1",
-                    "Gateway:ControlPlaneUrl": "http://localhost:5039"
+                    "Gateway__Environment": "Development",
+                    "Gateway__NodeName": "ocelot.gateway.node-1",
+                    "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000001",
+                    "Gateway__ControlPlaneUrl": "http://localhost:5039"
                 }
             },
             "isBackground": true,
@@ -58,13 +59,14 @@
             "type": "shell",
             "command": "dotnet run --project nodes/ocelot.gateway.node-2/ocelot.gateway.node-2.csproj",
             "options": {
-                "cwd": "${workspaceFolder}",
+                "cwd": "${workspaceFolder}/nodes/ocelot.gateway.node-2",
                 "env": {
                     "ASPNETCORE_ENVIRONMENT": "Development",
                     "ASPNETCORE_URLS": "http://localhost:8082",
-                    "Gateway:Environment": "Development",
-                    "Gateway:NodeName": "ocelot.gateway.node-2",
-                    "Gateway:ControlPlaneUrl": "http://localhost:5039"
+                    "Gateway__Environment": "Development",
+                    "Gateway__NodeName": "ocelot.gateway.node-2",
+                    "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000002",
+                    "Gateway__ControlPlaneUrl": "http://localhost:5039"
                 }
             },
             "isBackground": true,
@@ -75,13 +77,14 @@
             "type": "shell",
             "command": "dotnet run --project nodes/ocelot.gateway.node-3/ocelot.gateway.node-3.csproj",
             "options": {
-                "cwd": "${workspaceFolder}",
+                "cwd": "${workspaceFolder}/nodes/ocelot.gateway.node-3",
                 "env": {
                     "ASPNETCORE_ENVIRONMENT": "Development",
                     "ASPNETCORE_URLS": "http://localhost:8083",
-                    "Gateway:Environment": "Development",
-                    "Gateway:NodeName": "ocelot.gateway.node-3",
-                    "Gateway:ControlPlaneUrl": "http://localhost:5039"
+                    "Gateway__Environment": "Development",
+                    "Gateway__NodeName": "ocelot.gateway.node-3",
+                    "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000003",
+                    "Gateway__ControlPlaneUrl": "http://localhost:5039"
                 }
             },
             "isBackground": true,
