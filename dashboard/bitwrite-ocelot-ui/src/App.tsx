@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { GatewaysPage } from './features/gateways/GatewaysPage'
 import { useEnvironment } from './app/environment-context'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
@@ -163,6 +164,7 @@ export function App() {
       <div className="mobile-page-context"><span>{activePage.eyebrow}</span><strong>{activePage.title}</strong></div>
       <Routes>
         <Route path="/" element={<OverviewPage environment={environment} />} />
+        <Route path="/gateways" element={<GatewaysPage />} />
         {Object.keys(pageCopy).filter(path => path !== '/').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
       </Routes>
