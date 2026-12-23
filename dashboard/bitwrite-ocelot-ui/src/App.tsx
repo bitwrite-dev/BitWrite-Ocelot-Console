@@ -1,0 +1,171 @@
+import { useMemo, useState } from 'react'
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import {
+  Activity, ArrowDownRight, ArrowUpRight, Boxes, ChevronDown, ChevronLeft,
+  ChevronRight, CircleHelp, Command, FileCode2, Gauge, GitBranch,
+  Layers3, LayoutDashboard, LifeBuoy, Menu, Network, Package,
+  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2,
+  ShieldCheck, Workflow, X,
+} from 'lucide-react'
+
+type NavItem = { label: string; path: string; icon: typeof LayoutDashboard }
+type NavGroup = { label: string; items: NavItem[] }
+
+const navigation: NavGroup[] = [
+  { label: 'WORKSPACE', items: [{ label: 'Overview', path: '/', icon: LayoutDashboard }] },
+  { label: 'GATEWAY MANAGEMENT', items: [
+    { label: 'Gateways', path: '/gateways', icon: RadioTower },
+    { label: 'Services', path: '/services', icon: Network },
+    { label: 'Routes', path: '/routes', icon: GitBranch },
+    { label: 'Global configuration', path: '/configuration', icon: FileCode2 },
+  ] },
+  { label: 'PLUGIN ECOSYSTEM', items: [
+    { label: 'Plugin catalog', path: '/plugins/catalog', icon: Boxes },
+    { label: 'Registrations', path: '/plugins/registrations', icon: Package },
+    { label: 'Gateway settings', path: '/plugins/gateway-settings', icon: Settings2 },
+    { label: 'Runtime observations', path: '/plugins/observations', icon: Activity },
+  ] },
+  { label: 'RELEASE MANAGEMENT', items: [
+    { label: 'Snapshots', path: '/snapshots', icon: Layers3 },
+    { label: 'Publications', path: '/publications', icon: Workflow },
+  ] },
+]
+
+const pageCopy: Record<string, { eyebrow: string; title: string; description: string }> = {
+  '/': { eyebrow: 'WORKSPACE', title: 'Overview', description: 'A clear view of your Gateway control plane.' },
+  '/gateways': { eyebrow: 'GATEWAY MANAGEMENT', title: 'Gateways', description: 'Provisioned Gateway Nodes and their reported state.' },
+  '/services': { eyebrow: 'GATEWAY MANAGEMENT', title: 'Services', description: 'Organize downstream services and their routes.' },
+  '/routes': { eyebrow: 'GATEWAY MANAGEMENT', title: 'Routes', description: 'Manage Ocelot routes and ServiceRoute Plugin bindings.' },
+  '/configuration': { eyebrow: 'GATEWAY MANAGEMENT', title: 'Global configuration', description: 'Environment-wide Ocelot configuration.' },
+  '/plugins/catalog': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin catalog', description: 'Discover Plugin Manifest metadata available to the Control Plane.' },
+  '/plugins/registrations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Registrations', description: 'Manage stable Plugin identities registered with the Control Plane.' },
+  '/plugins/gateway-settings': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Gateway settings', description: 'Environment-wide Gateway Plugin activation, configuration and ordering.' },
+  '/plugins/observations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Runtime observations', description: 'Gateway-reported package and Runtime evidence, with freshness.' },
+  '/snapshots': { eyebrow: 'RELEASE MANAGEMENT', title: 'Snapshots', description: 'Immutable, validated representations of desired Gateway state.' },
+  '/publications': { eyebrow: 'RELEASE MANAGEMENT', title: 'Publications', description: 'Environment-wide publication history and current desired version.' },
+}
+
+function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: {
+  collapsed: boolean; onToggle: () => void; mobileOpen: boolean; onMobileClose: () => void
+}) {
+  return <>
+    {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={onMobileClose} />}
+    <aside className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${mobileOpen ? 'sidebar--mobile-open' : ''}`}>
+      <div className="brand">
+        <div className="brand-mark"><span /><span /><span /></div>
+        {!collapsed && <div className="brand-copy"><strong>bitwrite</strong><span>OCELOT CONSOLE</span></div>}
+        <button className="icon-button sidebar-collapse" onClick={onToggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+          {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+        </button>
+        <button className="icon-button mobile-close" onClick={onMobileClose} aria-label="Close navigation"><X size={18} /></button>
+      </div>
+      <div className="workspace-switch">
+        <div className="workspace-avatar">BW</div>
+        {!collapsed && <div className="workspace-meta"><strong>Control plane</strong><span>Workspace</span></div>}
+        {!collapsed && <ChevronDown size={15} className="muted-icon" />}
+      </div>
+      <nav className="nav-groups" aria-label="Main navigation">
+        {navigation.map(group => <section className="nav-group" key={group.label}>
+          {!collapsed && <div className="nav-label">{group.label}</div>}
+          {group.items.map(item => {
+            const Icon = item.icon
+            return <NavLink key={item.path} to={item.path} end={item.path === '/'} title={collapsed ? item.label : undefined}
+              onClick={onMobileClose} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
+              <Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>
+            </NavLink>
+          })}
+        </section>)}
+      </nav>
+      <div className="sidebar-bottom">
+        <a className="nav-link" href="https://github.com/bitwrite-dev/BitWrite-Ocelot-Console" target="_blank" rel="noreferrer"><CircleHelp size={17} /><span>Documentation</span></a>
+        <div className="sidebar-user">
+          <div className="user-avatar">M</div>
+          {!collapsed && <div className="user-meta"><strong>Administrator</strong><span>Control Plane</span></div>}
+          {!collapsed && <ChevronDown size={15} className="muted-icon" />}
+        </div>
+      </div>
+    </aside>
+  </>
+}
+
+function Header({ onMenu, environment }: { onMenu: () => void; environment: string }) {
+  return <header className="topbar">
+    <div className="topbar-left">
+      <button className="icon-button mobile-menu" onClick={onMenu} aria-label="Open navigation"><Menu size={19} /></button>
+      <div className="breadcrumb"><span>BitWrite</span><ChevronRight size={14} /><strong>Control Plane</strong></div>
+    </div>
+    <div className="topbar-actions">
+      <div className="environment-pill"><span className="environment-dot" /><span className="environment-label">ENVIRONMENT</span><strong>{environment}</strong><ChevronDown size={14} /></div>
+      <button className="icon-button search-trigger" aria-label="Search"><Search size={18} /><kbd>⌘ K</kbd></button>
+      <button className="icon-button help-trigger" aria-label="Help"><LifeBuoy size={18} /></button>
+    </div>
+  </header>
+}
+
+function OverviewPage({ environment }: { environment: string }) {
+  return <div className="page-content">
+    <div className="page-heading">
+      <div><div className="eyebrow">WORKSPACE / CONTROL PLANE</div><h1>Good to see you.</h1><p>Your Gateway environment, at a glance.</p></div>
+      <div className="heading-actions"><span className="updated-label"><span className="live-dot" /> Control Plane workspace</span></div>
+    </div>
+    <section className="welcome-panel">
+      <div className="welcome-copy">
+        <div className="welcome-kicker"><ShieldCheck size={14} /> CONTROL PLANE</div>
+        <h2>One place to shape<br />your Gateway state.</h2>
+        <p>Configure Services, Routes and Plugins. Validate an immutable Snapshot, publish it to the Environment, then observe how each Gateway Node converges.</p>
+        <div className="welcome-actions"><NavLink to="/routes" className="primary-button">Manage routes <ArrowUpRight size={16} /></NavLink><NavLink to="/publications" className="secondary-button">View publications <ArrowDownRight size={15} /></NavLink></div>
+      </div>
+      <div className="welcome-art" aria-hidden="true">
+        <div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" />
+        <div className="orbit-core"><div className="core-mark"><span /><span /><span /></div><small>CONTROL<br />PLANE</small></div>
+        <div className="orbit-node node-a"><RadioTower size={16} /></div><div className="orbit-node node-b"><Package size={16} /></div><div className="orbit-node node-c"><Layers3 size={16} /></div>
+        <div className="orbit-caption">DESIRED <i /> OBSERVED <i /> PUBLISHED</div>
+      </div>
+    </section>
+    <div className="section-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Operational areas</h2></div><span className="section-note">Select an area to get started</span></div>
+    <div className="area-grid">
+      <NavLink to="/gateways" className="area-card"><div className="area-icon blue"><RadioTower size={19} /></div><div className="area-title">Gateway fleet <ArrowUpRight size={15} /></div><p>Gateway Nodes, heartbeats and activation state.</p><span className="area-foot">NODE INVENTORY <ChevronRight size={14} /></span></NavLink>
+      <NavLink to="/routes" className="area-card"><div className="area-icon violet"><GitBranch size={19} /></div><div className="area-title">Traffic configuration <ArrowUpRight size={15} /></div><p>Services, Routes and Ocelot configuration.</p><span className="area-foot">SERVICES & ROUTES <ChevronRight size={14} /></span></NavLink>
+      <NavLink to="/plugins/catalog" className="area-card"><div className="area-icon teal"><Boxes size={19} /></div><div className="area-title">Plugin ecosystem <ArrowUpRight size={15} /></div><p>Catalog, registrations and desired Plugin settings.</p><span className="area-foot">PLUGIN MANAGEMENT <ChevronRight size={14} /></span></NavLink>
+      <NavLink to="/snapshots" className="area-card"><div className="area-icon amber"><Layers3 size={19} /></div><div className="area-title">Release lifecycle <ArrowUpRight size={15} /></div><p>Snapshots, Publications and rollback history.</p><span className="area-foot">SNAPSHOT & PUBLICATION <ChevronRight size={14} /></span></NavLink>
+    </div>
+    <div className="integrity-note"><div className="integrity-icon"><ShieldCheck size={17} /></div><div><strong>Designed around authoritative state</strong><p>Desired configuration, Environment Publication and Gateway-reported observations are shown as separate facts. Missing or stale reports will never be presented as healthy.</p></div><span className="font-mono">ENV / {environment.toUpperCase()}</span></div>
+  </div>
+}
+
+function PlaceholderPage({ path }: { path: string }) {
+  const page = pageCopy[path] ?? pageCopy['/']
+  return <div className="page-content">
+    <div className="page-heading"><div><div className="eyebrow">{page.eyebrow}</div><h1>{page.title}</h1><p>{page.description}</p></div></div>
+    <section className="placeholder-panel">
+      <div className="placeholder-symbol"><Gauge size={23} /></div>
+      <span className="eyebrow">FOUNDATION PHASE</span>
+      <h2>{page.title} workspace</h2>
+      <p>The application shell is in place. This area will be connected to its verified Control Plane API contract in the next implementation slice.</p>
+      <div className="placeholder-rule"><span /><span /><span /></div>
+      <small>NO SAMPLE DATA · NO ASSUMED RUNTIME STATE</small>
+    </section>
+  </div>
+}
+
+export function App() {
+  const [collapsed, setCollapsed] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const location = useLocation()
+  const environment = import.meta.env.VITE_API_ENVIRONMENT || 'not configured'
+  const activePage = useMemo(() => pageCopy[location.pathname] ?? pageCopy['/'], [location.pathname])
+
+  return <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
+    <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} />
+    <main className="main-shell">
+      <Header onMenu={() => setMobileOpen(true)} environment={environment} />
+      <div className="mobile-page-context"><span>{activePage.eyebrow}</span><strong>{activePage.title}</strong></div>
+      <Routes>
+        <Route path="/" element={<OverviewPage environment={environment} />} />
+        {Object.keys(pageCopy).filter(path => path !== '/').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+        <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
+      </Routes>
+      <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>
+    </main>
+  </div>
+}
