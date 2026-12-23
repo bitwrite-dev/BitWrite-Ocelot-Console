@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
-  Activity, ArrowDownRight, ArrowUpRight, Boxes, ChevronDown, ChevronLeft,
-  ChevronRight, CircleHelp, Command, FileCode2, Gauge, GitBranch,
+  Activity, ArrowDownRight, ArrowUpRight, Boxes, ChevronDown,
+  ChevronRight, CircleHelp, FileCode2, Gauge, GitBranch,
   Layers3, LayoutDashboard, LifeBuoy, Menu, Network, Package,
   PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2,
   ShieldCheck, Workflow, X,
