@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useEnvironment } from './app/environment-context'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
   Activity, ArrowDownRight, ArrowUpRight, Boxes, ChevronDown,
@@ -88,21 +89,21 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: {
   </>
 }
 
-function Header({ onMenu, environment }: { onMenu: () => void; environment: string }) {
+function Header({ onMenu, environment }: { onMenu: () => void; environment: string | null }) {
   return <header className="topbar">
     <div className="topbar-left">
       <button className="icon-button mobile-menu" onClick={onMenu} aria-label="Open navigation"><Menu size={19} /></button>
       <div className="breadcrumb"><span>BitWrite</span><ChevronRight size={14} /><strong>Control Plane</strong></div>
     </div>
     <div className="topbar-actions">
-      <div className="environment-pill"><span className="environment-dot" /><span className="environment-label">ENVIRONMENT</span><strong>{environment}</strong><ChevronDown size={14} /></div>
+      <div className="environment-pill"><span className="environment-dot" /><span className="environment-label">ENVIRONMENT</span><strong>{environment ?? 'Select environment'}</strong><ChevronDown size={14} /></div>
       <button className="icon-button search-trigger" aria-label="Search"><Search size={18} /><kbd>⌘ K</kbd></button>
       <button className="icon-button help-trigger" aria-label="Help"><LifeBuoy size={18} /></button>
     </div>
   </header>
 }
 
-function OverviewPage({ environment }: { environment: string }) {
+function OverviewPage({ environment }: { environment: string | null }) {
   return <div className="page-content">
     <div className="page-heading">
       <div><div className="eyebrow">WORKSPACE / CONTROL PLANE</div><h1>Good to see you.</h1><p>Your Gateway environment, at a glance.</p></div>
@@ -129,7 +130,7 @@ function OverviewPage({ environment }: { environment: string }) {
       <NavLink to="/plugins/catalog" className="area-card"><div className="area-icon teal"><Boxes size={19} /></div><div className="area-title">Plugin ecosystem <ArrowUpRight size={15} /></div><p>Catalog, registrations and desired Plugin settings.</p><span className="area-foot">PLUGIN MANAGEMENT <ChevronRight size={14} /></span></NavLink>
       <NavLink to="/snapshots" className="area-card"><div className="area-icon amber"><Layers3 size={19} /></div><div className="area-title">Release lifecycle <ArrowUpRight size={15} /></div><p>Snapshots, Publications and rollback history.</p><span className="area-foot">SNAPSHOT & PUBLICATION <ChevronRight size={14} /></span></NavLink>
     </div>
-    <div className="integrity-note"><div className="integrity-icon"><ShieldCheck size={17} /></div><div><strong>Designed around authoritative state</strong><p>Desired configuration, Environment Publication and Gateway-reported observations are shown as separate facts. Missing or stale reports will never be presented as healthy.</p></div><span className="font-mono">ENV / {environment.toUpperCase()}</span></div>
+    <div className="integrity-note"><div className="integrity-icon"><ShieldCheck size={17} /></div><div><strong>Designed around authoritative state</strong><p>Desired configuration, Environment Publication and Gateway-reported observations are shown as separate facts. Missing or stale reports will never be presented as healthy.</p></div>{environment && <span className="font-mono">ENV / {environment.toUpperCase()}</span>}</div>
   </div>
 }
 
@@ -152,7 +153,7 @@ export function App() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
-  const environment = import.meta.env.VITE_API_ENVIRONMENT || 'not configured'
+  const { environment } = useEnvironment()
   const activePage = useMemo(() => pageCopy[location.pathname] ?? pageCopy['/'], [location.pathname])
 
   return <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
