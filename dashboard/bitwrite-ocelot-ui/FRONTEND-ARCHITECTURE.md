@@ -29,7 +29,7 @@ The backend controller and DTO source is authoritative for request and response 
 
 ### 2.1 Repository layout
 
-The new frontend directory is currently an empty placeholder containing only `.gitkeep`. The previous Dashboard lives in `dashboard/bitwrite-ocelot-ui-0/`.
+The new frontend is bootstrapped in `dashboard/bitwrite-ocelot-ui/`. The previous Dashboard lives in `dashboard/bitwrite-ocelot-ui-0/`.
 
 Target layout:
 
@@ -38,8 +38,8 @@ dashboard/
   bitwrite-ocelot-ui/                 # New application
     public/
     src/
-      app/
-      api/
+      app/                            # Providers and app composition
+      api/                            # HTTP client, errors and query keys
       components/
       features/
       hooks/
@@ -810,3 +810,21 @@ The audit used the following repository areas on `develop`:
 ---
 
 **Implementation rule:** Build the new Dashboard from these contracts and decisions. If a backend behavior is unclear, inspect its controller, DTO, handler and tests before designing the interaction. Do not preserve a legacy UI behavior merely because it exists in the old frontend.
+
+
+## 12. Foundation implementation status
+
+The first frontend foundation slice is implemented in the new application:
+
+- `src/api/client.ts`: one JSON-aware HTTP boundary, base URL handling, optional Environment header, abort-signal support, empty/non-JSON response handling and normalized failures.
+- `src/api/errors.ts`: shared API error type with HTTP status, backend code, correlation ID, field errors and retryability.
+- `src/api/query-keys.ts`: stable Environment-scoped query-key helpers. Environment is part of every key produced by this factory.
+- `src/app/environment-context.tsx`: application Environment state initialized only from the explicit `VITE_API_ENVIRONMENT` deployment setting; it does not invent a default Environment. Environment changes remove Environment-scoped cached data.
+- `src/app/providers.tsx`: shared TanStack Query client and provider composition.
+- `src/main.tsx`: application providers are mounted once at the root.
+
+The API client deliberately does not persist or refresh tokens. Authentication remains gated on a reviewed browser token-storage/session design. Protected API resources should be added only after that decision; this foundation does not claim that authentication is complete.
+
+Environment-scoped requests must explicitly pass the Environment obtained from `useEnvironment()`. The client rejects a scoped request when the value is absent rather than sending an ambiguous request. The current header pill reflects the configured/selected Environment and displays an unselected state when none is configured; it does not claim to enumerate Environments.
+
+This slice establishes transport and cache boundaries only. It does not yet connect Overview, Gateways or other feature pages to backend endpoints, and it does not introduce sample operational data.
