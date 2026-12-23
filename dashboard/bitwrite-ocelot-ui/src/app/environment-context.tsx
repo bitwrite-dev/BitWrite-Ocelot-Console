@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 interface EnvironmentContextValue {
@@ -13,7 +14,7 @@ function readConfiguredEnvironment(): string | null {
   return configured ? configured : null
 }
 
-export function EnvironmentProvider({ children }: { children: React.ReactNode }) {
+export function EnvironmentProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [environment, setEnvironmentState] = useState<string | null>(readConfiguredEnvironment)
   const previousEnvironment = useRef(environment)
@@ -25,7 +26,10 @@ export function EnvironmentProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (previousEnvironment.current !== environment) {
-      queryClient.removeQueries({ queryKey: ['environment'] })
+      const previous = previousEnvironment.current
+      if (previous) {
+        queryClient.removeQueries({ queryKey: ['environment', previous] })
+      }
       previousEnvironment.current = environment
     }
   }, [environment, queryClient])
