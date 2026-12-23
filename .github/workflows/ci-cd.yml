@@ -44,7 +44,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
-          cache-dependency-path: dashboard/package-lock.json
+          cache-dependency-path: dashboard/bitwrite-ocelot-ui-0/package-lock.json
 
       - name: Restore .NET dependencies
         run: dotnet restore BitWrite.OcelotConsole.slnx
@@ -62,15 +62,15 @@ jobs:
         run: dotnet build --no-restore --configuration Release -p:RunAnalyzers=true -p:EnforceCodeStyleInBuild=true
 
       - name: Install dashboard dependencies
-        working-directory: dashboard
+        working-directory: dashboard/bitwrite-ocelot-ui-0
         run: npm ci
 
       - name: Run dashboard lint
-        working-directory: dashboard
+        working-directory: dashboard/bitwrite-ocelot-ui-0
         run: npm run lint
 
       - name: Run dashboard format check
-        working-directory: dashboard
+        working-directory: dashboard/bitwrite-ocelot-ui-0
         run: npm run lint
 
   # ------------------------------------------------------------------
@@ -140,25 +140,25 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
-          cache-dependency-path: dashboard/package-lock.json
+          cache-dependency-path: dashboard/bitwrite-ocelot-ui-0/package-lock.json
 
       - name: Install dependencies
-        working-directory: dashboard
+        working-directory: dashboard/bitwrite-ocelot-ui-0
         run: npm ci
 
       - name: Run dashboard tests
-        working-directory: dashboard
+        working-directory: dashboard/bitwrite-ocelot-ui-0
         run: npm run test
 
       - name: Build dashboard
-        working-directory: dashboard
+        working-directory: dashboard/bitwrite-ocelot-ui-0
         run: npm run build
 
       - name: Upload dashboard build
         uses: actions/upload-artifact@v4
         with:
           name: dashboard-dist
-          path: dashboard/dist/
+          path: dashboard/bitwrite-ocelot-ui-0/dist/
           retention-days: 7
 
   # ------------------------------------------------------------------

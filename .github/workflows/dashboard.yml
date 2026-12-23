@@ -32,7 +32,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: dashboard
+    working-directory: dashboard/bitwrite-ocelot-ui-0
 
 jobs:
   quality:
@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: dashboard/package-lock.json
+          cache-dependency-path: dashboard/bitwrite-ocelot-ui-0/package-lock.json
 
       # `npm ci` rather than `npm install`: it installs exactly what the
       # committed lockfile pins and fails if package.json and the lockfile
