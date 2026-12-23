@@ -5,6 +5,8 @@ export interface ApiErrorPayload {
   message?: string
   title?: string
   detail?: string
+  error?: string
+  errorCode?: string
   correlationId?: string
   errors?: Record<string, string[] | string>
 }
@@ -65,10 +67,11 @@ export async function toApiError(response: Response): Promise<ApiError> {
     message:
       payload.detail ??
       payload.message ??
+      payload.error ??
       payload.title ??
       response.statusText ??
       'The request failed.',
-    code: payload.code,
+    code: payload.code ?? payload.errorCode,
     correlationId,
     fieldErrors: normalizeFieldErrors(payload.errors),
   })
