@@ -178,7 +178,7 @@ Shape and elevation:
 
 ### 7.1 Desktop layout
 
-- Fixed or sticky left sidebar, approximately 248–264 px wide.
+- Fixed or sticky **dark-navy** left sidebar, approximately 248–264 px wide. The content workspace remains light.
 - Main workspace uses the remaining width and can scroll independently.
 - Top header spans the workspace and contains page context, Environment selection and global actions.
 - Main content maximum width should be generous enough for operational tables and split editors; avoid constraining the whole application to a narrow marketing-site column.
@@ -198,7 +198,7 @@ Use grouped, collapsible navigation with concise labels and restrained icons. Re
 
 This is a navigation proposal, not permission to build unsupported pages. The final route inventory must be reconciled with the API matrix in FRONTEND-ARCHITECTURE.md. Do not create Environment CRUD: the current backend has an Environment request context, not an Environment management resource.
 
-Active navigation should use a pale-blue surface and a narrow accent indicator. Do not use large saturated blocks or oversized icon tiles.
+**The sidebar surface is dark navy**, as shown in both supplied HTML references. Keep the main workspace light; do not make the entire application dark. Sidebar navigation uses muted blue-gray labels and icons, a restrained lighter-blue hover surface, and a distinct medium-blue active surface with a narrow pale-blue accent indicator. Maintain readable high-contrast text and visible keyboard focus. Do not use large saturated blocks or oversized icon tiles.
 
 ### 7.3 Header
 
