@@ -51,6 +51,11 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
+# Restrict existing .env.local to owner-only before reading any secrets from it.
+if [ -f "$ENV_FILE" ]; then
+  chmod 600 "$ENV_FILE" 2>/dev/null || true
+fi
+
 # Authenticate as the development administrator.
 echo "Authenticating as ${ADMIN_USERNAME}..."
 TOKEN_RESPONSE=$(curl -fsS -X POST "${API_BASE}/api/v1/auth/login" \
@@ -116,6 +121,8 @@ for idx in "${!GATEWAYS[@]}"; do
 done
 
 # Register gateways and bootstrap secrets. Any failure aborts with non-zero exit.
+# .env.local is NOT written until every gateway succeeds, so on partial failure
+# the previous file (if any) remains untouched and is not presented as success.
 for idx in "${!GATEWAYS[@]}"; do
     IFS='|' read -r node_name gateway_id <<< "${GATEWAYS[$idx]}"
     secret="${SECRETS[$idx]}"
@@ -150,7 +157,7 @@ for idx in "${!GATEWAYS[@]}"; do
         -H "Content-Type: application/json" \
         -H "Authorization: Bearer ${ACCESS_TOKEN}" \
         -H "X-Environment: Development" \
-        -d "{\"secret\":\"${secret}\",\"rotate\":${rotate}}") || {
+        -d "{\"secret\":\"${secret}\",\"rotate\":${rotate}}" || {
         echo "ERROR: Failed to register bootstrap secret for ${node_name}." >&2
         exit 1
     }

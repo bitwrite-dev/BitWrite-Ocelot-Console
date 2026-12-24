@@ -67,6 +67,12 @@ public sealed class GatewayRegistrar : BackgroundService
                 "Gateway:GatewayId must be the non-empty logical Gateway identity.");
         }
 
+        if (string.IsNullOrWhiteSpace(_bootstrapSecret))
+        {
+            throw new InvalidOperationException(
+                "Gateway:BootstrapSecret is required. A Gateway Node cannot serve or activate without a fenced session.");
+        }
+
         _gatewayId = gatewayGuid.ToString();
         _inventoryCollector = inventoryCollector;
         _sessionLease = sessionLease ?? new GatewaySessionLease();
@@ -129,12 +135,6 @@ public sealed class GatewayRegistrar : BackgroundService
                 _sessionLease.Clear();
                 await ForgetRegistrationAsync(NodeName());
             }
-            catch (InvalidOperationException)
-            {
-                // Configuration errors (missing BootstrapSecret, mismatched GatewayId)
-                // are fatal: a node that cannot prove its identity must not serve.
-                throw;
-            }
             catch (Exception ex)
             {
                 _logger.LogWarning(
@@ -167,12 +167,6 @@ public sealed class GatewayRegistrar : BackgroundService
         var nodeName = NodeName();
 
         var gatewayId = await EnsureRegisteredAsync(nodeName, cancellationToken);
-
-        if (string.IsNullOrWhiteSpace(_bootstrapSecret))
-        {
-            throw new InvalidOperationException(
-                "Gateway:BootstrapSecret is required. A Gateway Node cannot serve or activate without a fenced session.");
-        }
 
         if (_session is null)
         {
