@@ -40,7 +40,7 @@ echo
 
 # Wait for the API to become available.
 for i in $(seq 1 30); do
-  if curl -fsS "${API_BASE}/api/v1/gateways?page=1&pageSize=1" -o /dev/null 2>/dev/null; then
+  if curl -fsS -H "X-Environment: Development" "${API_BASE}/api/v1/gateways?page=1&pageSize=1" -o /dev/null 2>/dev/null; then
     echo "API is reachable."
     break
   fi

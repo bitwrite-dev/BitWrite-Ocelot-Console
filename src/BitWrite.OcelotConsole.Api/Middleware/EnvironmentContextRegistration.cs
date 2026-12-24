@@ -28,10 +28,55 @@ public static class EnvironmentContextRegistration
     {
         var http = services.GetRequiredService<IHttpContextAccessor>().HttpContext;
 
-        return http is not null
-            ? new RequestEnvironmentContext(http)
-            : new FixedEnvironmentContext(Configured(services.GetRequiredService<IConfiguration>()));
+        if (http is not null)
+        {
+            var path = http.Request.Path.Value ?? string.Empty;
+
+            // Authentication endpoints are environment-independent: they validate
+            // credentials and issue tokens without addressing any environment's data.
+            // A request that names an environment still uses that name; a request that
+            // names none falls back to the configured environment, or "development"
+            // when none is configured — auth paths do not leak one environment's
+            // data under another's name because they address none.
+            if (IsAuthPath(path))
+            {
+                var requested = http.Request.Headers[RequestEnvironmentContext.HeaderName].FirstOrDefault();
+
+                if (string.IsNullOrWhiteSpace(requested))
+                    return new FixedEnvironmentContext(ConfiguredOrDefault(services.GetRequiredService<IConfiguration>()));
+
+                return new RequestEnvironmentContext(http);
+            }
+
+            return new RequestEnvironmentContext(http);
+        }
+
+        return new FixedEnvironmentContext(Configured(services.GetRequiredService<IConfiguration>()));
     }
+
+/// <summary>
+/// Authentication routes: login, logout. These are the only unauthenticated entry
+/// points and do not operate on any environment's data, so they are exempt from the
+/// X-Environment header requirement.
+/// </summary>
+private static bool IsAuthPath(string path) =>
+    path.Equals("/api/v1/auth", StringComparison.OrdinalIgnoreCase) ||
+    path.StartsWith("/api/v1/auth/", StringComparison.OrdinalIgnoreCase);
+
+/// <summary>
+/// The configured environment, or "development" when none is configured. Auth paths
+/// do not address any environment's data, so a default here cannot leak one
+/// environment's rows under another's name — unlike non-auth requests.
+/// </summary>
+private static EnvironmentName ConfiguredOrDefault(IConfiguration configuration)
+{
+    var configured = configuration[ConfigurationKey];
+
+    if (string.IsNullOrWhiteSpace(configured))
+        return EnvironmentName.From("development");
+
+    return EnvironmentName.From(configured);
+}
 
     /// <summary>
     /// The environment this installation is configured to operate on.
