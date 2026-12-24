@@ -30,8 +30,10 @@
             "type": "shell",
             "command": "npm run dev",
             "options": {
-                "cwd": "${workspaceFolder}/dashboard",
-                "env": {}
+                "cwd": "${workspaceFolder}/dashboard/bitwrite-ocelot-ui",
+                "env": {
+                    "VITE_DEV_API_TARGET": "http://localhost:5039"
+                }
             },
             "isBackground": true,
             "problemMatcher": []
