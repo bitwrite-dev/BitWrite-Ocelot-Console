@@ -148,14 +148,37 @@ public class BootstrapInitialAdminCommandHandler
     {
         var existing = await _roleRepository.GetByNameAsync(roleName, cancellationToken);
         if (existing is not null)
+        {
+            await EnsureAdminRolePermissionsAsync(existing, correlationId, cancellationToken);
             return existing;
+        }
 
         var role = RoleEntity.Create(RoleId.From(roleName), roleName, "Initial administrator bootstrap role", BootstrapActor, correlationId);
+        await EnsureAdminRolePermissionsAsync(role, correlationId, cancellationToken);
         await _roleRepository.AddAsync(role, cancellationToken);
         foreach (var domainEvent in role.DomainEvents)
             await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
         role.ClearDomainEvents();
         return role;
+    }
+
+    private async Task EnsureAdminRolePermissionsAsync(RoleEntity role, string correlationId, CancellationToken cancellationToken)
+    {
+        if (!role.Permissions.Contains("perm.gateways.manage", StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                role.AddPermission("perm.gateways.manage", BootstrapActor, correlationId);
+                await _roleRepository.UpdateAsync(role, cancellationToken);
+                foreach (var domainEvent in role.DomainEvents)
+                    await _eventDispatcher.DispatchAsync(domainEvent, cancellationToken);
+                role.ClearDomainEvents();
+            }
+            catch (DomainException)
+            {
+                // Permission already assigned by a concurrent bootstrap; safe to continue.
+            }
+        }
     }
 
     private async Task EnsureAdminRoleAssignedAsync(User user, string roleName, string correlationId, CancellationToken cancellationToken)

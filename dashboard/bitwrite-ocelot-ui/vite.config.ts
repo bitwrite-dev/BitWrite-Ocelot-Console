@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 
-const apiTarget = process.env.VITE_DEV_API_TARGET ?? 'http://localhost:5039'
+const apiTarget = process.env.VITE_DEV_API_TARGET ?? 'http://127.0.0.1:5039'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

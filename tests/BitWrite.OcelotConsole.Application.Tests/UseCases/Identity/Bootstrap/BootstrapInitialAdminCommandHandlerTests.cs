@@ -188,3 +188,131 @@ public class BootstrapInitialAdminCommandHandlerTests
         RoleName = "admin"
     };
 }
+
+public class BootstrapInitialAdminCommandHandlerGatewayPermissionTests
+{
+    [Fact]
+    public async Task EnsureAdminRoleAsync_NewRole_IncludesGatewaysManagePermission()
+    {
+        var atomic = new Mock<IAtomicOperationService>();
+        atomic.Setup(a => a.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+        var users = new Mock<IUserRepository>();
+        users.Setup(u => u.GetByUsernameAsync("admin", It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
+        users.Setup(u => u.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var creds = new Mock<ILocalCredentialRepository>();
+        creds.Setup(c => c.GetByUserIdAsync(It.IsAny<UserId>(), It.IsAny<CancellationToken>())).ReturnsAsync((LocalCredential?)null);
+        creds.Setup(c => c.AddAsync(It.IsAny<LocalCredential>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var hasher = new Mock<IPasswordHasher>();
+        hasher.Setup(h => h.HashPasswordAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("salt:hash");
+
+        var roles = new Mock<IRoleRepository>();
+        roles.Setup(r => r.GetByNameAsync("admin", It.IsAny<CancellationToken>())).ReturnsAsync((RoleEntity?)null);
+        RoleEntity? capturedRole = null;
+        roles.Setup(r => r.AddAsync(It.IsAny<RoleEntity>(), It.IsAny<CancellationToken>()))
+            .Callback<RoleEntity, CancellationToken>((r, _) => capturedRole = r)
+            .Returns(Task.CompletedTask);
+        roles.Setup(r => r.UpdateAsync(It.IsAny<RoleEntity>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var dispatcher = new Mock<IDomainEventDispatcher>();
+        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<DomainEvent>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<IEnumerable<DomainEvent>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var distributedLock = new Mock<IDistributedLock>();
+        distributedLock.Setup(l => l.AcquireAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LockResult(true, "lock-id", null));
+        distributedLock.Setup(l => l.ReleaseAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var sut = new BootstrapInitialAdminCommandHandler(
+            users.Object, roles.Object, creds.Object, hasher.Object, atomic.Object,
+            distributedLock.Object, dispatcher.Object,
+            new BootstrapInitialAdminOptions { Enabled = true, Username = "admin", Password = "Sup3r!Secret!Password", RoleName = "admin" });
+
+        var result = await sut.HandleAsync(new BootstrapInitialAdminCommand("bootstrap:test", "corr-1"));
+
+        result.Completed.Should().BeTrue();
+        capturedRole.Should().NotBeNull();
+        capturedRole!.Permissions.Should().Contain("perm.gateways.manage");
+    }
+
+    [Fact]
+    public async Task EnsureAdminRoleAsync_ExistingRole_AddsMissingGatewaysManagePermission()
+    {
+        var existingRole = RoleEntity.Create(RoleId.From("admin"), "admin", "Existing admin role", "test");
+        var atomic = new Mock<IAtomicOperationService>();
+        atomic.Setup(a => a.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+        var users = new Mock<IUserRepository>();
+        users.Setup(u => u.GetByUsernameAsync("admin", It.IsAny<CancellationToken>())).ReturnsAsync(existingRole is null ? null : User.CreateLocal(UserId.New(), "admin", "Admin", null, "test"));
+        users.Setup(u => u.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var creds = new Mock<ILocalCredentialRepository>();
+        creds.Setup(c => c.GetByUserIdAsync(It.IsAny<UserId>(), It.IsAny<CancellationToken>())).ReturnsAsync((LocalCredential?)null);
+        creds.Setup(c => c.AddAsync(It.IsAny<LocalCredential>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var hasher = new Mock<IPasswordHasher>();
+        hasher.Setup(h => h.HashPasswordAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("salt:hash");
+
+        var roles = new Mock<IRoleRepository>();
+        roles.Setup(r => r.GetByNameAsync("admin", It.IsAny<CancellationToken>())).ReturnsAsync(existingRole);
+        roles.Setup(r => r.UpdateAsync(It.IsAny<RoleEntity>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var dispatcher = new Mock<IDomainEventDispatcher>();
+        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<DomainEvent>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<IEnumerable<DomainEvent>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var distributedLock = new Mock<IDistributedLock>();
+        distributedLock.Setup(l => l.AcquireAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LockResult(true, "lock-id", null));
+        distributedLock.Setup(l => l.ReleaseAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var sut = new BootstrapInitialAdminCommandHandler(
+            users.Object, roles.Object, creds.Object, hasher.Object, atomic.Object,
+            distributedLock.Object, dispatcher.Object,
+            new BootstrapInitialAdminOptions { Enabled = true, Username = "admin", Password = "Sup3r!Secret!Password", RoleName = "admin" });
+
+        var result = await sut.HandleAsync(new BootstrapInitialAdminCommand("bootstrap:test", "corr-1"));
+
+        result.Completed.Should().BeTrue();
+        existingRole.Permissions.Should().Contain("perm.gateways.manage");
+        roles.Verify(r => r.UpdateAsync(existingRole, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task EnsureAdminRoleAsync_ExistingRoleWithPermission_DoesNotUpdate()
+    {
+        var existingRole = RoleEntity.Create(RoleId.From("admin"), "admin", "Existing admin role", "test");
+        existingRole.AddPermission("perm.gateways.manage", "test");
+
+        var atomic = new Mock<IAtomicOperationService>();
+        atomic.Setup(a => a.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+        var users = new Mock<IUserRepository>();
+        users.Setup(u => u.GetByUsernameAsync("admin", It.IsAny<CancellationToken>())).ReturnsAsync(User.CreateLocal(UserId.New(), "admin", "Admin", null, "test"));
+        users.Setup(u => u.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var creds = new Mock<ILocalCredentialRepository>();
+        creds.Setup(c => c.GetByUserIdAsync(It.IsAny<UserId>(), It.IsAny<CancellationToken>())).ReturnsAsync((LocalCredential?)null);
+        creds.Setup(c => c.AddAsync(It.IsAny<LocalCredential>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var hasher = new Mock<IPasswordHasher>();
+        hasher.Setup(h => h.HashPasswordAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("salt:hash");
+
+        var roles = new Mock<IRoleRepository>();
+        roles.Setup(r => r.GetByNameAsync("admin", It.IsAny<CancellationToken>())).ReturnsAsync(existingRole);
+        roles.Setup(r => r.UpdateAsync(It.IsAny<RoleEntity>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var dispatcher = new Mock<IDomainEventDispatcher>();
+        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<DomainEvent>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<IEnumerable<DomainEvent>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var distributedLock = new Mock<IDistributedLock>();
+        distributedLock.Setup(l => l.AcquireAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LockResult(true, "lock-id", null));
+        distributedLock.Setup(l => l.ReleaseAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        var sut = new BootstrapInitialAdminCommandHandler(
+            users.Object, roles.Object, creds.Object, hasher.Object, atomic.Object,
+            distributedLock.Object, dispatcher.Object,
+            new BootstrapInitialAdminOptions { Enabled = true, Username = "admin", Password = "Sup3r!Secret!Password", RoleName = "admin" });
+
+        var result = await sut.HandleAsync(new BootstrapInitialAdminCommand("bootstrap:test", "corr-1"));
+
+        result.Completed.Should().BeTrue();
+        existingRole.Permissions.Should().Contain("perm.gateways.manage");
+        roles.Verify(r => r.UpdateAsync(It.IsAny<RoleEntity>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+}

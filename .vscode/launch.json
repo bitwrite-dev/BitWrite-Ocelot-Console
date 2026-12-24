@@ -12,7 +12,7 @@
             "stopAtEntry": false,
             "env": {
                 "ASPNETCORE_ENVIRONMENT": "Development",
-                "ASPNETCORE_URLS": "http://localhost:5039"
+                "ASPNETCORE_URLS": "http://127.0.0.1:5039"
             },
             "sourceFileMap": {
                 "/views": "${workspaceFolder}/src/BitWrite.OcelotConsole.Api/Views"
@@ -34,11 +34,12 @@
             "stopAtEntry": false,
             "env": {
                 "ASPNETCORE_ENVIRONMENT": "Development",
-                "ASPNETCORE_URLS": "http://localhost:8080",
+                "ASPNETCORE_URLS": "http://127.0.0.1:8080",
                 "Gateway__Environment": "Development",
                 "Gateway__NodeName": "ocelot.gateway.node-1",
                 "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000001",
-                "Gateway__ControlPlaneUrl": "http://localhost:5039"
+                "Gateway__BootstrapSecret": "${env:GATEWAY_NODE_1_BOOTSTRAP_SECRET}",
+                "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039"
             },
             "sourceFileMap": {
                 "/views": "${workspaceFolder}/nodes/ocelot.gateway.node-1/Views"
@@ -54,11 +55,12 @@
             "stopAtEntry": false,
             "env": {
                 "ASPNETCORE_ENVIRONMENT": "Development",
-                "ASPNETCORE_URLS": "http://localhost:8082",
+                "ASPNETCORE_URLS": "http://127.0.0.1:8082",
                 "Gateway__Environment": "Development",
                 "Gateway__NodeName": "ocelot.gateway.node-2",
                 "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000002",
-                "Gateway__ControlPlaneUrl": "http://localhost:5039"
+                "Gateway__BootstrapSecret": "${env:GATEWAY_NODE_2_BOOTSTRAP_SECRET}",
+                "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039"
             },
             "sourceFileMap": {
                 "/views": "${workspaceFolder}/nodes/ocelot.gateway.node-2/Views"
@@ -74,11 +76,12 @@
             "stopAtEntry": false,
             "env": {
                 "ASPNETCORE_ENVIRONMENT": "Development",
-                "ASPNETCORE_URLS": "http://localhost:8083",
+                "ASPNETCORE_URLS": "http://127.0.0.1:8083",
                 "Gateway__Environment": "Development",
                 "Gateway__NodeName": "ocelot.gateway.node-3",
                 "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000003",
-                "Gateway__ControlPlaneUrl": "http://localhost:5039"
+                "Gateway__BootstrapSecret": "${env:GATEWAY_NODE_3_BOOTSTRAP_SECRET}",
+                "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039"
             },
             "sourceFileMap": {
                 "/views": "${workspaceFolder}/nodes/ocelot.gateway.node-3/Views"
