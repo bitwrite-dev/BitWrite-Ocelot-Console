@@ -390,6 +390,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen(c =>
             {
+                c.CustomSchemaIds(type => type.FullName!.Replace("+", "."));
                 c.SwaggerDoc("v1", new()
                 {
                     Title = "BitWrite Ocelot Console API",
@@ -486,13 +487,16 @@ namespace BitWrite.OcelotConsole.Api
             // Seed admin user for development (admin / admin)
             if (app.Environment.IsDevelopment())
             {
-                SeedAdminUserAsync(app.Services).GetAwaiter().GetResult();
+                SeedAdminUserAsync(app.Services, bootstrapOptions).GetAwaiter().GetResult();
             }
 
             app.Run();
 
-            static async Task SeedAdminUserAsync(IServiceProvider services)
+            static async Task SeedAdminUserAsync(IServiceProvider services, BootstrapInitialAdminOptions options)
             {
+                if (!options.Enabled)
+                    return;
+
                 using var scope = services.CreateScope();
                 var userRepo = scope.ServiceProvider.GetRequiredService<AppInterfaces.IUserRepository>();
                 var credentialRepo = scope.ServiceProvider.GetRequiredService<AppInterfaces.ILocalCredentialRepository>();
@@ -500,24 +504,34 @@ namespace BitWrite.OcelotConsole.Api
                 var roleRepo = scope.ServiceProvider.GetRequiredService<AppInterfaces.IRoleRepository>();
                 var permCatalog = scope.ServiceProvider.GetRequiredService<BitWrite.OcelotConsole.Application.Permissions.IPermissionCatalog>();
 
+                var username = options.Username ?? "admin";
+                var password = options.Password;
+
+                if (string.IsNullOrWhiteSpace(password))
+                    throw new InvalidOperationException(
+                        "Iam:BootstrapInitialAdmin:Password must be set to seed the initial admin user.");
+                if (password.Length < 8)
+                    throw new InvalidOperationException(
+                        "Iam:BootstrapInitialAdmin:Password must be at least 8 characters.");
+
                 var existingUsers = await userRepo.GetAllAsync();
                 if (existingUsers.Count == 0)
                 {
                     // Ensure Admin role exists
-                    var adminRoleId = await roleRepo.GetIdByNameAsync("Admin");
+                    var adminRoleId = await roleRepo.GetIdByNameAsync(options.RoleName);
                     AppRole adminRole;
                     if (adminRoleId is null)
                     {
                         try
                         {
-                            adminRole = AppRole.Create(BitWrite.OcelotConsole.Domain.ValueObjects.Identity.RoleId.New(), "Admin", "Full system access", "system");
+                            adminRole = AppRole.Create(BitWrite.OcelotConsole.Domain.ValueObjects.Identity.RoleId.New(), options.RoleName, "Initial administrator bootstrap role", "system");
                             await roleRepo.AddAsync(adminRole);
                             adminRoleId = adminRole.Id;
                         }
                         catch (DomainException)
                         {
                             // Role may exist with different case (e.g. "admin" vs "Admin")
-                            adminRoleId = await roleRepo.GetIdByNameAsync("admin");
+                            adminRoleId = await roleRepo.GetIdByNameAsync(options.RoleName);
                             if (adminRoleId is null)
                                 throw;
                             adminRole = await roleRepo.GetByIdAsync(adminRoleId);
@@ -543,13 +557,13 @@ namespace BitWrite.OcelotConsole.Api
 
                     // Create admin user
                     var userId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.UserId.New();
-                    var user = BitWrite.OcelotConsole.Domain.Aggregates.User.User.CreateLocal(userId, "admin", null, null, "system");
+                    var user = BitWrite.OcelotConsole.Domain.Aggregates.User.User.CreateLocal(userId, username, null, null, "system");
                     await userRepo.AddAsync(user);
 
-                    var hashedPassword = await passwordHasher.HashPasswordAsync("admin");
+                    var hashedPassword = await passwordHasher.HashPasswordAsync(password);
                     var credential = BitWrite.OcelotConsole.Domain.Aggregates.User.LocalCredential.Create(
                         userId,
-                        "admin123456",
+                        password,
                         BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PasswordHash.From(hashedPassword, "SHA-256", 1),
                         "system"
                     );
