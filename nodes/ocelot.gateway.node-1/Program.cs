@@ -57,21 +57,31 @@ var host = Host.CreateDefaultBuilder(args)
     })
 .Build();
 
-// UseOcelot completes asynchronously; awaiting it before serving requests avoids
-// starting the host with a pipeline whose composition is still in flight.
-if (runtimePipelineTask is null)
+await host.StartAsync();
+
+try
 {
-    throw new InvalidOperationException("The Gateway runtime pipeline was not composed.");
+    // UseOcelot completes asynchronously; awaiting it before serving requests avoids
+    // starting the host with a pipeline whose composition is still in flight.
+    if (runtimePipelineTask is null)
+    {
+        throw new InvalidOperationException("The Gateway runtime pipeline was not composed.");
+    }
+
+    await runtimePipelineTask;
+
+    // Run startup validation: ensure the published configuration matches this
+    // gateway's environment before the gateway starts routing traffic.
+    var validator = host.Services.GetRequiredService<GatewayStartupValidator>();
+    await validator.ValidateAsync();
+
+    await host.WaitForShutdownAsync();
 }
-
-await runtimePipelineTask;
-
-// Run startup validation: ensure the published configuration matches this
-// gateway's environment before the gateway starts routing traffic.
-var validator = host.Services.GetRequiredService<GatewayStartupValidator>();
-await validator.ValidateAsync();
-
-await host.RunAsync();
+catch
+{
+    await host.StopAsync();
+    throw;
+}
 
 /// <summary>Exposed so the tests can host the same pipeline.</summary>
 public partial class Program;
