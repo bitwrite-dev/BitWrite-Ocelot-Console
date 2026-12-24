@@ -19,7 +19,7 @@
                 "cwd": "${workspaceFolder}",
                 "env": {
                     "ASPNETCORE_ENVIRONMENT": "Development",
-                    "ASPNETCORE_URLS": "http://localhost:5039"
+                    "ASPNETCORE_URLS": "http://127.0.0.1:5039"
                 }
             },
             "isBackground": true,
@@ -41,7 +41,7 @@
         {
             "label": "run-gateway-node-1",
             "type": "shell",
-            "command": "dotnet run --project ocelot.gateway.node-1.csproj",
+            "command": "${workspaceFolder}/scripts/run-with-env.sh dotnet run --project ocelot.gateway.node-1.csproj",
             "options": {
                 "cwd": "${workspaceFolder}/nodes/ocelot.gateway.node-1",
                 "env": {
@@ -60,7 +60,7 @@
         {
             "label": "run-gateway-node-2",
             "type": "shell",
-            "command": "dotnet run --project ocelot.gateway.node-2.csproj",
+            "command": "${workspaceFolder}/scripts/run-with-env.sh dotnet run --project ocelot.gateway.node-2.csproj",
             "options": {
                 "cwd": "${workspaceFolder}/nodes/ocelot.gateway.node-2",
                 "env": {
@@ -79,7 +79,7 @@
         {
             "label": "run-gateway-node-3",
             "type": "shell",
-            "command": "dotnet run --project ocelot.gateway.node-3.csproj",
+            "command": "${workspaceFolder}/scripts/run-with-env.sh dotnet run --project ocelot.gateway.node-3.csproj",
             "options": {
                 "cwd": "${workspaceFolder}/nodes/ocelot.gateway.node-3",
                 "env": {
