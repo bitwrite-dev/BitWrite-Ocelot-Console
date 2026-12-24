@@ -129,6 +129,12 @@ public sealed class GatewayRegistrar : BackgroundService
                 _sessionLease.Clear();
                 await ForgetRegistrationAsync(NodeName());
             }
+            catch (InvalidOperationException)
+            {
+                // Configuration errors (missing BootstrapSecret, mismatched GatewayId)
+                // are fatal: a node that cannot prove its identity must not serve.
+                throw;
+            }
             catch (Exception ex)
             {
                 _logger.LogWarning(
