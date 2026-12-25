@@ -54,29 +54,29 @@ public static class EnvironmentContextRegistration
         return new FixedEnvironmentContext(Configured(services.GetRequiredService<IConfiguration>()));
     }
 
-/// <summary>
-/// Authentication routes: login, logout. These are the only unauthenticated entry
-/// points and do not operate on any environment's data, so they are exempt from the
-/// X-Environment header requirement.
-/// </summary>
-private static bool IsAuthPath(string path) =>
-    path.Equals("/api/v1/auth", StringComparison.OrdinalIgnoreCase) ||
-    path.StartsWith("/api/v1/auth/", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Authentication routes: login, logout. These are the only unauthenticated entry
+    /// points and do not operate on any environment's data, so they are exempt from the
+    /// X-Environment header requirement.
+    /// </summary>
+    private static bool IsAuthPath(string path) =>
+        path.Equals("/api/v1/auth", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/api/v1/auth/", StringComparison.OrdinalIgnoreCase);
 
-/// <summary>
-/// The configured environment, or "development" when none is configured. Auth paths
-/// do not address any environment's data, so a default here cannot leak one
-/// environment's rows under another's name — unlike non-auth requests.
-/// </summary>
-private static EnvironmentName ConfiguredOrDefault(IConfiguration configuration)
-{
-    var configured = configuration[ConfigurationKey];
+    /// <summary>
+    /// The configured environment, or "development" when none is configured. Auth paths
+    /// do not address any environment's data, so a default here cannot leak one
+    /// environment's rows under another's name — unlike non-auth requests.
+    /// </summary>
+    private static EnvironmentName ConfiguredOrDefault(IConfiguration configuration)
+    {
+        var configured = configuration[ConfigurationKey];
 
-    if (string.IsNullOrWhiteSpace(configured))
-        return EnvironmentName.From("development");
+        if (string.IsNullOrWhiteSpace(configured))
+            return EnvironmentName.From("development");
 
-    return EnvironmentName.From(configured);
-}
+        return EnvironmentName.From(configured);
+    }
 
     /// <summary>
     /// The environment this installation is configured to operate on.
