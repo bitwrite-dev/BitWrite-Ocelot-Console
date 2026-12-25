@@ -233,7 +233,8 @@ export function GlobalConfigurationPage() {
 
     <div className="gc-notice"><ShieldCheck size={18} /><div><strong>Shared Environment configuration</strong><p>These settings apply to all Gateway Nodes in this Environment. Saving records desired configuration; it does not change the configuration currently executed by Gateway Nodes. A new Snapshot and Publication are required to deliver the change.</p></div></div>
 
-    <form onSubmit={event => { event.preventDefault(); if (!hasErrors && dirty && baseline) saveMutation.mutate(toRequest(draft, baseline), { onSuccess: response => { const next = configurationToDraft(response); setBaseline(next); setDraft(next); setSavedAt(response.updatedAt) } }) }}>
+    <div className="gc-editor-layout">
+      <form className="gc-editor-form" onSubmit={event => { event.preventDefault(); if (!hasErrors && dirty && baseline) saveMutation.mutate(toRequest(draft, baseline), { onSuccess: response => { const next = configurationToDraft(response); setBaseline(next); setDraft(next); setSavedAt(response.updatedAt) } }) }}>
       <Section icon={Globe2} eyebrow="01 / CORE" title="Core request settings" description="Base address, request identification and default downstream transport.">
         <div className="gc-grid">
           <Field id="gc-base-url" label="Base URL" value={draft.baseUrl} onChange={value => update('baseUrl', value)} error={errors.baseUrl} hint="Base address associated with the Gateway configuration." help="The public base address of this Gateway. Ocelot uses it when generating URLs for features that need an absolute Gateway address. Enter the scheme and host, for example https://gateway.example.com; this is not a downstream service address." placeholder="https://api.example.com" />
@@ -277,28 +278,30 @@ export function GlobalConfigurationPage() {
         <div className="gc-textarea-field"><label htmlFor="gc-discovery-configuration">Provider configuration</label><textarea id="gc-discovery-configuration" rows={5} value={draft.serviceDiscovery.configurationText} onChange={event => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, configurationText: event.target.value })} placeholder={'PollingInterval: 5000\nNamespace: Production'} aria-invalid={Boolean(errors.configurationText)} /><small>Enter one key: value pair per line. The first colon separates the key and value.</small>{errors.configurationText && <span className="gc-field-error">{errors.configurationText}</span>}</div>
       </Section>
 
-      <OcelotJsonPreview
-        className="gc-ocelot-preview"
-        value={{
-          GlobalConfiguration: {
-            BaseUrl: draft.baseUrl.trim() || 'http://localhost:5000',
-            RequestIdKey: draft.requestIdKey.trim() || 'X-Request-Id',
-            ...((config.rateLimit || (baseline && JSON.stringify(draft.rateLimit) !== JSON.stringify(baseline.rateLimit))) ? {
-              RateLimitOptions: {
-                DisableRateLimitHeaders: draft.rateLimit.disableRateLimitHeaders,
-                QuotaExceededMessage: draft.rateLimit.quotaExceededMessage || null,
-                HttpStatusCode: Number(draft.rateLimit.httpStatusCode || 429),
-                ClientIdHeader: draft.rateLimit.clientIdHeader || 'ClientId',
-              },
-            } : {}),
-          },
-        }}
-        note={<p>This preview reflects the <code>GlobalConfiguration</code> object currently emitted by the backend ConfigurationBuilder. QoS, HTTP handler and service-discovery fields are management settings that the current Ocelot ConfigurationBuilder does not emit into this object.</p>}
-      />
-
       {saveMutation.error && <div className="gc-error gc-error--inline" role="alert"><AlertCircle size={17} /><div><strong>Configuration was not saved</strong><p>{saveMutation.error instanceof Error ? saveMutation.error.message : 'The API rejected the update.'}</p></div></div>}
       {savedAt && <div className="gc-success" role="status"><Check size={16} />Saved successfully at {timestamp(savedAt)}. The Environment now has updated desired configuration pending Snapshot capture.</div>}
       <div className="gc-savebar"><div><strong>{dirty ? 'Unsaved form changes' : config.isDraft ? 'Saved changes are waiting for a Snapshot' : 'Configuration is up to date'}</strong><small>{dirty ? 'Save your edits to persist them as desired configuration.' : config.isDraft ? 'This document is marked Draft by the backend.' : `Last updated ${timestamp(config.updatedAt)}`}</small></div><div><button type="button" className="gc-button gc-button--secondary" disabled={!dirty || saveMutation.isPending} onClick={() => { setDraft(baseline); saveMutation.reset(); setSavedAt(null) }}><RotateCcw size={14} />Reset</button><button type="submit" className="gc-button gc-button--primary" disabled={!dirty || hasErrors || saveMutation.isPending}><Save size={14} />{saveMutation.isPending ? 'Saving…' : 'Save configuration'}</button></div></div>
-    </form>
+      </form>
+      <aside className="gc-preview-column" aria-label="Ocelot configuration preview">
+      <OcelotJsonPreview
+          className="gc-ocelot-preview"
+          value={{
+            GlobalConfiguration: {
+              BaseUrl: draft.baseUrl.trim() || 'http://localhost:5000',
+              RequestIdKey: draft.requestIdKey.trim() || 'X-Request-Id',
+              ...((config.rateLimit || (baseline && JSON.stringify(draft.rateLimit) !== JSON.stringify(baseline.rateLimit))) ? {
+                RateLimitOptions: {
+                  DisableRateLimitHeaders: draft.rateLimit.disableRateLimitHeaders,
+                  QuotaExceededMessage: draft.rateLimit.quotaExceededMessage || null,
+                  HttpStatusCode: Number(draft.rateLimit.httpStatusCode || 429),
+                  ClientIdHeader: draft.rateLimit.clientIdHeader || 'ClientId',
+                },
+              } : {}),
+            },
+          }}
+          note={<p>This preview reflects the <code>GlobalConfiguration</code> object currently emitted by the backend ConfigurationBuilder. QoS, HTTP handler and service-discovery fields are management settings that the current Ocelot ConfigurationBuilder does not emit into this object.</p>}
+        />
+      </aside>
+    </div>
   </div>
 }
