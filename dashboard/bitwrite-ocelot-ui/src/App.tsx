@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRoutes } from './api/routes'
 import { getServices } from './api/services'
 import { apiRequest } from './api/client'
@@ -10,7 +10,6 @@ import { GatewaysPage } from './features/gateways/GatewaysPage'
 import { GatewayDetailPage } from './features/gateways/GatewayDetailPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { ServicesPage } from './features/services/ServicesPage'
-import { GlobalConfigurationPage } from './features/configuration/GlobalConfigurationPage'
 import { ServiceDetailPage } from './features/services/ServiceDetailPage'
 import { RoutesPage, RouteCreatePage, RouteDetailPage, RouteEditPage } from './features/routes/RoutesPage'
 import { useEnvironment } from './app/environment-context'
@@ -172,13 +171,13 @@ function PlaceholderPage({ path }: { path: string }) {
 }
 
 async function fetchDraftStatus(signal?: AbortSignal): Promise<Omit<DraftCounts, 'loading'>> {
-  async function countPages<T extends { totalCount: number; pageSize: number }>(
+  async function countPages<T extends { totalCount: number }>(
     fetchPage: (page: number) => Promise<T>,
     getItems: (response: T) => { isDraft: boolean }[],
   ): Promise<number> {
     const first = await fetchPage(1)
     let count = getItems(first).filter(item => item.isDraft).length
-    const pageSize = first.pageSize || 100
+    const pageSize = 100
     const pageCount = Math.ceil(first.totalCount / pageSize)
     for (let page = 2; page <= pageCount; page++) {
       const result = await fetchPage(page)
@@ -257,12 +256,11 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
         <Route path="/services" element={<ServicesPage />} />
         <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
         <Route path="/routes" element={<RoutesPage />} />
-        <Route path="/configuration" element={<GlobalConfigurationPage />} />
         <Route path="/routes/new" element={<RouteCreatePage />} />
         <Route path="/routes/:routeId/edit" element={<RouteEditPage />} />
         <Route path="/routes/:routeId" element={<RouteDetailPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
       </Routes>
       <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>

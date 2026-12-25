@@ -72,10 +72,13 @@ function pairsFromText(value: string): Record<string, string> {
 function toRequest(draft: ConfigurationDraft, baseline: ConfigurationDraft): UpdateGlobalConfigurationRequest {
   const qosChanged = JSON.stringify(draft.qoS) !== JSON.stringify(baseline.qoS)
   return {
-    baseUrl: toNullableText(draft.baseUrl),
-    requestIdKey: toNullableText(draft.requestIdKey),
-    downstreamScheme: toNullableText(draft.downstreamScheme),
-    timeout: toNullableNumber(draft.timeout),
+    // The current command handler treats null as "leave unchanged". Empty
+    // strings are therefore used for the two nullable text fields that support
+    // clearing; scheme/timeout retain their persisted value when left blank.
+    baseUrl: draft.baseUrl.trim(),
+    requestIdKey: draft.requestIdKey.trim(),
+    downstreamScheme: toNullableText(draft.downstreamScheme) ?? baseline.downstreamScheme.trim() || null,
+    timeout: toNullableNumber(draft.timeout) ?? toNullableNumber(baseline.timeout),
     rateLimit: {
       enableRateLimiting: draft.rateLimit.enableRateLimiting,
       httpStatusCode: toNullableText(draft.rateLimit.httpStatusCode),
@@ -220,7 +223,7 @@ export function GlobalConfigurationPage() {
           <Field id="gc-base-url" label="Base URL" value={draft.baseUrl} onChange={value => update('baseUrl', value)} error={errors.baseUrl} hint="Base address associated with the Gateway configuration." placeholder="https://api.example.com" />
           <Field id="gc-scheme" label="Downstream scheme" value={draft.downstreamScheme} onChange={value => update('downstreamScheme', value)} error={errors.downstreamScheme} hint="Accepted by the API: http, https, grpc, grpcs." placeholder="http" />
           <Field id="gc-request-id" label="Request ID header" value={draft.requestIdKey} onChange={value => update('requestIdKey', value)} hint="Header used to read and propagate request identifiers." placeholder="X-Request-Id" />
-          <Field id="gc-timeout" label="Global timeout (milliseconds)" type="number" value={draft.timeout} onChange={value => update('timeout', value)} error={errors.timeout} hint="Optional. Leave blank to keep the timeout unset." placeholder="90000" />
+          <Field id="gc-timeout" label="Global timeout (milliseconds)" type="number" value={draft.timeout} onChange={value => update('timeout', value)} error={errors.timeout} hint="Optional. Blank preserves the current value; the current API does not expose a clear operation for an existing timeout." placeholder="90000" />
         </div>
       </Section>
 
