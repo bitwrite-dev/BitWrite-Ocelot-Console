@@ -132,3 +132,42 @@ a { color: inherit; text-decoration: none; }
 .settings-current { display: flex; align-items: center; gap: 8px; margin: 0 22px 20px; padding: 11px 13px; border: 1px solid #e0eaf0; border-radius: 8px; background: #f8fbfd; color: #6f8797; font-size: 10px; }
 .settings-current strong { color: #36576c; font-family: 'JetBrains Mono',monospace; font-weight: 500; }
 .settings-current-dot { width: 7px; height: 7px; border-radius: 50%; background: #3a9a70; box-shadow: 0 0 0 3px #e6f4ec; }
+
+
+/* System Settings */
+.settings-loading { padding: 48px 0; color: #8295a3; font-size: 12px; }
+.settings-section { overflow: hidden; margin-bottom: 18px; border: 1px solid var(--border); border-radius: 11px; background: #fff; box-shadow: 0 3px 12px #34566b08; }
+.settings-section-heading { display: flex; align-items: flex-start; gap: 13px; padding: 20px 22px; border-bottom: 1px solid #e8eef3; }
+.settings-section-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid #d9e9f2; border-radius: 10px; background: #edf6fb; color: #4784a9; }
+.settings-section-heading h2 { margin: 2px 0 5px; color: #29475b; font-size: 14px; font-weight: 650; }
+.settings-section-heading p { margin: 0; color: #8193a0; font-size: 10px; line-height: 1.7; }
+.settings-field { display: flex; max-width: 560px; flex-direction: column; gap: 8px; padding: 22px; }
+.settings-field--wide { max-width: 620px; }
+.settings-field label { color: #425f73; font-size: 10px; font-weight: 650; }
+.settings-field select, .settings-field input { width: 100%; min-height: 40px; padding: 0 11px; border: 1px solid #dce5eb; border-radius: 7px; outline: 0; background: #fff; color: #29475b; font: inherit; font-size: 11px; }
+.settings-field select:focus, .settings-field input:focus { border-color: #83b3d0; box-shadow: 0 0 0 3px #e8f3fa; }
+.settings-field small { color: #8295a3; font-size: 9px; line-height: 1.7; }
+.settings-current { display: flex; align-items: center; gap: 8px; margin: 0 22px 20px; padding: 11px 13px; border: 1px solid #e0eaf0; border-radius: 8px; background: #f8fbfd; color: #6f8797; font-size: 10px; }
+.settings-current strong { color: #36576c; font-family: 'JetBrains Mono',monospace; font-weight: 500; }
+.settings-current-dot { width: 7px; height: 7px; border-radius: 50%; background: #3a9a70; box-shadow: 0 0 0 3px #e6f4ec; }
+.settings-readonly { padding: 22px; }
+.settings-version-value { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; color: #8093a0; font-size: 11px; }
+.settings-version-value strong { padding: 5px 10px; border-radius: 6px; background: #edf5fa; color: #365e78; font-family: 'JetBrains Mono',monospace; font-size: 12px; }
+.settings-readonly dl { display: grid; grid-template-columns: 110px 1fr; gap: 8px 14px; margin: 0 0 14px; font-size: 10px; }
+.settings-readonly dt { color: #8a9ba6; }
+.settings-readonly dd { margin: 0; color: #4a6577; }
+.settings-readonly small { color: #8295a3; font-size: 9px; }
+.settings-operational-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
+.settings-validation { color: #b45353; font-size: 9px; }
+.settings-savebar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 20px; padding: 13px 16px; border: 1px solid #dce7ed; border-radius: 10px; background: #ffffffed; box-shadow: 0 -4px 18px #34566b0a; color: #7b909e; font-size: 10px; backdrop-filter: blur(10px); }
+.settings-button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 1px solid transparent; border-radius: 7px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.settings-button:disabled { opacity: .48; cursor: not-allowed; }
+.settings-button--primary { background: #286d96; color: white; }
+.settings-button--secondary { border-color: #dce5eb; background: white; color: #466276; }
+.settings-form-error, .settings-form-success { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 11px 13px; border-radius: 8px; font-size: 10px; }
+.settings-form-error { border: 1px solid #f0d7d7; background: #fff8f8; color: #a64b4b; }
+.settings-form-success { border: 1px solid #d5eadf; background: #f6fcf8; color: #387c5b; }
+.settings-error { display: flex; align-items: center; gap: 14px; padding: 20px; color: #9d5050; }
+.settings-error p { margin: 5px 0; font-size: 11px; }
+.settings-error small { color: #8d999f; font-size: 9px; }
+@media (max-width: 760px) { .settings-operational-grid { grid-template-columns: 1fr; } .settings-savebar { align-items: flex-start; } }

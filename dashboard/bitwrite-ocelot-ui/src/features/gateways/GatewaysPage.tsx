@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 
 import { createGateway, getGateways } from '../../api/gateways'
+import { environmentQueryKeys } from '../../api/query-keys'
+import { useEnvironment } from '../../app/environment-context'
 
 const PAGE_SIZE = 10
 
@@ -32,6 +34,7 @@ function GatewayStatus({ status }: { status: string }) {
 
 export function GatewaysPage() {
   const queryClient = useQueryClient()
+  const { environment } = useEnvironment()
   const [page, setPage] = useState(1)
   const [registerOpen, setRegisterOpen] = useState(false)
   const [name, setName] = useState('')
@@ -40,8 +43,9 @@ export function GatewaysPage() {
   const [formError, setFormError] = useState<string | null>(null)
 
   const gatewaysQuery = useQuery({
-    queryKey: ['gateways', page, PAGE_SIZE],
+    queryKey: environment ? [...environmentQueryKeys.gateways(environment), page, PAGE_SIZE] : ['environment', null, 'gateways', page, PAGE_SIZE],
     queryFn: ({ signal }) => getGateways({ page, pageSize: PAGE_SIZE }, signal),
+    enabled: Boolean(environment),
   })
 
   const createMutation = useMutation({
@@ -136,7 +140,14 @@ export function GatewaysPage() {
           {result && <span className="gateway-count">{result.totalCount.toLocaleString()} total</span>}
         </div>
 
-        {gatewaysQuery.isPending ? (
+        {!environment ? (
+          <div className="gateway-state">
+            <div className="gateway-state-icon"><AlertCircle size={20} /></div>
+            <strong>No Environment selected</strong>
+            <span>Choose an Environment in Settings before loading Gateway inventory.</span>
+            <Link className="gateway-button gateway-button--primary" to="/settings">Open Settings</Link>
+          </div>
+        ) : gatewaysQuery.isPending ? (
           <div className="gateway-state" role="status">
             <span className="gateway-loader" />
             <strong>Loading Gateway inventory</strong>
@@ -156,7 +167,7 @@ export function GatewaysPage() {
             <div className="gateway-state-icon"><Server size={21} /></div>
             <strong>No Gateway identities yet</strong>
             <span>Register a Gateway identity to begin managing this Gateway Node.</span>
-            <button className="gateway-button gateway-button--primary" type="button" onClick={() => setRegisterOpen(true)}>
+            <button className="gateway-button gateway-button--primary" type="button" onClick={() => setRegisterOpen(true)} disabled={!environment}>
               <Plus size={15} /> Register Gateway
             </button>
           </div>
@@ -232,7 +243,7 @@ export function GatewaysPage() {
         <p><strong>Reported state is not a health guarantee.</strong> Status and heartbeat are the values reported by the Gateway API. A missing heartbeat is shown as “Never reported”; no health or synchronization state is inferred here.</p>
       </div>
 
-      {registerOpen && (
+      {registerOpen && environment && (
         <div className="gateway-dialog-backdrop" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget && !createMutation.isPending) setRegisterOpen(false)
         }}>
