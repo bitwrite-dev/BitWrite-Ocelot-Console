@@ -920,3 +920,12 @@ a { color: inherit; text-decoration: none; }
     width: calc(100% - 32px);
   }
 }
+
+
+/* Keep the shared workspace grid and its fade independent of page content height */
+.main-shell::before {
+  inset: 64px 0 auto;
+  height: 360px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, .72) 28%, rgba(0, 0, 0, .24) 62%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, .72) 28%, rgba(0, 0, 0, .24) 62%, transparent 100%);
+}
