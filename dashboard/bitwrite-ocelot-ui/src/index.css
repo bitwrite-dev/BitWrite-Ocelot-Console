@@ -1446,3 +1446,35 @@ body { background: var(--canvas); color: var(--text-primary); }
   width: 14px;
   height: 14px;
 }
+
+
+/* Create/Edit Route heading is a bounded content panel, not a full-width page band. */
+.route-editor-header {
+  box-sizing: border-box;
+  width: min(calc(100% - 48px), 1480px);
+  max-width: 1480px;
+  margin: 22px auto 0;
+  padding: 20px 24px;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #dce6f2;
+  border-radius: 14px;
+  box-shadow: 0 3px 12px rgba(27, 55, 80, .045), 0 12px 28px rgba(27, 55, 80, .035);
+}
+.route-editor-layout {
+  padding-top: 18px;
+}
+@media (max-width: 900px) {
+  .route-editor-header {
+    width: calc(100% - 48px);
+    margin-top: 18px;
+    padding: 18px 20px;
+  }
+}
+@media (max-width: 640px) {
+  .route-editor-header {
+    width: calc(100% - 28px);
+    margin-top: 14px;
+    padding: 16px;
+  }
+}
