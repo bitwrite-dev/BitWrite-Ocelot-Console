@@ -1507,7 +1507,6 @@ body { background: var(--canvas); color: var(--text-primary); }
 .gc-editor-form { display: grid; align-content: start; gap: 16px; min-width: 0; }
 .gc-preview-column { min-width: 0; align-self: stretch; }
 .gc-preview-column .gc-ocelot-preview { position: sticky; top: 18px; min-width: 0; }
-.gc-preview-column .route-editor-code-preview { position: relative; top: auto; }
 .gc-preview-column .route-editor-code-preview pre { max-height: min(68vh, 760px); }
 @media (max-width: 1120px) {
   .gc-editor-layout { grid-template-columns: minmax(0, 1fr); }
