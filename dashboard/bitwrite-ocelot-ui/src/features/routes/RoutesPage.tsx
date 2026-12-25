@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock3,
-  GitBranch, Plus, RefreshCw, Search, Trash2, X,
+  GitBranch, Plus, RefreshCw, Search, ShieldCheck, Trash2, X,
 } from 'lucide-react'
 
 import { createRoute, deleteRoute, getEffectiveRoute, getRoute, getRoutePreview, getRoutes, setRouteEnabled, updateRoute, validateRoute } from '../../api/routes'
@@ -68,35 +68,43 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
   onSubmit: (request: RouteWriteRequest) => void
 }) {
   const [form, setForm] = useState(initial)
-  const [validation, setValidation] = useState<string | null>(null)
-  const [step, setStep] = useState(0)
   const [targets, setTargets] = useState(initial.downstreamTargets.map(target => ({ ...target, port: String(target.port) })))
+  const [localError, setLocalError] = useState<string | null>(null)
   const [validationResult, setValidationResult] = useState<RouteValidationResponse | null>(null)
   const [validating, setValidating] = useState(false)
+  const isEdit = Boolean(validationRouteId)
 
   function set<K extends keyof RouteWriteRequest>(key: K, value: RouteWriteRequest[K]) {
     setForm(current => ({ ...current, [key]: value }))
+    setValidationResult(null)
   }
 
   function buildRequest(): RouteWriteRequest | null {
+    if (!form.key.trim() || !form.upstreamPath.trim() || !form.serviceId) {
+      setLocalError('Route key, upstream path and Service are required.')
+      return null
+    }
     const parsedTargets = targets.map((target, index) => {
       const port = Number(target.port)
       if (!target.host.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
-        setValidation(`Downstream target ${index + 1} needs a host and a valid port.`)
+        setLocalError(`Downstream target ${index + 1} needs a host and a valid port.`)
         return null
       }
-      return { host: target.host.trim(), port, scheme: target.scheme, path: target.path || '/' }
+      return { host: target.host.trim(), port, scheme: target.scheme, path: target.path.trim() || '/' }
     })
     if (parsedTargets.some(target => target === null)) return null
-    if (!form.key.trim() || !form.upstreamPath.trim() || !form.serviceId) {
-      setValidation('Route key, upstream path and Service are required.')
-      return null
+    setLocalError(null)
+    return {
+      ...form,
+      key: form.key.trim(),
+      upstreamPath: form.upstreamPath.trim(),
+      host: form.host?.trim() || null,
+      downstreamTargets: parsedTargets as NonNullable<(typeof parsedTargets)[number]>[],
     }
-    setValidation(null)
-    return { ...form, key: form.key.trim(), upstreamPath: form.upstreamPath.trim(), host: form.host?.trim() || null, downstreamTargets: parsedTargets as NonNullable<(typeof parsedTargets)[number]>[] }
   }
 
-  async function checkDraft() {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     const request = buildRequest()
     if (!request) return
     setValidating(true)
@@ -104,64 +112,159 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     try {
       const result = await validateRoute(request, undefined, validationRouteId)
       setValidationResult(result)
-      setStep(2)
+      if (!result.isValid) {
+        setLocalError(result.errors.map(item => item.message).join(' '))
+        return
+      }
+      onSubmit(request)
     } catch (reason) {
-      setValidation(reason instanceof Error ? reason.message : 'Route validation failed.')
+      setLocalError(reason instanceof Error ? reason.message : 'Route validation failed.')
     } finally {
       setValidating(false)
     }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (step < 2) {
-      if (step === 0) setStep(1)
-      else void checkDraft()
-      return
-    }
-    const request = buildRequest()
-    if (request) onSubmit(request)
+  const selectedService = services.find(service => service.id === form.serviceId)?.name ?? 'Select a Service'
+  const methodColor = form.method === 'GET' ? 'get' : form.method === 'POST' ? 'post' : 'other'
+  const routeJson = {
+    key: form.key || 'route-key',
+    upstream: `${form.method} ${form.upstreamPath || '/'}`,
+    service: selectedService,
+    downstream: targets.map(target => `${target.scheme}://${target.host || 'host'}:${target.port || 'port'}${target.path || '/'}`),
   }
 
-  return <div className="route-dialog-backdrop" role="presentation" onMouseDown={event => {
-    if (event.target === event.currentTarget && !pending && !validating) onClose()
-  }}>
-    <section className="route-dialog" role="dialog" aria-modal="true" aria-labelledby="route-form-title">
-      <div className="route-dialog-head">
-        <div><span className="eyebrow">ROUTE CONFIGURATION</span><h2 id="route-form-title">{initial.key ? 'Edit Route' : 'Create Route'}</h2><p>Define how an incoming request is matched and forwarded to its downstream Service.</p></div>
-        <button className="service-icon-button" type="button" aria-label="Close" disabled={pending || validating} onClick={onClose}><X size={18} /></button>
-      </div>
-      <div className="route-steps"><span className={step >= 0 ? 'is-current' : ''}>01 <b>Route identity</b></span><i /><span className={step >= 1 ? 'is-current' : ''}>02 <b>Downstream</b></span><i /><span className={step >= 2 ? 'is-current' : ''}>03 <b>Validation</b></span></div>
-      <form onSubmit={submit}>
-        {step === 0 && <div className="route-form-grid">
-          <label className="service-field"><span>Route key <i>Required</i></span><input required maxLength={100} value={form.key} onChange={event => set('key', event.target.value)} placeholder="orders-get" /></label>
-          <label className="service-field"><span>HTTP method <i>Required</i></span><select value={form.method} onChange={event => set('method', event.target.value)}>{methods.map(method => <option key={method}>{method}</option>)}</select></label>
-          <label className="service-field"><span>Upstream path <i>Required</i></span><input required maxLength={500} value={form.upstreamPath} onChange={event => set('upstreamPath', event.target.value)} placeholder="/api/orders/{id}" /></label>
-          <label className="service-field route-field-wide"><span>Service <i>Required</i></span><select required value={form.serviceId} onChange={event => set('serviceId', event.target.value)}><option value="">Select a Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
-          <label className="service-field"><span>Priority</span><input type="number" min={0} max={1000} value={form.priority} onChange={event => set('priority', Number(event.target.value))} /></label>
-          <label className="route-checkbox"><input type="checkbox" checked={form.routeIsCaseSensitive} onChange={event => set('routeIsCaseSensitive', event.target.checked)} /><span>Case-sensitive upstream path</span></label>
-        </div>}
-        {step === 1 && <div className="route-target-editor">
-          <div className="route-target-heading"><div><strong>Downstream targets</strong><p>At least one downstream target is required for this Route.</p></div><button className="service-button service-button--secondary service-button--small" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={14} />Add target</button></div>
-          {targets.map((target, index) => <div className="route-target-row" key={index}>
-            <label className="service-field"><span>Scheme</span><select value={target.scheme} onChange={event => setTargets(current => current.map((item, i) => i === index ? { ...item, scheme: event.target.value } : item))}>{['http', 'https', 'grpc', 'grpcs'].map(scheme => <option key={scheme}>{scheme}</option>)}</select></label>
-            <label className="service-field"><span>Host</span><input required maxLength={200} value={target.host} onChange={event => setTargets(current => current.map((item, i) => i === index ? { ...item, host: event.target.value } : item))} placeholder="orders.internal" /></label>
-            <label className="service-field"><span>Port</span><input required type="number" min={1} max={65535} value={target.port} onChange={event => setTargets(current => current.map((item, i) => i === index ? { ...item, port: event.target.value } : item))} /></label>
-            <label className="service-field"><span>Path</span><input maxLength={500} value={target.path} onChange={event => setTargets(current => current.map((item, i) => i === index ? { ...item, path: event.target.value } : item))} /></label>
-            <button className="service-icon-button" type="button" aria-label={`Remove target ${index + 1}`} disabled={targets.length === 1} onClick={() => setTargets(current => current.filter((_, i) => i !== index))}><X size={15} /></button>
-          </div>)}
-        </div>}
-        {step === 2 && <div className="route-validation-panel">
-          <div className="route-validation-intro"><Check size={18} /><div><strong>Route draft checked</strong><p>The API validated the unsaved route using the same validation rules used by the persisted route.</p></div></div>
-          {validationResult?.errors.length ? <div className="route-validation-errors">{validationResult.errors.map((item, i) => <p key={i}><b>{item.field || 'Route'}:</b> {item.message}</p>)}</div> : <p className="route-validation-ok">No validation errors reported.</p>}
-          {validationResult?.warnings.map((item, i) => <p className="route-validation-warning" key={i}><b>{item.field || 'Route'}:</b> {item.message}</p>)}
-        </div>}
-        {(validation || error) && <div className="service-form-error" role="alert"><AlertCircle size={15} />{validation || error}</div>}
-        <div className="service-dialog-actions">
-          <button className="service-button service-button--secondary" type="button" disabled={pending || validating} onClick={() => step === 0 ? onClose() : setStep(current => current - 1)}>{step === 0 ? 'Cancel' : 'Back'}</button>
-          {step < 2 ? <button className="service-button service-button--primary" type="submit" disabled={pending || validating}>{step === 1 ? (validating ? 'Validating…' : 'Validate route') : 'Continue'}<ArrowRight size={15} /></button> :
-            <button className="service-button service-button--primary" type="submit" disabled={pending || Boolean(validationResult && !validationResult.isValid)}>{pending ? 'Saving…' : initial.key ? 'Save changes' : 'Create Route'}<Check size={15} /></button>}
+  return <div className="route-editor-backdrop">
+    <section className="route-editor" aria-labelledby="route-form-title">
+      <header className="route-editor-header">
+        <div className="route-editor-heading">
+          <button className="route-editor-back" type="button" onClick={onClose} disabled={pending || validating}><ArrowLeft size={16} /> Routes</button>
+          <div className="eyebrow">GATEWAY MANAGEMENT / ROUTE CONFIGURATION</div>
+          <h1 id="route-form-title">{isEdit ? 'Edit route' : 'Create a route'}</h1>
+          <p>Define how incoming requests are matched and forwarded to your downstream service.</p>
         </div>
+        <div className="route-editor-header-actions">
+          <span className="route-editor-unsaved"><i /> {isEdit ? 'Editing configuration' : 'New configuration'}</span>
+          <button type="button" className="service-button service-button--secondary" onClick={onClose} disabled={pending || validating}>Cancel</button>
+          <button form="route-editor-form" type="submit" className="service-button service-button--primary" disabled={pending || validating}>
+            {validating ? 'Validating…' : pending ? 'Saving…' : isEdit ? 'Save changes' : 'Create route'} <ArrowRight size={15}/>
+          </button>
+        </div>
+      </header>
+
+      <form id="route-editor-form" className="route-editor-layout" onSubmit={submit}>
+        <div className="route-editor-main">
+          <section className="route-editor-section">
+            <div className="route-editor-section-title"><span className="route-editor-index">01</span><div><h2>Route identity</h2><p>Name the route and choose which requests it should match.</p></div></div>
+            <div className="route-editor-fields route-editor-fields--identity">
+              <label className="service-field"><span>Route key <i>Required</i></span><input required maxLength={100} value={form.key} onChange={event => set('key', event.target.value)} placeholder="orders-get" /></label>
+              <label className="service-field"><span>HTTP method <i>Required</i></span><select value={form.method} onChange={event => set('method', event.target.value)}>{methods.map(method => <option key={method}>{method}</option>)}</select></label>
+              <label className="service-field route-editor-span-2"><span>Upstream path <i>Required</i></span><input required maxLength={500} value={form.upstreamPath} onChange={event => set('upstreamPath', event.target.value)} placeholder="/api/orders/{id}" /><small>Path exposed by the Gateway to incoming clients.</small></label>
+              <label className="service-field"><span>Host restriction</span><input maxLength={200} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /><small>Leave empty to match any host.</small></label>
+              <label className="service-field"><span>Priority</span><input type="number" min={0} max={1000} value={form.priority} onChange={event => set('priority', Number(event.target.value))} /></label>
+              <label className="route-editor-toggle route-editor-span-2"><input type="checkbox" checked={form.routeIsCaseSensitive} onChange={event => set('routeIsCaseSensitive', event.target.checked)} /><span><b>Case-sensitive path matching</b><small>Distinguish uppercase and lowercase characters in the upstream path.</small></span></label>
+            </div>
+          </section>
+
+          <section className="route-editor-section">
+            <div className="route-editor-section-title"><span className="route-editor-index">02</span><div><h2>Service & downstream</h2><p>Select the Service and configure the destination endpoint or endpoints.</p></div></div>
+            <div className="route-editor-fields">
+              <label className="service-field route-editor-span-2"><span>Service <i>Required</i></span><select required value={form.serviceId} onChange={event => set('serviceId', event.target.value)}><option value="">Select a Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
+            </div>
+            <div className="route-editor-target-head"><div><h3>Downstream targets</h3><p>One or more destination endpoints for this route.</p></div><button className="service-button service-button--secondary service-button--small" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={14}/> Add target</button></div>
+            <div className="route-editor-targets">
+              {targets.map((target, index) => <div className="route-editor-target" key={index}>
+                <div className="route-editor-target-number">{String(index + 1).padStart(2, '0')}</div>
+                <label className="service-field"><span>Protocol</span><select value={target.scheme} onChange={event => setTargets(current => current.map((item, i) => i === index ? {...item, scheme: event.target.value} : item))}>{['http','https','grpc','grpcs'].map(scheme => <option key={scheme}>{scheme}</option>)}</select></label>
+                <label className="service-field"><span>Host</span><input required maxLength={200} value={target.host} onChange={event => setTargets(current => current.map((item, i) => i === index ? {...item, host: event.target.value} : item))} placeholder="orders.internal"/></label>
+                <label className="service-field"><span>Port</span><input required type="number" min={1} max={65535} value={target.port} onChange={event => setTargets(current => current.map((item, i) => i === index ? {...item, port: event.target.value} : item))}/></label>
+                <label className="service-field"><span>Path</span><input maxLength={500} value={target.path} onChange={event => setTargets(current => current.map((item, i) => i === index ? {...item, path: event.target.value} : item))} placeholder="/"/></label>
+                <button className="route-editor-remove" type="button" aria-label={`Remove target ${index + 1}`} disabled={targets.length === 1} onClick={() => setTargets(current => current.filter((_, i) => i !== index))}><X size={15}/></button>
+              </div>)}
+            </div>
+          </section>
+
+          <section className="route-editor-section">
+            <div className="route-editor-section-title"><span className="route-editor-index">03</span><div><h2>Request & transport</h2><p>Optional forwarding behavior applied when the Gateway calls the downstream service.</p></div></div>
+            <div className="route-editor-fields">
+              <label className="service-field"><span>Downstream HTTP method</span><select value={form.downstreamMethod ?? ''} onChange={event => set('downstreamMethod', event.target.value || null)}><option value="">Keep upstream method</option>{methods.filter(method => method !== '*').map(method => <option key={method}>{method}</option>)}</select></label>
+              <label className="service-field"><span>Downstream path template</span><input value={form.downstreamPathTemplate ?? ''} onChange={event => set('downstreamPathTemplate', event.target.value || null)} placeholder="/v2/orders/{id}"/></label>
+              <label className="service-field"><span>HTTP version</span><select value={form.downstreamHttpVersion ?? ''} onChange={event => set('downstreamHttpVersion', event.target.value || null)}><option value="">Framework default</option><option value="1.0">1.0</option><option value="1.1">1.1</option><option value="2">2</option><option value="3">3</option></select></label>
+              <label className="service-field"><span>HTTP version policy</span><select value={form.downstreamHttpVersionPolicy ?? ''} onChange={event => set('downstreamHttpVersionPolicy', event.target.value || null)}><option value="">Default</option><option value="RequestVersionOrLower">Request version or lower</option><option value="RequestVersionOrHigher">Request version or higher</option><option value="RequestVersionExact">Exact version</option></select></label>
+              <label className="service-field"><span>Request timeout (seconds)</span><input type="number" min={1} value={form.timeoutSeconds ?? ''} onChange={event => set('timeoutSeconds', event.target.value ? Number(event.target.value) : null)} placeholder="Use default"/></label>
+              <label className="service-field"><span>Delegating handlers</span><input value={form.delegatingHandlers.join(', ')} onChange={event => set('delegatingHandlers', event.target.value.split(',').map(value => value.trim()).filter(Boolean))} placeholder="HandlerOne, HandlerTwo"/><small>Comma-separated registered handler names.</small></label>
+              <label className="route-editor-toggle route-editor-span-2"><input type="checkbox" checked={form.dangerousAcceptAnyServerCertificateValidator} onChange={event => set('dangerousAcceptAnyServerCertificateValidator', event.target.checked)}/><span><b>Accept any downstream TLS certificate</b><small>Disables certificate validation. Use only in controlled environments.</small></span></label>
+            </div>
+          </section>
+
+          <section className="route-editor-section">
+            <div className="route-editor-section-title"><span className="route-editor-index">04</span><div><h2>Policies</h2><p>Configure optional request policies. Leave a policy disabled to use the default behavior.</p></div></div>
+            <div className="route-editor-policy-grid">
+              <div className="route-editor-policy">
+                <label className="route-editor-policy-toggle"><input type="checkbox" checked={Boolean(form.rateLimitOptions)} onChange={event => set('rateLimitOptions', event.target.checked ? {enableRateLimiting:true,period:'1m',limit:100} : null)}/><span><b>Rate limiting</b><small>Limit incoming requests.</small></span></label>
+                {form.rateLimitOptions && <div className="route-editor-fields"><label className="service-field"><span>Limit</span><input type="number" min={1} value={form.rateLimitOptions.limit} onChange={event => set('rateLimitOptions',{...form.rateLimitOptions!,limit:Number(event.target.value)})}/></label><label className="service-field"><span>Period</span><select value={form.rateLimitOptions.period} onChange={event => set('rateLimitOptions',{...form.rateLimitOptions!,period:event.target.value})}>{['1s','10s','1m','5m','15m','1h','1d'].map(value=><option key={value}>{value}</option>)}</select></label></div>}
+              </div>
+              <div className="route-editor-policy">
+                <label className="route-editor-policy-toggle"><input type="checkbox" checked={Boolean(form.qosOptions)} onChange={event => set('qosOptions',event.target.checked?{timeoutSeconds:30,circuitBreakerTimeoutSeconds:null}:null)}/><span><b>Quality of service</b><small>Set timeout and circuit-breaker behavior.</small></span></label>
+                {form.qosOptions && <div className="route-editor-fields"><label className="service-field"><span>Timeout (seconds)</span><input type="number" min={1} value={form.qosOptions.timeoutSeconds} onChange={event=>set('qosOptions',{...form.qosOptions!,timeoutSeconds:Number(event.target.value)})}/></label><label className="service-field"><span>Circuit breaker (seconds)</span><input type="number" min={1} value={form.qosOptions.circuitBreakerTimeoutSeconds ?? ''} onChange={event=>set('qosOptions',{...form.qosOptions!,circuitBreakerTimeoutSeconds:event.target.value?Number(event.target.value):null})} placeholder="Not set"/></label></div>}
+              </div>
+              <div className="route-editor-policy">
+                <label className="route-editor-policy-toggle"><input type="checkbox" checked={Boolean(form.cacheOptions)} onChange={event=>set('cacheOptions',event.target.checked?{ttlSeconds:60}:null)}/><span><b>Response cache</b><small>Cache successful downstream responses.</small></span></label>
+                {form.cacheOptions && <label className="service-field"><span>Time to live (seconds)</span><input type="number" min={1} value={form.cacheOptions.ttlSeconds} onChange={event=>set('cacheOptions',{ttlSeconds:Number(event.target.value)})}/></label>}
+              </div>
+              <div className="route-editor-policy">
+                <label className="route-editor-policy-toggle"><input type="checkbox" checked={Boolean(form.loadBalancerOptions)} onChange={event=>set('loadBalancerOptions',event.target.checked?{algorithm:'RoundRobin'}:null)}/><span><b>Load balancing</b><small>Select how targets are distributed.</small></span></label>
+                {form.loadBalancerOptions && <label className="service-field"><span>Algorithm</span><select value={form.loadBalancerOptions.algorithm} onChange={event=>set('loadBalancerOptions',{algorithm:event.target.value})}>{['RoundRobin','LeastConnection','NoLoadBalancer','CookieStickySessions','LeastResponseTime'].map(value=><option key={value}>{value}</option>)}</select></label>}
+              </div>
+            </div>
+          </section>
+
+          <section className="route-editor-section">
+            <div className="route-editor-section-title"><span className="route-editor-index">05</span><div><h2>Security & authorization</h2><p>Optional authentication scopes and authorization requirements.</p></div></div>
+            <div className="route-editor-fields">
+              <label className="service-field route-editor-span-2"><span>Allowed authentication scopes</span><input value={form.authenticationOptions?.allowedScopes.join(', ') ?? ''} onChange={event=>set('authenticationOptions',event.target.value.trim()?{allowedScopes:event.target.value.split(',').map(value=>value.trim()).filter(Boolean)}:null)} placeholder="orders.read, profile"/></label>
+              <label className="service-field route-editor-span-2"><span>Authorization policies</span><input value={form.authorizationOptions?.policies.join(', ') ?? ''} onChange={event=>set('authorizationOptions',event.target.value.trim()?{policies:event.target.value.split(',').map(value=>value.trim()).filter(Boolean),scopes:form.authorizationOptions?.scopes ?? [],requirements:form.authorizationOptions?.requirements ?? {}}:null)} placeholder="RequireAuthenticatedUser"/></label>
+            </div>
+          </section>
+
+          <section className="route-editor-section">
+            <div className="route-editor-section-title"><span className="route-editor-index">06</span><div><h2>Plugin bindings</h2><p>Attach ServiceRoute Plugins and configure route-level activation.</p></div></div>
+            <div className="route-editor-plugin-list">
+              {form.pluginBindings.length === 0 && <p className="route-editor-hint">No Plugin bindings. Add a binding when this Route needs a ServiceRoute Plugin.</p>}
+              {form.pluginBindings.map((binding,index)=><div className="route-editor-plugin" key={index}>
+                <label className="service-field"><span>Plugin ID</span><input value={binding.pluginId} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,pluginId:event.target.value}:item))} placeholder="plugin.identifier"/></label>
+                <label className="service-field"><span>Activation</span><select value={binding.activation ?? 'Inherit'} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,activation:event.target.value}:item))}><option>Inherit</option><option>Enabled</option><option>Disabled</option></select></label>
+                <label className="route-editor-toggle"><input type="checkbox" checked={binding.required} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,required:event.target.checked}:item))}/><span><b>Required</b></span></label>
+                <button type="button" className="route-editor-remove" aria-label="Remove Plugin binding" onClick={()=>set('pluginBindings',form.pluginBindings.filter((_,i)=>i!==index))}><X size={15}/></button>
+                <label className="service-field route-editor-span-2"><span>Configuration override (JSON)</span><textarea rows={3} value={binding.configuration ?? ''} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,configuration:event.target.value || null}:item))} placeholder='{"option": true}'/></label>
+              </div>)}
+              <button type="button" className="service-button service-button--secondary service-button--small" onClick={()=>set('pluginBindings',[...form.pluginBindings,{pluginId:'',required:true,configuration:null,activation:'Inherit'}])}><Plus size={14}/> Add Plugin binding</button>
+            </div>
+          </section>
+
+          {(localError || error || (validationResult && validationResult.warnings.length>0)) && <div className="route-editor-feedback" role="status">
+            {(localError || error) && <p className="route-editor-feedback-error"><AlertCircle size={16}/>{localError || error}</p>}
+            {validationResult?.warnings.map((warning,index)=><p className="route-editor-feedback-warning" key={index}><AlertCircle size={15}/>{warning.message}</p>)}
+          </div>}
+          <div className="route-editor-footer"><button type="button" className="service-button service-button--secondary" onClick={onClose} disabled={pending || validating}>Cancel</button><button type="submit" className="service-button service-button--primary" disabled={pending || validating}>{validating?'Validating…':pending?'Saving…':isEdit?'Save changes':'Create route'} <Check size={15}/></button></div>
+        </div>
+
+        <aside className="route-editor-aside">
+          <div className="route-editor-preview-card">
+            <div className="route-editor-preview-head"><div><span className="eyebrow">LIVE SUMMARY</span><h2>Request overview</h2></div><span className="route-editor-live"><i/> LIVE</span></div>
+            <div className="route-editor-method-line"><span className={`route-editor-method route-editor-method--${methodColor}`}>{form.method}</span><code>{form.upstreamPath || '/your/path'}</code></div>
+            <div className="route-editor-summary-row"><span>Route key</span><strong>{form.key || 'Not named yet'}</strong></div>
+            <div className="route-editor-summary-row"><span>Service</span><strong>{selectedService}</strong></div>
+            <div className="route-editor-summary-row"><span>Host</span><strong>{form.host || 'Any host'}</strong></div>
+            <div className="route-editor-summary-row"><span>Priority</span><strong>{form.priority}</strong></div>
+            <div className="route-editor-summary-row"><span>Downstream targets</span><strong>{targets.length}</strong></div>
+            <div className="route-editor-target-preview">{routeJson.downstream.map((target,index)=><div key={index}><span>{String(index+1).padStart(2,'0')}</span><code>{target}</code></div>)}</div>
+          </div>
+          <div className="route-editor-preview-card route-editor-payload-card">
+            <div className="eyebrow">CONFIGURATION SNAPSHOT</div><h3>Route payload</h3>
+            <pre>{JSON.stringify({key:form.key,method:form.method,upstreamPath:form.upstreamPath,serviceId:form.serviceId,downstreamTargets:targets.map(target=>({...target,port:Number(target.port)||0})),priority:form.priority},null,2)}</pre>
+          </div>
+          <div className="route-editor-aside-note"><ShieldCheck size={17}/><p>Only fields supported by the current Route API are included in this editor. The API validates the configuration before it is saved.</p></div>
+        </aside>
       </form>
     </section>
   </div>
