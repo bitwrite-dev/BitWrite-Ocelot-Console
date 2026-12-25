@@ -183,7 +183,7 @@ Shape and elevation:
 
 - Fixed or sticky **deep-navy** left sidebar, approximately 248–264 px wide. The content workspace remains pale blue with a subtle square grid texture.
 - Main workspace uses the remaining width and can scroll independently.
-- Top header spans the workspace and contains page context, Environment selection and global actions.
+- Top header spans the workspace and contains page context and global actions. Environment selection lives in Settings.
 - Main content maximum width should be generous enough for operational tables and split editors; avoid constraining the whole application to a narrow marketing-site column.
 - Keep a consistent page gutter of approximately 28–36 px on large screens.
 
@@ -208,7 +208,7 @@ This is a navigation proposal, not permission to build unsupported pages. The fi
 The header should provide:
 
 - Breadcrumb or current page context.
-- Explicit Environment selector.
+- Environment selection is managed from the Settings page, not the global header.
 - Optional global search/command launcher only after its search scope is real.
 - User/account menu and session actions.
 - Contextual page actions may appear in the page header rather than being duplicated globally.
@@ -217,7 +217,7 @@ The selected Environment must be unmistakable. If no Environment is selected, sh
 
 ### 7.4 Responsive behavior
 
-- At tablet widths, collapse the sidebar into a drawer and preserve the Environment selector.
+- At tablet widths, collapse the sidebar into a drawer; Environment selection remains available from Settings.
 - At mobile widths, use a compact top bar and a navigation drawer.
 - Replace multi-column data tables with horizontally scrollable tables or purpose-built stacked rows; do not hide critical columns silently.
 - Stack Route editor and JSON preview vertically on narrow screens.
@@ -315,11 +315,12 @@ Environment is a request context, not a selectable Gateway Node. The selected En
 
 The backend requires the X-Environment request header for Environment-scoped work and does not currently expose an Environment-list endpoint. Therefore:
 
-- Do not hardcode Development, Staging and Production as if the backend supplied them.
-- Obtain allowed Environment names from explicit deployment/UI configuration or a future approved API.
+- The current product decision defines a fixed UI list: Development, Production, Staging, Uat and Test. These are UI configuration values, not data returned by the backend.
+- Do not add an Environment-list API or Environment CRUD for this selection.
 - Do not infer the Environment from ASPNETCORE_ENVIRONMENT.
+- Persist the selection in browser localStorage and restore it after refresh.
 - Keep Environment in query-cache keys so switching context cannot show cached data from the previous Environment.
-- Clear or invalidate Environment-scoped queries immediately on a switch.
+- Clear Environment-scoped queries immediately on a switch.
 - Do not silently fall back to a default if selection is missing.
 
 ### 9.2 Create Route
@@ -394,7 +395,7 @@ Avoid fake sample metrics in production UI. If prototype fixtures are used durin
 
 - [ ] Define light-theme tokens centrally as CSS variables.
 - [ ] Bundle Inter and JetBrains Mono locally or provide approved local font assets.
-- [ ] Build the shell, sidebar, header and Environment selector from shared components.
+- [x] Build the shell and sidebar; Environment selection is provided by the Settings page.
 - [ ] Establish typography, spacing, border, radius and elevation primitives.
 - [ ] Build button, input, select, checkbox, tabs, dialog, drawer, tooltip and badge primitives.
 - [ ] Build shared data-table, empty, loading, error, forbidden and stale states.
