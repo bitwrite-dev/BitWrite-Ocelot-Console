@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { GatewaysPage } from './features/gateways/GatewaysPage'
+import { SettingsPage } from './features/settings/SettingsPage'
 import { useEnvironment } from './app/environment-context'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
@@ -31,9 +32,11 @@ const navigation: NavGroup[] = [
     { label: 'Snapshots', path: '/snapshots', icon: Layers3 },
     { label: 'Publications', path: '/publications', icon: Workflow },
   ] },
+  { label: 'SYSTEM', items: [{ label: 'Settings', path: '/settings', icon: Settings2 }] },
 ]
 
 const pageCopy: Record<string, { eyebrow: string; title: string; description: string }> = {
+  '/settings': { eyebrow: 'SYSTEM', title: 'Settings', description: 'Manage Control Plane workspace preferences.' },
   '/': { eyebrow: 'WORKSPACE', title: 'Overview', description: 'A clear view of your Gateway control plane.' },
   '/gateways': { eyebrow: 'GATEWAY MANAGEMENT', title: 'Gateways', description: 'Provisioned Gateway Nodes and their reported state.' },
   '/services': { eyebrow: 'GATEWAY MANAGEMENT', title: 'Services', description: 'Organize downstream services and their routes.' },
@@ -90,14 +93,13 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: {
   </>
 }
 
-function Header({ onMenu, environment }: { onMenu: () => void; environment: string | null }) {
+function Header({ onMenu }: { onMenu: () => void }) {
   return <header className="topbar">
     <div className="topbar-left">
       <button className="icon-button mobile-menu" onClick={onMenu} aria-label="Open navigation"><Menu size={19} /></button>
       <div className="breadcrumb"><span>BitWrite</span><ChevronRight size={14} /><strong>Control Plane</strong></div>
     </div>
     <div className="topbar-actions">
-      <div className="environment-pill"><span className="environment-dot" /><span className="environment-label">ENVIRONMENT</span><strong>{environment ?? 'Select environment'}</strong><ChevronDown size={14} /></div>
       <button className="icon-button search-trigger" aria-label="Search"><Search size={18} /><kbd>⌘ K</kbd></button>
       <button className="icon-button help-trigger" aria-label="Help"><LifeBuoy size={18} /></button>
     </div>
@@ -160,12 +162,13 @@ export function App() {
   return <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
     <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} />
     <main className="main-shell">
-      <Header onMenu={() => setMobileOpen(true)} environment={environment} />
+      <Header onMenu={() => setMobileOpen(true)} />
       <div className="mobile-page-context"><span>{activePage.eyebrow}</span><strong>{activePage.title}</strong></div>
       <Routes>
         <Route path="/" element={<OverviewPage environment={environment} />} />
         <Route path="/gateways" element={<GatewaysPage />} />
-        {Object.keys(pageCopy).filter(path => path !== '/').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+        <Route path="/settings" element={<SettingsPage />} />
+        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
       </Routes>
       <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>

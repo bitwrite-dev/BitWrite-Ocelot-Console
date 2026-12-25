@@ -1,4 +1,5 @@
 import { ApiError, toApiError } from './errors'
+import { readStoredEnvironment } from '../app/environment-storage'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
 const API_BASE_URL = configuredBaseUrl.replace(/\/$/, '')
@@ -13,7 +14,7 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { environmentScoped = false, environment, headers: suppliedHeaders, ...init } = options
+  const { environmentScoped = true, environment, headers: suppliedHeaders, ...init } = options
   const headers = new Headers(suppliedHeaders)
 
   if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has('content-type')) {
@@ -22,7 +23,7 @@ export async function apiRequest<T>(
   headers.set('Accept', 'application/json')
 
   if (environmentScoped) {
-    const selectedEnvironment = environment?.trim()
+    const selectedEnvironment = environment?.trim() || readStoredEnvironment()
     if (!selectedEnvironment) {
       throw new ApiError({
         status: 400,

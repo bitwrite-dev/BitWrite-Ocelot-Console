@@ -2,34 +2,30 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
+import { readStoredEnvironment, writeStoredEnvironment } from './environment-storage'
+import type { EnvironmentName } from './environment-storage'
+
 interface EnvironmentContextValue {
-  environment: string | null
-  setEnvironment: (environment: string | null) => void
+  environment: EnvironmentName | null
+  setEnvironment: (environment: EnvironmentName | null) => void
 }
 
 const EnvironmentContext = createContext<EnvironmentContextValue | null>(null)
 
-function readConfiguredEnvironment(): string | null {
-  const configured = import.meta.env.VITE_API_ENVIRONMENT?.trim()
-  return configured ? configured : null
-}
-
 export function EnvironmentProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
-  const [environment, setEnvironmentState] = useState<string | null>(readConfiguredEnvironment)
+  const [environment, setEnvironmentState] = useState<EnvironmentName | null>(readStoredEnvironment)
   const previousEnvironment = useRef(environment)
 
-  const setEnvironment = useCallback((value: string | null) => {
-    const normalized = value?.trim()
-    setEnvironmentState(normalized ? normalized : null)
+  const setEnvironment = useCallback((value: EnvironmentName | null) => {
+    writeStoredEnvironment(value)
+    setEnvironmentState(value)
   }, [])
 
   useEffect(() => {
     if (previousEnvironment.current !== environment) {
       const previous = previousEnvironment.current
-      if (previous) {
-        queryClient.removeQueries({ queryKey: ['environment', previous] })
-      }
+      if (previous) queryClient.removeQueries({ queryKey: ['environment', previous] })
       previousEnvironment.current = environment
     }
   }, [environment, queryClient])
@@ -43,8 +39,6 @@ export function EnvironmentProvider({ children }: { children: ReactNode }) {
 
 export function useEnvironment(): EnvironmentContextValue {
   const context = useContext(EnvironmentContext)
-  if (!context) {
-    throw new Error('useEnvironment must be used within EnvironmentProvider')
-  }
+  if (!context) throw new Error('useEnvironment must be used within EnvironmentProvider')
   return context
 }

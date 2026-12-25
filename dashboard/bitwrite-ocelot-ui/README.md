@@ -18,11 +18,9 @@ The Vite development server uses port 5174 and proxies `/api` to the ASP.NET Cor
 
 ## Environment context
 
-Set `VITE_API_ENVIRONMENT` to the exact Environment served by the Control Plane. It is intentionally blank in `.env.example`: the frontend must not guess an Environment or assume that the backend exposes an Environment catalog. The backend requires the `X-Environment` header for Environment-scoped operations.
+Select one of the five supported Environments (Development, Production, Staging, Uat or Test) from the Settings page. The selection is stored in this browser under `bitwrite.activeEnvironment` and is restored after refresh.
 
-The application Environment context is the single source for the selected Environment. Environment-scoped API calls must receive that value explicitly; they fail locally with `ENVIRONMENT_NOT_SELECTED` when it is absent. Environment-scoped TanStack Query keys include the Environment, and changing the Environment clears the prior Environment-scoped cache.
-
-The current shell displays the configured Environment (or an unselected state). It does not yet provide an interactive Environment picker or issue feature API requests.
+The shared API client adds the selected value as `X-Environment` on Environment-scoped requests. If no Environment is selected, those requests are rejected locally and the UI directs the operator to Settings. Changing the selection removes cached data belonging to the previous Environment. No Environment is selected by default.
 
 ## API foundation
 

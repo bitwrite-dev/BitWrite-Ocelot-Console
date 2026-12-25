@@ -52,7 +52,7 @@ export function GatewaysPage() {
       setDescription('')
       setFormError(null)
       setPage(1)
-      await queryClient.invalidateQueries({ queryKey: ['gateways'] })
+      if (environment) await queryClient.invalidateQueries({ queryKey: environmentQueryKeys.gateways(environment) })
     },
     onError: (error) => {
       setFormError(error instanceof Error ? error.message : 'Gateway registration failed.')
