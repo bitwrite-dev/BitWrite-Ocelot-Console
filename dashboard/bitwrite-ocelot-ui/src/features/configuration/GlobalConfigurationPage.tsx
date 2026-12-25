@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Check, Clock3, Gauge, Globe2, Network, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { AlertCircle, Check, Clock3, Gauge, Globe2, HelpCircle, Network, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useEnvironment } from '../../app/environment-context'
 import { getGlobalConfiguration, updateGlobalConfiguration } from '../../api/global-configuration'
 import type { GlobalConfiguration, UpdateGlobalConfigurationRequest } from '../../api/global-configuration'
@@ -146,11 +146,11 @@ function timestamp(value: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
-function Field({ id, label, value, onChange, hint, error, type = 'text', placeholder }: {
-  id: string; label: string; value: string; onChange: (value: string) => void; hint?: string; error?: string; type?: string; placeholder?: string
+function Field({ id, label, value, onChange, hint, error, type = 'text', placeholder, help }: {
+  id: string; label: string; value: string; onChange: (value: string) => void; hint?: string; error?: string; type?: string; placeholder?: string; help?: string
 }) {
   return <div className="gc-field">
-    <label htmlFor={id}>{label}</label>
+    <div className="gc-field-label-row"><label htmlFor={id}>{label}</label>{help && <span className="gc-help-wrap"><button className="gc-help-trigger" type="button" aria-label={`Help: ${label}`}><HelpCircle size={14} /></button><span className="gc-help-tooltip" role="tooltip">{help}</span></span>}</div>
     <input id={id} type={type} value={value} placeholder={placeholder} onChange={event => onChange(event.target.value)} aria-invalid={Boolean(error)} />
     {hint && <small>{hint}</small>}
     {error && <span className="gc-field-error">{error}</span>}
@@ -227,10 +227,10 @@ export function GlobalConfigurationPage() {
     <form onSubmit={event => { event.preventDefault(); if (!hasErrors && dirty && baseline) saveMutation.mutate(toRequest(draft, baseline), { onSuccess: response => { const next = configurationToDraft(response); setBaseline(next); setDraft(next); setSavedAt(response.updatedAt) } }) }}>
       <Section icon={Globe2} eyebrow="01 / CORE" title="Core request settings" description="Base address, request identification and default downstream transport.">
         <div className="gc-grid">
-          <Field id="gc-base-url" label="Base URL" value={draft.baseUrl} onChange={value => update('baseUrl', value)} error={errors.baseUrl} hint="Base address associated with the Gateway configuration." placeholder="https://api.example.com" />
-          <Field id="gc-scheme" label="Downstream scheme" value={draft.downstreamScheme} onChange={value => update('downstreamScheme', value)} error={errors.downstreamScheme} hint="Accepted by the API: http, https, grpc, grpcs." placeholder="http" />
-          <Field id="gc-request-id" label="Request ID header" value={draft.requestIdKey} onChange={value => update('requestIdKey', value)} hint="Header used to read and propagate request identifiers." placeholder="X-Request-Id" />
-          <Field id="gc-timeout" label="Global timeout (milliseconds)" type="number" value={draft.timeout} onChange={value => update('timeout', value)} error={errors.timeout} hint="Optional. Blank preserves the current value; the current API does not expose a clear operation for an existing timeout." placeholder="90000" />
+          <Field id="gc-base-url" label="Base URL" value={draft.baseUrl} onChange={value => update('baseUrl', value)} error={errors.baseUrl} hint="Base address associated with the Gateway configuration." help="The public base address of this Gateway. Ocelot uses it when generating URLs for features that need an absolute Gateway address. Enter the scheme and host, for example https://gateway.example.com; this is not a downstream service address." placeholder="https://api.example.com" />
+          <Field id="gc-scheme" label="Downstream scheme" value={draft.downstreamScheme} onChange={value => update('downstreamScheme', value)} error={errors.downstreamScheme} hint="Accepted by the API: http, https, grpc, grpcs." help="Default protocol used when forwarding requests to downstream services whose route configuration does not specify a scheme. Choose http or https for HTTP services, or grpc or grpcs for gRPC services." placeholder="http" />
+          <Field id="gc-request-id" label="Request ID header" value={draft.requestIdKey} onChange={value => update('requestIdKey', value)} hint="Header used to read and propagate request identifiers." help="The HTTP header name Ocelot uses for the request identifier. This helps correlate a request across the Gateway and downstream services. A common value is X-Request-Id." placeholder="X-Request-Id" />
+          <Field id="gc-timeout" label="Global timeout (milliseconds)" type="number" value={draft.timeout} onChange={value => update('timeout', value)} error={errors.timeout} hint="Optional. Blank preserves the current value; the current API does not expose a clear operation for an existing timeout." help="The default request timeout in milliseconds. For example, 90000 means 90 seconds. It is a default for routes that do not define their own timeout. Leaving this blank keeps the existing value; it does not clear it." placeholder="90000" />
         </div>
       </Section>
 
