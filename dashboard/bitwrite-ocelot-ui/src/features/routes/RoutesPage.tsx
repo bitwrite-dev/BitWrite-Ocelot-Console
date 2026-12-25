@@ -279,7 +279,23 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
             <div className="route-editor-targets">
               {targets.map((target, index) => <div className="route-editor-target" key={index}>
                 <div className="route-editor-target-number">{String(index + 1).padStart(2, '0')}</div>
-                <label className="service-field"><span>Protocol</span><select value={target.scheme} onChange={event => setTargets(current => current.map((item, i) => i === index ? {...item, scheme: event.target.value} : item))}>{['http','https','grpc','grpcs'].map(scheme => <option key={scheme}>{scheme}</option>)}</select></label>
+                <div className="service-field route-editor-scheme-field">
+                  <span id={`downstream-scheme-label-${index}`}>Downstream scheme</span>
+                  <div className="route-editor-scheme-picker" role="group" aria-labelledby={`downstream-scheme-label-${index}`}>
+                    {['http', 'https', 'grpc', 'grpcs'].map(scheme => (
+                      <button
+                        key={scheme}
+                        type="button"
+                        className={`route-editor-scheme-option ${target.scheme === scheme ? 'is-selected' : ''}`}
+                        aria-pressed={target.scheme === scheme}
+                        onClick={() => setTargets(current => current.map((item, i) => i === index ? { ...item, scheme } : item))}
+                      >
+                        <span className="route-editor-scheme-indicator" />
+                        {scheme.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <label className="service-field"><span>Host</span><input required maxLength={200} value={target.host} onChange={event => setTargets(current => current.map((item, i) => i === index ? {...item, host: event.target.value} : item))} placeholder="orders.internal"/></label>
                 <label className="service-field"><span>Port</span><input required type="number" min={1} max={65535} value={target.port} onChange={event => setTargets(current => current.map((item, i) => i === index ? {...item, port: event.target.value} : item))}/></label>
                 <label className="service-field"><span>Path</span><input maxLength={500} value={target.path} onChange={event => setTargets(current => current.map((item, i) => i === index ? {...item, path: event.target.value} : item))} placeholder="/"/></label>
