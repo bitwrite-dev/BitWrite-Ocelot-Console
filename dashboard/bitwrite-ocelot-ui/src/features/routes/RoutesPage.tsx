@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, Code2,
-  GitBranch, Plus, RefreshCw, Search, Server, Trash2, X,
+  AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock3,
+  GitBranch, Plus, RefreshCw, Search, Trash2, X,
 } from 'lucide-react'
 
 import { createRoute, deleteRoute, getEffectiveRoute, getRoute, getRoutePreview, getRoutes, setRouteEnabled, updateRoute, validateRoute } from '../../api/routes'
@@ -60,6 +60,7 @@ function fromRoute(route: RouteRecord): RouteWriteRequest {
 
 function RouteForm({ initial, services, pending, error, onClose, onSubmit }: {
   initial: RouteWriteRequest
+  validationRouteId?: string
   services: { id: string; name: string }[]
   pending: boolean
   error: string | null
@@ -101,7 +102,7 @@ function RouteForm({ initial, services, pending, error, onClose, onSubmit }: {
     setValidating(true)
     setValidationResult(null)
     try {
-      const result = await validateRoute(request)
+      const result = await validateRoute(request, undefined, validationRouteId)
       setValidationResult(result)
       if (result.isValid) setStep(2)
     } catch (reason) {
@@ -136,7 +137,6 @@ function RouteForm({ initial, services, pending, error, onClose, onSubmit }: {
           <label className="service-field"><span>Route key <i>Required</i></span><input required maxLength={100} value={form.key} onChange={event => set('key', event.target.value)} placeholder="orders-get" /></label>
           <label className="service-field"><span>HTTP method <i>Required</i></span><select value={form.method} onChange={event => set('method', event.target.value)}>{methods.map(method => <option key={method}>{method}</option>)}</select></label>
           <label className="service-field"><span>Upstream path <i>Required</i></span><input required maxLength={500} value={form.upstreamPath} onChange={event => set('upstreamPath', event.target.value)} placeholder="/api/orders/{id}" /></label>
-          <label className="service-field"><span>Host <i>Optional</i></span><input maxLength={100} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /></label>
           <label className="service-field route-field-wide"><span>Service <i>Required</i></span><select required value={form.serviceId} onChange={event => set('serviceId', event.target.value)}><option value="">Select a Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
           <label className="service-field"><span>Priority</span><input type="number" min={0} max={1000} value={form.priority} onChange={event => set('priority', Number(event.target.value))} /></label>
           <label className="route-checkbox"><input type="checkbox" checked={form.routeIsCaseSensitive} onChange={event => set('routeIsCaseSensitive', event.target.checked)} /><span>Case-sensitive upstream path</span></label>
@@ -219,7 +219,7 @@ export function RoutesPage() {
           result?.routes.length ? <>
             <div className="route-table-scroll"><table className="route-table"><thead><tr><th>Route</th><th>Service</th><th>Downstream</th><th>State</th><th>Configuration</th><th /></tr></thead><tbody>
               {result.routes.map(route => <tr key={route.id}>
-                <td><Link className="route-name-link" to={`/routes/${encodeURIComponent(route.id)}`}><strong>{route.key}</strong><span>{route.method} · {route.upstreamPath}{route.host ? ` · ${route.host}` : ''}</span></Link></td>
+                <td><Link className="route-name-link" to={`/routes/${encodeURIComponent(route.id)}`}><strong>{route.key}</strong><span>{route.method} · {route.upstreamPath}</span></Link></td>
                 <td><span className="route-service-id">{services.find(service => service.id === route.serviceId)?.name ?? route.serviceId}</span></td>
                 <td><code>{route.downstreamTargets.map(target => `${target.host}:${target.port}`).join(', ') || '—'}</code></td>
                 <td><span className={`route-status ${route.isEnabled ? 'is-enabled' : 'is-disabled'}`}><i />{route.isEnabled ? 'Enabled' : 'Disabled'}</span></td>
@@ -301,7 +301,7 @@ export function RouteDetailPage() {
         </div>
         <div className="service-integrity-note"><Clock3 size={16} /><p><strong>Route changes require a new Snapshot and Publication.</strong> Saving desired configuration does not change the Release currently executed by Gateway Nodes.</p></div>
       </>}
-    {editOpen && route && <RouteForm initial={fromRoute(route)} services={services} pending={updateMutation.isPending} error={actionError} onClose={() => setEditOpen(false)} onSubmit={request => updateMutation.mutate(request)} />}
+    {editOpen && route && <RouteForm initial={fromRoute(route)} validationRouteId={routeId} services={services} pending={updateMutation.isPending} error={actionError} onClose={() => setEditOpen(false)} onSubmit={request => updateMutation.mutate(request)} />}
     {deleteConfirm && route && <div className="route-dialog-backdrop"><section className="service-confirm-dialog" role="alertdialog" aria-modal="true"><div className="service-confirm-icon"><Trash2 size={20} /></div><h2>Delete {route.key}?</h2><p>This permanently removes the Route from the selected Environment. Gateway Nodes continue executing the currently published Snapshot until a new Publication is applied.</p><div className="service-dialog-actions"><button className="service-button service-button--secondary" onClick={() => setDeleteConfirm(false)}>Cancel</button><button className="service-button service-button--danger" disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('delete')}>Delete Route</button></div></section></div>}
   </div>
 }

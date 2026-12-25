@@ -123,9 +123,9 @@ export function getRoute(id: string, signal?: AbortSignal) {
   return apiRequest<RouteRecord>(`/api/v1/routes/${encodeURIComponent(id)}`, { signal, environmentScoped: true })
 }
 
-export function validateRoute(request: RouteWriteRequest, signal?: AbortSignal) {
+export function validateRoute(request: RouteWriteRequest, signal?: AbortSignal, routeId?: string) {
   return apiRequest<RouteValidationResponse>('/api/v1/routes/validate', {
-    method: 'POST', environmentScoped: true, signal, body: JSON.stringify({ ...request, routeId: undefined }),
+    method: 'POST', environmentScoped: true, signal, body: JSON.stringify({ ...request, routeId }),
   })
 }
 
