@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { GatewaysPage } from './features/gateways/GatewaysPage'
+import { GatewayDetailPage } from './features/gateways/GatewayDetailPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { useEnvironment } from './app/environment-context'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
@@ -167,6 +168,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<OverviewPage environment={environment} />} />
         <Route path="/gateways" element={<GatewaysPage />} />
+        <Route path="/gateways/:gatewayId" element={<GatewayDetailPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />

@@ -191,7 +191,7 @@ export function GatewaysPage() {
                         <div className="gateway-name-cell">
                           <span className="gateway-row-icon"><RadioTower size={16} /></span>
                           <span className="gateway-name-copy">
-                            <strong>{gateway.name}</strong>
+                            <Link className="gateway-detail-link" to={`/gateways/${encodeURIComponent(gateway.id)}`}><strong>{gateway.name}</strong></Link>
                             <span>{gateway.description || 'No description provided'}</span>
                           </span>
                         </div>

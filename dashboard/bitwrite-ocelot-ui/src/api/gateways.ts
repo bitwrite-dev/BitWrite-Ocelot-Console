@@ -40,3 +40,67 @@ export function createGateway(request: CreateGatewayRequest) {
     body: JSON.stringify(request),
   })
 }
+
+
+export interface GatewayDetail extends GatewayRecord {}
+
+export interface GatewayPluginObservation {
+  pluginId: string
+  packagePresence: string
+  registration: string
+  initialization: string
+  compatibility: string
+  health: string
+  active: string
+  activeRouteKeys: string[]
+  diagnosticCodes: string[]
+}
+
+export interface GatewayInventory {
+  sessionId: string
+  protocolMode: string
+  collectionOutcome: string | null
+  sequence: number | null
+  reportId: string | null
+  collectedAtUtc: string | null
+  acceptedAtUtc: string | null
+  lastHeartbeat: string | null
+  isStale: boolean
+  environmentId: string | null
+  publicationId: string | null
+  snapshotId: string | null
+  snapshotVersion: string | null
+  plugins: GatewayPluginObservation[]
+  lastAcceptedInventory: unknown | null
+  lastCompleteInventory: unknown | null
+  lastCollectionAttempt: unknown | null
+  diagnosticCodes: string[]
+}
+
+export interface GatewayRuntimeDetail {
+  gatewayId: string
+  name: string
+  status: string
+  currentVersion: number | null
+  targetVersion: number | null
+  lastHeartbeat: string | null
+  lastSynchronized: string | null
+  lastConfigApplied: string | null
+  runtimeInfo: Record<string, string>
+  activeRoutes: string[]
+  inventory: GatewayInventory | null
+}
+
+export function getGateway(gatewayId: string, signal?: AbortSignal) {
+  return apiRequest<GatewayDetail>(`/api/v1/gateways/${encodeURIComponent(gatewayId)}`, {
+    signal,
+    environmentScoped: true,
+  })
+}
+
+export function getGatewayRuntime(gatewayId: string, signal?: AbortSignal) {
+  return apiRequest<GatewayRuntimeDetail>(`/api/v1/runtime/gateways/${encodeURIComponent(gatewayId)}`, {
+    signal,
+    environmentScoped: true,
+  })
+}
