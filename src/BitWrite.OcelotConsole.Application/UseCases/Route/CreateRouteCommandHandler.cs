@@ -88,7 +88,14 @@ public class CreateRouteCommandHandler
             command.Key,
             command.Host,
             pluginBindings: command.PluginBindings,
-            downstreamTemplate: command.DownstreamTemplate
+            downstreamTemplate: command.DownstreamTemplate,
+            downstreamMethod: command.DownstreamMethod,
+            downstreamHttpVersion: command.DownstreamHttpVersion,
+            downstreamHttpVersionPolicy: command.DownstreamHttpVersionPolicy,
+            acceptAnyServerCertificate: command.AcceptAnyServerCertificate,
+            delegatingHandlers: command.DelegatingHandlers,
+            httpClientOptions: command.HttpClientOptions,
+            timeoutSeconds: command.TimeoutSeconds
         );
 
         // Set optional feature configurations
