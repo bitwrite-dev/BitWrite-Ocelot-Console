@@ -79,7 +79,10 @@ public class ConfigurationBuilder
         OcelotVersion ocelotVersion,
         IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions)
     {
-        var routeContributions = contributions is not null &&
+        // Draft routes are validated before persistence and may not have an
+        // identity. They simply have no route-scoped contribution entry.
+        var routeContributions = route.Id is not null &&
+            contributions is not null &&
             contributions.TryGetValue(route.Id, out var resolvedContributions)
             ? resolvedContributions
             : null;

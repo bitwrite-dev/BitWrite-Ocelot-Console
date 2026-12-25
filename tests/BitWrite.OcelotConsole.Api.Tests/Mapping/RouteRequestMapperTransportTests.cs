@@ -53,6 +53,15 @@ public class RouteRequestMapperTransportTests
             TimeoutSeconds: timeoutSeconds);
 
     [Fact]
+    public void ToValidationInput_ShouldAssignATemporaryIdToAnUnpersistedDraft()
+    {
+        var mapping = RouteRequestMapper.ToValidationInput(Request());
+
+        mapping.Success.Should().BeTrue("the mapping failed: " + string.Join(", ", mapping.Errors.Select(e => e.Field)));
+        mapping.Value!.Configuration.Id.Should().NotBeNull();
+    }
+
+    [Fact]
     public void ToCreateCommand_ShouldCarryTheDownstreamMethod()
     {
         var mapping = RouteRequestMapper.ToCreateCommand(Request(downstreamMethod: "POST"), "tester");

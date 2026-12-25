@@ -221,9 +221,10 @@ public static class RouteRequestMapper
 
         var configuration = new RouteConfiguration
         {
-            // A draft is not persisted; every downstream check reads the
-            // configuration rather than the id.
-            Id = default!,
+            // Validation builds the same route-scoped plugin contribution
+            // context as publication, so the draft needs a temporary identity.
+            // This ID is never persisted and is not used for conflict exclusion.
+            Id = RouteId.New(),
             Host = request.Host,
             Method = mapping.Value!.Method,
             UpstreamPath = mapping.Value.UpstreamPath,
