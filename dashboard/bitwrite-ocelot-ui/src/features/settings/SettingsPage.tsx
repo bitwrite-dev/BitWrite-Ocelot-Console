@@ -87,7 +87,7 @@ export function SettingsPage() {
   const isInitialised = settings?.isInitialised ?? false
   const operationalDirty = Boolean(settings) && JSON.stringify(draft) !== JSON.stringify(draftFromSettings(settings!))
   const environmentDirty = environmentDraft !== (environment ?? '')
-  const firstRunReady = Boolean(version) && operator.trim().length > 0 && Object.keys(errors).length === 0
+  const firstRunReady = Boolean(version) && Object.keys(errors).length === 0
 
   const updateMutation = useMutation({
     mutationFn: updateSystemSettings,
@@ -138,8 +138,35 @@ export function SettingsPage() {
     : Boolean(version) && firstRunReady
   const saveError = updateMutation.error ?? firstRunMutation.error
 
+  const environmentSection = (
+    <section className="settings-section" aria-labelledby="environment-settings-title">
+      <div className="settings-section-heading">
+        <div className="settings-section-icon"><Globe2 size={18} /></div>
+        <div><h2 id="environment-settings-title">Active Environment</h2><p>Select which Environment scopes the Control Plane's Environment-specific API requests.</p></div>
+      </div>
+      <div className="settings-field">
+        <label htmlFor="active-environment">Environment</label>
+        <select id="active-environment" value={environmentDraft} onChange={(event) => setEnvironmentDraft(event.target.value as EnvironmentName | '')}>
+          <option value="">Select an Environment</option>
+          {ENVIRONMENTS.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
+        </select>
+        <small>The selection is applied only after Save and is remembered in this browser.</small>
+      </div>
+      <div className="settings-current" role="status">
+        {environment ? <><span className="settings-current-dot" /><span>Currently active</span><strong>{labels[environment]}</strong></> : <><AlertCircle size={14} /><span>No Environment is currently active.</span></>}
+      </div>
+    </section>
+  )
+
   if (settingsQuery.isPending) {
-    return <div className="page-content settings-page"><div className="settings-loading">Loading system settings…</div></div>
+    return (
+      <div className="page-content settings-page">
+        <div className="page-heading"><div><div className="eyebrow">SYSTEM / CONTROL PLANE</div><h1>Settings</h1><p>System-wide configuration and Environment context.</p></div></div>
+        {environmentSection}
+        <div className="settings-loading">Loading system settings…</div>
+        <div className="settings-savebar"><span>{environmentDirty ? 'You have an unsaved Environment selection.' : 'Environment selection is saved.'}</span><button type="button" className="settings-button settings-button--primary" onClick={() => setEnvironment(environmentDraft || null)} disabled={!environmentDirty}><Save size={15} />Save Environment</button></div>
+      </div>
+    )
   }
 
   if (settingsQuery.isError || !settings) {
@@ -147,11 +174,13 @@ export function SettingsPage() {
     return (
       <div className="page-content settings-page">
         <div className="page-heading"><div><div className="eyebrow">SYSTEM / CONTROL PLANE</div><h1>Settings</h1><p>System-wide configuration and Environment context.</p></div></div>
+        {environmentSection}
         <section className="settings-section settings-error" role="alert">
           <AlertCircle size={20} />
-          <div><strong>Could not load system settings</strong><p>{message}</p><small>The system settings endpoint requires the backend's settings.read permission. Sign-in support must be available to read these values.</small></div>
+          <div><strong>Could not load system settings</strong><p>{message}</p><small>The backend protects GET /api/v1/settings with the settings.read permission. The current new-dashboard API client does not yet provide an authenticated session, so Ocelot version and operational values cannot be read or saved until authentication is connected.</small></div>
           <button type="button" className="settings-button settings-button--secondary" onClick={() => void settingsQuery.refetch()}>Try again</button>
         </section>
+        <div className="settings-savebar"><span>{environmentDirty ? 'You have an unsaved Environment selection.' : 'Environment selection is saved.'}</span><button type="button" className="settings-button settings-button--primary" onClick={() => setEnvironment(environmentDraft || null)} disabled={!environmentDirty}><Save size={15} />Save Environment</button></div>
       </div>
     )
   }
@@ -166,23 +195,7 @@ export function SettingsPage() {
         </div>
       </div>
 
-      <section className="settings-section" aria-labelledby="environment-settings-title">
-        <div className="settings-section-heading">
-          <div className="settings-section-icon"><Globe2 size={18} /></div>
-          <div><h2 id="environment-settings-title">Active Environment</h2><p>Select which Environment scopes the Control Plane's Environment-specific API requests.</p></div>
-        </div>
-        <div className="settings-field">
-          <label htmlFor="active-environment">Environment</label>
-          <select id="active-environment" value={environmentDraft} onChange={(event) => setEnvironmentDraft(event.target.value as EnvironmentName | '')}>
-            <option value="">Select an Environment</option>
-            {ENVIRONMENTS.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
-          </select>
-          <small>The selection is applied only after Save and is remembered in this browser.</small>
-        </div>
-        <div className="settings-current" role="status">
-          {environment ? <><span className="settings-current-dot" /><span>Currently active</span><strong>{labels[environment]}</strong></> : <><AlertCircle size={14} /><span>No Environment is currently active.</span></>}
-        </div>
-      </section>
+      {environmentSection}
 
       <section className="settings-section" aria-labelledby="ocelot-version-title">
         <div className="settings-section-heading">
@@ -202,8 +215,8 @@ export function SettingsPage() {
               <option value="">Select an available version</option>
               {settings.availableOcelotVersions.map((candidate) => <option key={candidate} value={candidate}>{candidate}</option>)}
             </select>
-            <label htmlFor="setup-operator">Setup operator</label>
-            <input id="setup-operator" value={operator} maxLength={200} onChange={(event) => setOperator(event.target.value)} placeholder="Name recorded in the setup audit" />
+            <label htmlFor="setup-operator">Setup operator (optional)</label>
+            <input id="setup-operator" value={operator} maxLength={200} onChange={(event) => setOperator(event.target.value)} placeholder="Name recorded in the setup audit (optional)" />
             <small>This is a one-time decision and cannot be undone. The available list comes from the backend.</small>
           </div>
         )}
