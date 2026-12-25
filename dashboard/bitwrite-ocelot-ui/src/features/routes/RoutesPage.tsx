@@ -364,7 +364,10 @@ export function RouteCreatePage() {
   const createMutation = useMutation({
     mutationFn: createRoute,
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes'] }),
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }),
+      ])
       navigate('/routes', { replace: true })
     },
   })
@@ -408,6 +411,7 @@ export function RouteEditPage() {
         queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes'] }),
         queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes', 'detail', routeId] }),
         queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes', routeId] }),
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }),
       ])
       navigate(`/routes/${encodeURIComponent(routeId)}`, { replace: true })
     },
@@ -466,6 +470,7 @@ export function RouteDetailPage() {
     mutationFn: (action: 'enable' | 'disable' | 'delete') => action === 'delete' ? deleteRoute(routeId) : setRouteEnabled(routeId, action === 'enable'),
     onSuccess: async (_result, action) => {
       setActionError(null)
+      await queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
       if (action === 'delete') { await queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes'] }); navigate('/routes', { replace: true }) }
       else await refresh()
     },

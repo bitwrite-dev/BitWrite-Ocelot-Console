@@ -1,4 +1,8 @@
 import { useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { getRoutes } from './api/routes'
+import { getServices } from './api/services'
+import { apiRequest } from './api/client'
 import { Navigate } from 'react-router-dom'
 import { LoginPage } from './features/auth/LoginPage'
 import { useAuth } from './app/auth-context'
@@ -14,7 +18,7 @@ import {
   Activity, ArrowDownRight, ArrowUpRight, Boxes, ChevronDown,
   ChevronRight, CircleHelp, FileCode2, Gauge, GitBranch,
   Layers3, LayoutDashboard, LifeBuoy, Menu, Network, Package,
-  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2,
+  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2, AlertTriangle, CheckCircle2,
   ShieldCheck, Workflow, X, LogOut,
 } from 'lucide-react'
 
@@ -57,9 +61,11 @@ const pageCopy: Record<string, { eyebrow: string; title: string; description: st
   '/publications': { eyebrow: 'RELEASE MANAGEMENT', title: 'Publications', description: 'Environment-wide publication history and current desired version.' },
 }
 
-function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogout }: {
+type DraftCounts = { routes: number | null; services: number | null; globalConfig: number | null; total: number; hasErrors: boolean; loading: boolean }
+
+function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogout, draftCounts }: {
   collapsed: boolean; onToggle: () => void; mobileOpen: boolean; onMobileClose: () => void
-  user: { username: string; displayName: string | null }; onLogout: () => void
+  user: { username: string; displayName: string | null }; onLogout: () => void; draftCounts: DraftCounts
 }) {
   return <>
     {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={onMobileClose} />}
@@ -82,9 +88,13 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogou
           {!collapsed && <div className="nav-label">{group.label}</div>}
           {group.items.map(item => {
             const Icon = item.icon
+            const draftCount = item.path === '/routes' ? draftCounts.routes
+              : item.path === '/services' ? draftCounts.services
+              : item.path === '/configuration' ? draftCounts.globalConfig : null
             return <NavLink key={item.path} to={item.path} end={item.path === '/'} title={collapsed ? item.label : undefined}
               onClick={onMobileClose} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
               <Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>
+              {draftCount !== null && draftCount > 0 && <b className="nav-draft-badge" aria-label={`${draftCount} draft changes`}>{draftCount}</b>}
             </NavLink>
           })}
         </section>)}
@@ -160,17 +170,84 @@ function PlaceholderPage({ path }: { path: string }) {
   </div>
 }
 
+async function fetchDraftStatus(signal?: AbortSignal): Promise<Omit<DraftCounts, 'loading'>> {
+  async function countPages<T extends { totalCount: number }>(
+    fetchPage: (page: number) => Promise<T>,
+    getItems: (response: T) => { isDraft: boolean }[],
+  ): Promise<number> {
+    const first = await fetchPage(1)
+    let count = getItems(first).filter(item => item.isDraft).length
+    const pageSize = 100
+    const pageCount = Math.ceil(first.totalCount / pageSize)
+    for (let page = 2; page <= pageCount; page++) {
+      const result = await fetchPage(page)
+      count += getItems(result).filter(item => item.isDraft).length
+    }
+    return count
+  }
+
+  const [routesResult, servicesResult, configResult] = await Promise.allSettled([
+    countPages(
+      page => getRoutes({ page, pageSize: 100 }, signal),
+      result => result.routes,
+    ),
+    countPages(
+      page => getServices({ page, pageSize: 100 }, signal),
+      result => result.services,
+    ),
+    apiRequest<{ isDraft: boolean }>('/api/v1/global-configuration', { signal, environmentScoped: true }).then(result => result.isDraft ? 1 : 0),
+  ])
+  const routes = routesResult.status === 'fulfilled' ? routesResult.value : null
+  const services = servicesResult.status === 'fulfilled' ? servicesResult.value : null
+  const globalConfig = configResult.status === 'fulfilled' ? configResult.value : null
+  const hasErrors = routes === null || services === null || globalConfig === null
+  return {
+    routes, services, globalConfig,
+    total: (routes ?? 0) + (services ?? 0) + (globalConfig ?? 0),
+    hasErrors,
+  }
+}
+
+function DraftStatusBanner({ counts }: { counts: DraftCounts }) {
+  if (counts.loading) return null
+  if (counts.total > 0) return <div className="draft-status-banner" role="status">
+    <div className="draft-status-banner-icon"><AlertTriangle size={17} /></div>
+    <div><strong>{counts.total} unsnapshotted configuration change{counts.total === 1 ? '' : 's'}</strong>
+      <p>These changes are saved in the selected Environment but are not included in a Snapshot yet. Gateway Nodes continue using the currently published configuration.</p>
+    </div>
+    <span className="draft-status-banner-meta">DRAFT · NOT SNAPSHOTTED</span>
+  </div>
+  if (counts.hasErrors) return <div className="draft-status-banner draft-status-banner--warning" role="status">
+    <div className="draft-status-banner-icon"><AlertTriangle size={17} /></div>
+    <div><strong>Draft status is partially unavailable</strong>
+      <p>Some configuration state could not be checked. Do not assume there are no pending changes.</p>
+    </div>
+  </div>
+  return <div className="draft-status-clear" role="status"><CheckCircle2 size={15} /> All tracked configuration changes are captured in a Snapshot.</div>
+}
+
 function DashboardApp({ user, onLogout }: { user: { username: string; displayName: string | null }; onLogout: () => void }) {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
   const { environment } = useEnvironment()
   const activePage = useMemo(() => pageCopy[location.pathname] ?? pageCopy['/'], [location.pathname])
+  const draftQuery = useQuery({
+    queryKey: ['environment', environment, 'draft-status'],
+    queryFn: ({ signal }) => fetchDraftStatus(signal),
+    enabled: Boolean(environment),
+    refetchInterval: 15000,
+    staleTime: 5000,
+  })
+  const draftCounts: DraftCounts = draftQuery.data
+    ? { ...draftQuery.data, loading: false }
+    : { routes: null, services: null, globalConfig: null, total: 0, hasErrors: draftQuery.isError, loading: draftQuery.isPending }
 
   return <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
-    <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} user={user} onLogout={onLogout} />
+    <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} user={user} onLogout={onLogout} draftCounts={draftCounts} />
     <main className="main-shell">
       <Header onMenu={() => setMobileOpen(true)} />
+      {environment && <DraftStatusBanner counts={draftCounts} />}
       <div className="mobile-page-context"><span>{activePage.eyebrow}</span><strong>{activePage.title}</strong></div>
       <Routes>
         <Route path="/" element={<OverviewPage environment={environment} />} />

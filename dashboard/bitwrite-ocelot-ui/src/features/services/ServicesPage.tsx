@@ -164,7 +164,10 @@ export function ServicesPage() {
       setCreateOpen(false)
       setFormError(null)
       setPage(1)
-      if (environment) await queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment) })
+      if (environment) await Promise.all([
+        queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment) }),
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }),
+      ])
     },
     onError: error => setFormError(error instanceof Error ? error.message : 'Service creation failed.'),
   })

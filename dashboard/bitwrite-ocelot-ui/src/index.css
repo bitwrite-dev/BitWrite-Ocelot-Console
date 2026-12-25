@@ -786,3 +786,17 @@ a { color: inherit; text-decoration: none; }
     font-size: 10px;
   }
 }
+
+
+/* Environment-wide unsnapshotted configuration status */
+.nav-draft-badge { display:inline-flex; min-width:19px; height:19px; align-items:center; justify-content:center; margin-left:auto; padding:0 5px; border:1px solid #f0d7a4; border-radius:999px; background:#fff4dc; color:#946514; font-size:10px; font-weight:750; line-height:1; }
+.sidebar--collapsed .nav-draft-badge { position:absolute; top:1px; right:0; min-width:16px; height:16px; margin:0; padding:0 3px; font-size:9px; }
+.draft-status-banner { display:flex; align-items:center; gap:13px; margin:14px 34px 0; padding:12px 15px; border:1px solid #efd9ad; border-radius:9px; background:linear-gradient(100deg,#fff9ec,#fffdf8); color:#795b22; }
+.draft-status-banner-icon { display:grid; width:31px; height:31px; flex:0 0 31px; place-items:center; border-radius:8px; background:#fff0ce; color:#a87519; }
+.draft-status-banner > div:nth-child(2) { flex:1; min-width:0; }
+.draft-status-banner strong { display:block; font-size:11px; font-weight:750; }
+.draft-status-banner p { margin:3px 0 0; color:#876f45; font-size:10px; line-height:1.55; }
+.draft-status-banner-meta { color:#a17b36; font-size:8px; font-weight:800; letter-spacing:1px; white-space:nowrap; }
+.draft-status-banner--warning { border-color:#e8c9a7; background:#fff8f1; color:#86572c; }
+.draft-status-clear { display:flex; align-items:center; gap:8px; margin:14px 34px 0; padding:9px 13px; border:1px solid #dcebe3; border-radius:8px; background:#f6fbf8; color:#547a65; font-size:10px; }
+@media (max-width:640px) { .draft-status-banner { align-items:flex-start; margin:10px 14px 0; padding:11px; }.draft-status-banner-meta { display:none; }.draft-status-banner p { font-size:9px; }.draft-status-clear { margin:10px 14px 0; } }
