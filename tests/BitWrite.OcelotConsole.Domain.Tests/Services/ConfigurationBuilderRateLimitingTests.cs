@@ -1,4 +1,5 @@
-using BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration;
+using ManagementGlobalConfiguration = BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration.GlobalConfiguration;
+using RateLimitConfig = BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration.RateLimitConfig;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using FluentAssertions;
@@ -11,7 +12,7 @@ public sealed class ConfigurationBuilderRateLimitingTests
     [Fact]
     public void GlobalRateLimitOptions_AreEmittedUsingOcelot20NamesAndValues()
     {
-        var managementConfiguration = GlobalConfiguration.Create();
+        var managementConfiguration = ManagementGlobalConfiguration.Create();
         managementConfiguration.SetRateLimit(new RateLimitConfig
         {
             DisableRateLimitHeaders = true,
