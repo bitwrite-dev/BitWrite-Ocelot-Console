@@ -53,7 +53,8 @@ function SnapshotDetail({version,onClose,onChanged}:{version:number;onClose:()=>
 export function SnapshotsPage(){
  const {environment}=useEnvironment(),qc=useQueryClient()
  const [page,setPage]=useState(1),[status,setStatus]=useState('all'),[selected,setSelected]=useState<number|null>(null),[compare,setCompare]=useState<{version:number;with:number}|null>(null)
- const currentPublication=useQuery({queryKey:environmentQueryKeys.publications(environment??'none','current'),queryFn:({signal})=>getCurrentPublication(signal),enabled:Boolean(environment),refetchInterval:15000})\n const list=useQuery({queryKey:environmentQueryKeys.snapshots(environment??'none','list',page,PAGE_SIZE,status),queryFn:({signal})=>getSnapshots({page,pageSize:PAGE_SIZE,status:status==='all'?undefined:status},signal),enabled:Boolean(environment),placeholderData:p=>p})
+ const currentPublication=useQuery({queryKey:environmentQueryKeys.publications(environment??'none','current'),queryFn:({signal})=>getCurrentPublication(signal),enabled:Boolean(environment),refetchInterval:15000})
+ const list=useQuery({queryKey:environmentQueryKeys.snapshots(environment??'none','list',page,PAGE_SIZE,status),queryFn:({signal})=>getSnapshots({page,pageSize:PAGE_SIZE,status:status==='all'?undefined:status},signal),enabled:Boolean(environment),placeholderData:p=>p})
  const diff=useQuery({queryKey:environmentQueryKeys.snapshots(environment??'none','compare',compare?.version,compare?.with),queryFn:({signal})=>compareSnapshots(compare!.version,compare!.with,signal),enabled:Boolean(environment&&compare)})
  const rows=list.data?.snapshots??[],total=list.data?.totalCount??0,pages=Math.max(1,Math.ceil(total/PAGE_SIZE))
  const currentVersion=currentPublication.data?.current?.snapshotVersion??null
