@@ -58,7 +58,7 @@ function fromRoute(route: RouteRecord): RouteWriteRequest {
   }
 }
 
-function RouteForm({ initial, services, pending, error, onClose, onSubmit }: {
+function RouteForm({ initial, validationRouteId, services, pending, error, onClose, onSubmit }: {
   initial: RouteWriteRequest
   validationRouteId?: string
   services: { id: string; name: string }[]
@@ -142,7 +142,7 @@ function RouteForm({ initial, services, pending, error, onClose, onSubmit }: {
           <label className="route-checkbox"><input type="checkbox" checked={form.routeIsCaseSensitive} onChange={event => set('routeIsCaseSensitive', event.target.checked)} /><span>Case-sensitive upstream path</span></label>
         </div>}
         {step === 1 && <div className="route-target-editor">
-          <div className="route-target-heading"><div><strong>Downstream targets</strong><p>At least one target is required. The target host and port are resolved by the selected Service configuration.</p></div><button className="service-button service-button--secondary service-button--small" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={14} />Add target</button></div>
+          <div className="route-target-heading"><div><strong>Downstream targets</strong><p>At least one downstream target is required for this Route.</p></div><button className="service-button service-button--secondary service-button--small" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={14} />Add target</button></div>
           {targets.map((target, index) => <div className="route-target-row" key={index}>
             <label className="service-field"><span>Scheme</span><select value={target.scheme} onChange={event => setTargets(current => current.map((item, i) => i === index ? { ...item, scheme: event.target.value } : item))}>{['http', 'https', 'grpc', 'grpcs'].map(scheme => <option key={scheme}>{scheme}</option>)}</select></label>
             <label className="service-field"><span>Host</span><input required maxLength={200} value={target.host} onChange={event => setTargets(current => current.map((item, i) => i === index ? { ...item, host: event.target.value } : item))} placeholder="orders.internal" /></label>
