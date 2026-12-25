@@ -1290,3 +1290,33 @@ body { background: var(--canvas); color: var(--text-primary); }
     flex: 1;
   }
 }
+
+
+/* Ocelot configuration preview follows the reference Create Route composition. */
+.route-editor-ocelot-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.route-editor-ocelot-preview-head .eyebrow {
+  color: #9db8e6;
+  letter-spacing: .13em;
+}
+.route-editor-file-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 25px;
+  padding: 0 9px;
+  border: 1px solid #30496f;
+  border-radius: 6px;
+  background: #172f52;
+  color: #d7e5fb;
+  font: 600 10px/1 'JetBrains Mono', ui-monospace, monospace;
+}
+.route-editor-payload-card pre {
+  max-height: 620px;
+  white-space: pre;
+  tab-size: 2;
+}

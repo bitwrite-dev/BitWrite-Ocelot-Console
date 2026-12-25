@@ -148,6 +148,73 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     service: selectedService,
     downstream: targets.map(target => `${target.scheme}://${target.host || 'host'}:${target.port || 'port'}${target.path || '/'}`),
   }
+  // Mirror the RouteConfigurationMapper / ConfigurationBuilder output using
+  // Ocelot's native property names. This is intentionally not the API write DTO.
+  const ocelotRoutePreview: Record<string, unknown> = {
+    UpstreamPathTemplate: form.upstreamPath || '/',
+    UpstreamHttpMethod: selectedMethods,
+    ...(form.host?.trim() ? { UpstreamHost: form.host.trim() } : {}),
+    DownstreamPathTemplate: form.downstreamPathTemplate?.trim() || '/{everything}',
+    DownstreamScheme: targets[0]?.scheme || 'http',
+    DownstreamHostAndPorts: targets.map(target => ({
+      Host: target.host || 'host',
+      Port: Number(target.port) || 0,
+    })),
+    ...(form.key.trim() ? { Key: form.key.trim() } : {}),
+    Priority: form.priority,
+    RouteIsCaseSensitive: form.routeIsCaseSensitive,
+    ...(form.authenticationOptions ? {
+      AuthenticationOptions: {
+        AuthenticationProviderKey: 'Bearer',
+        AllowedScopes: form.authenticationOptions.allowedScopes,
+      },
+    } : {}),
+    ...(form.authorizationOptions && Object.keys(form.authorizationOptions.requirements).length > 0
+      ? { RouteClaimsRequirement: form.authorizationOptions.requirements }
+      : {}),
+    ...(form.rateLimitOptions ? {
+      RateLimitOptions: {
+        EnableRateLimiting: true,
+        Period: form.rateLimitOptions.period,
+        Limit: form.rateLimitOptions.limit,
+      },
+    } : {}),
+    ...(form.qosOptions ? {
+      QoSOptions: {
+        TimeoutValue: form.qosOptions.timeoutSeconds * 1000,
+        DurationOfBreak: (form.qosOptions.circuitBreakerTimeoutSeconds ?? 30) * 1000,
+      },
+    } : {}),
+    ...(form.cacheOptions ? { FileCacheOptions: { TtlSeconds: form.cacheOptions.ttlSeconds } } : {}),
+    ...(form.loadBalancerOptions || targets.length > 1 ? {
+      LoadBalancerOptions: { Type: form.loadBalancerOptions?.algorithm || 'RoundRobin' },
+    } : {}),
+    ...(form.claimTransformations?.add.length ? {
+      AddClaimsToRequest: Object.fromEntries(form.claimTransformations.add.map(item => [item.key, item.value])),
+    } : {}),
+    ...(form.headerTransformations?.transform.length ? {
+      UpstreamHeaderTransform: Object.fromEntries(form.headerTransformations.transform.map(item => [item.key, item.value])),
+    } : {}),
+    ...(form.headerTransformations?.add.length ? {
+      DownstreamHeaderTransform: Object.fromEntries(form.headerTransformations.add.map(item => [item.key, item.value])),
+    } : {}),
+    ...(form.downstreamMethod ? { DownstreamHttpMethod: form.downstreamMethod } : {}),
+    ...(form.downstreamHttpVersion ? { DownstreamHttpVersion: form.downstreamHttpVersion } : {}),
+    ...(form.downstreamHttpVersionPolicy ? { DownstreamHttpVersionPolicy: form.downstreamHttpVersionPolicy } : {}),
+    ...(form.dangerousAcceptAnyServerCertificateValidator ? { DangerousAcceptAnyServerCertificateValidator: true } : {}),
+    ...(form.delegatingHandlers.length ? { DelegatingHandlers: form.delegatingHandlers } : {}),
+    ...(form.httpClientOptions ? {
+      HttpHandlerOptions: {
+        AllowAutoRedirect: form.httpClientOptions.allowAutoRedirect,
+        MaxConnectionsPerServer: form.httpClientOptions.maxConnectionsPerServer,
+        PooledConnectionLifetime: 120,
+        UseCookieContainer: form.httpClientOptions.useCookieContainer,
+        UseProxy: form.httpClientOptions.useProxy,
+        UseTracing: form.httpClientOptions.useTracing,
+      },
+    } : {}),
+    ...(form.timeoutSeconds !== null ? { Timeout: form.timeoutSeconds } : {}),
+  }
 
   return <div className={standalone ? "route-editor-backdrop route-editor-backdrop--standalone" : "route-editor-backdrop"}>
     <section className="route-editor" aria-labelledby="route-form-title">
@@ -281,10 +348,13 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
             <div className="route-editor-target-preview">{routeJson.downstream.map((target,index)=><div key={index}><span>{String(index+1).padStart(2,'0')}</span><code>{target}</code></div>)}</div>
           </div>
           <div className="route-editor-preview-card route-editor-payload-card">
-            <div className="eyebrow">CONFIGURATION SNAPSHOT</div><h3>Route payload</h3>
-            <pre>{JSON.stringify({key:form.key,method:selectedMethods.length === 1 ? selectedMethods[0] : selectedMethods,upstreamPath:form.upstreamPath,host:form.host,serviceId:form.serviceId,downstreamTargets:targets.map(target=>({...target,port:Number(target.port)||0})),downstreamMethod:form.downstreamMethod,downstreamPathTemplate:form.downstreamPathTemplate,downstreamHttpVersion:form.downstreamHttpVersion,downstreamHttpVersionPolicy:form.downstreamHttpVersionPolicy,dangerousAcceptAnyServerCertificateValidator:form.dangerousAcceptAnyServerCertificateValidator,delegatingHandlers:form.delegatingHandlers,timeoutSeconds:form.timeoutSeconds,priority:form.priority,routeIsCaseSensitive:form.routeIsCaseSensitive,rateLimitOptions:form.rateLimitOptions,qosOptions:form.qosOptions,cacheOptions:form.cacheOptions,loadBalancerOptions:form.loadBalancerOptions,authenticationOptions:form.authenticationOptions,authorizationOptions:form.authorizationOptions,pluginBindings:form.pluginBindings},null,2)}</pre>
+            <div className="route-editor-ocelot-preview-head">
+              <span className="eyebrow">DRAFT PREVIEW</span>
+              <span className="route-editor-file-label">ocelot.json</span>
+            </div>
+            <pre>{JSON.stringify(ocelotRoutePreview, null, 2)}</pre>
           </div>
-          <div className="route-editor-aside-note"><ShieldCheck size={17}/><p>Only fields supported by the current Route API are included in this editor. The API validates the configuration before it is saved.</p></div>
+          <div className="route-editor-aside-note"><ShieldCheck size={17}/><p>This preview shows the native Ocelot route configuration. Plugin contributions are resolved by the backend when the Draft and Snapshot are built.</p></div>
         </aside>
         <div className="gc-savebar route-editor-savebar">
           <div><strong>Save Route as Draft</strong><small>Save this configuration as a Draft. It will not affect running Gateway Nodes until a Snapshot is published.</small></div>
