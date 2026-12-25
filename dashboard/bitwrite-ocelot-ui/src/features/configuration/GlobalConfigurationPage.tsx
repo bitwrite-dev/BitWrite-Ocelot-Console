@@ -235,7 +235,7 @@ export function GlobalConfigurationPage() {
       </Section>
 
       <Section icon={Gauge} eyebrow="02 / TRAFFIC POLICY" title="Rate limiting" description="Configure the response returned when request rate limits are exceeded.">
-        <div className="gc-grid">
+        <div className="gc-grid gc-rate-grid">
           <Toggle id="gc-rate-enabled" label="Enable rate limiting" description="Apply rate-limit behavior to the Gateway configuration." checked={draft.rateLimit.enableRateLimiting} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, enableRateLimiting: value })} />
           <Field id="gc-rate-status" label="HTTP status code" value={draft.rateLimit.httpStatusCode} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, httpStatusCode: value })} error={errors.httpStatusCode} hint="Three digits, for example 429." placeholder="429" />
         </div>
