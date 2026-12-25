@@ -1369,3 +1369,41 @@ body { background: var(--canvas); color: var(--text-primary); }
 .route-editor-json-string { color: #5EE0D0; font-weight: 500; }
 .route-editor-json-number,
 .route-editor-json-literal { color: #F5C86B; font-weight: 500; }
+
+
+/* Keep the dedicated Route editor aligned with the shared page container. */
+.route-editor {
+  min-height: 100%;
+}
+.route-editor-header {
+  box-sizing: border-box;
+  width: min(100%, 1480px);
+  margin: 0 auto;
+  padding: 34px 38px 20px;
+  background: transparent;
+  border-bottom: 0;
+  z-index: auto;
+}
+.route-editor-layout {
+  box-sizing: border-box;
+  width: min(100%, 1480px);
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 8px 38px 56px;
+}
+@media (max-width: 900px) {
+  .route-editor-header {
+    padding: 26px 24px 18px;
+  }
+  .route-editor-layout {
+    padding: 8px 24px 44px;
+  }
+}
+@media (max-width: 640px) {
+  .route-editor-header {
+    padding: 23px 16px 16px;
+  }
+  .route-editor-layout {
+    padding: 6px 16px 40px;
+  }
+}
