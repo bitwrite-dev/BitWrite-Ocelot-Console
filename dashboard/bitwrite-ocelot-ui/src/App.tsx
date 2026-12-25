@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRoutes } from './api/routes'
 import { getServices } from './api/services'
@@ -112,11 +112,11 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogou
   </>
 }
 
-function Header({ onMenu, pageTitle }: { onMenu: () => void; pageTitle: string }) {
+function Header({ onMenu }: { onMenu: () => void }) {
   return <header className="topbar">
     <div className="topbar-left">
       <button className="icon-button mobile-menu" onClick={onMenu} aria-label="Open navigation"><Menu size={19} /></button>
-      <div className="breadcrumb"><span>BitWrite</span><ChevronRight size={14} /><span>Control Plane</span><ChevronRight size={14} /><strong>{pageTitle}</strong></div>
+      <div className="breadcrumb"><span>BitWrite</span><ChevronRight size={14} /><strong>Control Plane</strong></div>
     </div>
     <div className="topbar-actions">
       <button className="icon-button search-trigger" aria-label="Search"><Search size={18} /><kbd>⌘ K</kbd></button>
@@ -232,14 +232,6 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
   const { environment } = useEnvironment()
-  const activePage = useMemo(() => {
-    const exact = pageCopy[location.pathname]
-    if (exact) return exact
-    if (location.pathname.startsWith('/routes/')) return pageCopy['/routes']
-    if (location.pathname.startsWith('/services/')) return pageCopy['/services']
-    if (location.pathname.startsWith('/gateways/')) return pageCopy['/gateways']
-    return pageCopy['/']
-  }, [location.pathname])
   const draftQuery = useQuery({
     queryKey: ['environment', environment, 'draft-status'],
     queryFn: ({ signal }) => fetchDraftStatus(signal),
@@ -254,24 +246,24 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
   return <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
     <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} user={user} onLogout={onLogout} draftCounts={draftCounts} />
     <main className="main-shell">
-      <Header onMenu={() => setMobileOpen(true)} pageTitle={activePage.title} />
+      <Header onMenu={() => setMobileOpen(true)} />
       <section className="content-shell" aria-label="Page content">
         {environment && <DraftStatusBanner counts={draftCounts} />}
         <div className="content-view">
           <Routes>
-        <Route path="/" element={<OverviewPage environment={environment} />} />
-        <Route path="/gateways" element={<GatewaysPage />} />
-        <Route path="/gateways/:gatewayId" element={<GatewayDetailPage />} />
-        <Route path="/services" element={<ServicesPage />} />
-        <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
-        <Route path="/routes" element={<RoutesPage />} />
-        <Route path="/routes/new" element={<RouteCreatePage />} />
-        <Route path="/routes/:routeId/edit" element={<RouteEditPage />} />
-        <Route path="/routes/:routeId" element={<RouteDetailPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/configuration" element={<GlobalConfigurationPage />} />
-        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
-        <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
+            <Route path="/" element={<OverviewPage environment={environment} />} />
+            <Route path="/gateways" element={<GatewaysPage />} />
+            <Route path="/gateways/:gatewayId" element={<GatewayDetailPage />} />
+            <Route path="/services" element={<ServicesPage />} />
+            <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
+            <Route path="/routes" element={<RoutesPage />} />
+            <Route path="/routes/new" element={<RouteCreatePage />} />
+            <Route path="/routes/:routeId/edit" element={<RouteEditPage />} />
+            <Route path="/routes/:routeId" element={<RouteDetailPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/configuration" element={<GlobalConfigurationPage />} />
+            {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+            <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
           </Routes>
         </div>
         <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>
