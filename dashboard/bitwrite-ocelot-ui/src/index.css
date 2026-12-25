@@ -1478,3 +1478,19 @@ body { background: var(--canvas); color: var(--text-primary); }
     padding: 16px;
   }
 }
+
+
+/* Rate-limit toggle card: align its control surface with the neighboring input,
+   rather than centering it against the full label + input + hint stack. */
+.gc-grid > .gc-toggle {
+  align-self: start;
+  margin-top: 23px;
+  min-height: 41px;
+  box-sizing: border-box;
+}
+@media (max-width: 760px) {
+  .gc-grid > .gc-toggle {
+    margin-top: 0;
+    min-height: 64px;
+  }
+}
