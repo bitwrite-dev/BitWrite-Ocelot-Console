@@ -68,6 +68,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
   onSubmit: (request: RouteWriteRequest) => void
 }) {
   const [form, setForm] = useState(initial)
+  const [selectedMethods, setSelectedMethods] = useState<string[]>(initial.method === '*' ? ['*'] : [initial.method])
   const [targets, setTargets] = useState(initial.downstreamTargets.map(target => ({ ...target, port: String(target.port) })))
   const [localError, setLocalError] = useState<string | null>(null)
   const [validationResult, setValidationResult] = useState<RouteValidationResponse | null>(null)
@@ -79,7 +80,27 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     setValidationResult(null)
   }
 
+  function toggleMethod(method: string) {
+    setSelectedMethods(current => {
+      if (method === '*') return current.includes('*') ? [] : ['*']
+      const withoutWildcard = current.filter(value => value !== '*')
+      return withoutWildcard.includes(method)
+        ? withoutWildcard.filter(value => value !== method)
+        : [...withoutWildcard, method]
+    })
+    setValidationResult(null)
+    setLocalError(null)
+  }
+
   function buildRequest(): RouteWriteRequest | null {
+    if (selectedMethods.length === 0) {
+      setLocalError('Select at least one HTTP method.')
+      return null
+    }
+    if (selectedMethods.length > 1) {
+      setLocalError('Multiple methods can be selected in the UI, but the current Route API only supports one method. Multi-method saving will be enabled after the backend update.')
+      return null
+    }
     if (!form.key.trim() || !form.upstreamPath.trim() || !form.serviceId) {
       setLocalError('Route key, upstream path and Service are required.')
       return null
@@ -96,6 +117,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     setLocalError(null)
     return {
       ...form,
+      method: selectedMethods[0],
       key: form.key.trim(),
       upstreamPath: form.upstreamPath.trim(),
       host: form.host?.trim() || null,
@@ -125,10 +147,10 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
   }
 
   const selectedService = services.find(service => service.id === form.serviceId)?.name ?? 'Select a Service'
-  const methodColor = form.method === 'GET' ? 'get' : form.method === 'POST' ? 'post' : 'other'
+  const methodColor = selectedMethods.length === 1 && selectedMethods[0] === 'GET' ? 'get' : selectedMethods.length === 1 && selectedMethods[0] === 'POST' ? 'post' : 'other'
   const routeJson = {
     key: form.key || 'route-key',
-    upstream: `${form.method} ${form.upstreamPath || '/'}`,
+    upstream: `${selectedMethods.join(', ') || 'Select method'} ${form.upstreamPath || '/'}`,
     service: selectedService,
     downstream: targets.map(target => `${target.scheme}://${target.host || 'host'}:${target.port || 'port'}${target.path || '/'}`),
   }
@@ -157,7 +179,16 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
             <div className="route-editor-section-title"><span className="route-editor-index">01</span><div><h2>Route identity</h2><p>Name the route and choose which requests it should match.</p></div></div>
             <div className="route-editor-fields route-editor-fields--identity">
               <label className="service-field"><span>Route key <i>Required</i></span><input required maxLength={100} value={form.key} onChange={event => set('key', event.target.value)} placeholder="orders-get" /></label>
-              <label className="service-field"><span>HTTP method <i>Required</i></span><select value={form.method} onChange={event => set('method', event.target.value)}>{methods.map(method => <option key={method}>{method}</option>)}</select></label>
+              <div className="service-field route-editor-method-picker">
+                <span>HTTP methods <i>Required</i></span>
+                <div className="route-editor-method-options" role="group" aria-label="HTTP methods">
+                  {methods.map(method => <label key={method} className={selectedMethods.includes(method) ? 'is-selected' : ''}>
+                    <input type="checkbox" checked={selectedMethods.includes(method)} onChange={() => toggleMethod(method)} />
+                    <span>{method}</span>
+                  </label>)}
+                </div>
+                <small>Select one or more methods. The current API still accepts a single method, so saving is temporarily limited to one selection.</small>
+              </div>
               <label className="service-field route-editor-span-2"><span>Upstream path <i>Required</i></span><input required maxLength={500} value={form.upstreamPath} onChange={event => set('upstreamPath', event.target.value)} placeholder="/api/orders/{id}" /><small>Path exposed by the Gateway to incoming clients.</small></label>
               <label className="service-field"><span>Host restriction</span><input maxLength={200} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /><small>Leave empty to match any host.</small></label>
               <label className="service-field"><span>Priority</span><input type="number" min={0} max={1000} value={form.priority} onChange={event => set('priority', Number(event.target.value))} /></label>
@@ -251,7 +282,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
         <aside className="route-editor-aside">
           <div className="route-editor-preview-card">
             <div className="route-editor-preview-head"><div><span className="eyebrow">LIVE SUMMARY</span><h2>Request overview</h2></div><span className="route-editor-live"><i/> LIVE</span></div>
-            <div className="route-editor-method-line"><span className={`route-editor-method route-editor-method--${methodColor}`}>{form.method}</span><code>{form.upstreamPath || '/your/path'}</code></div>
+            <div className="route-editor-method-line"><span className={`route-editor-method route-editor-method--${methodColor}`}>{selectedMethods.length ? selectedMethods.join(' · ') : 'METHOD'}</span><code>{form.upstreamPath || '/your/path'}</code></div>
             <div className="route-editor-summary-row"><span>Route key</span><strong>{form.key || 'Not named yet'}</strong></div>
             <div className="route-editor-summary-row"><span>Service</span><strong>{selectedService}</strong></div>
             <div className="route-editor-summary-row"><span>Host</span><strong>{form.host || 'Any host'}</strong></div>
@@ -261,7 +292,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
           </div>
           <div className="route-editor-preview-card route-editor-payload-card">
             <div className="eyebrow">CONFIGURATION SNAPSHOT</div><h3>Route payload</h3>
-            <pre>{JSON.stringify({key:form.key,method:form.method,upstreamPath:form.upstreamPath,serviceId:form.serviceId,downstreamTargets:targets.map(target=>({...target,port:Number(target.port)||0})),priority:form.priority},null,2)}</pre>
+            <pre>{JSON.stringify({key:form.key,method:selectedMethods.length === 1 ? selectedMethods[0] : selectedMethods,upstreamPath:form.upstreamPath,serviceId:form.serviceId,downstreamTargets:targets.map(target=>({...target,port:Number(target.port)||0})),priority:form.priority},null,2)}</pre>
           </div>
           <div className="route-editor-aside-note"><ShieldCheck size={17}/><p>Only fields supported by the current Route API are included in this editor. The API validates the configuration before it is saved.</p></div>
         </aside>
