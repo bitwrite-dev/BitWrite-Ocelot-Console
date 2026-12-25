@@ -104,7 +104,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     try {
       const result = await validateRoute(request, undefined, validationRouteId)
       setValidationResult(result)
-      if (result.isValid) setStep(2)
+      setStep(2)
     } catch (reason) {
       setValidation(reason instanceof Error ? reason.message : 'Route validation failed.')
     } finally {
