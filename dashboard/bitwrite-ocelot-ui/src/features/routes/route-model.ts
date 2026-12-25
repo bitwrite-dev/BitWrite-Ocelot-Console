@@ -39,3 +39,15 @@ export function toCreateRequest(
     })),
   }
 }
+
+
+/** Formats the API-provided Ocelot document for readable inspection. */
+export function formatOcelotJson(value: string | null | undefined): string {
+  if (!value) return ''
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2)
+  } catch {
+    // Preserve the original payload when the API returns non-JSON diagnostic text.
+    return value
+  }
+}
