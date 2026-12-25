@@ -950,3 +950,54 @@ a { color: inherit; text-decoration: none; }
 .gc-help-tooltip::after { position:absolute; top:100%; left:50%; width:8px; height:8px; border-right:1px solid #d7e2ea; border-bottom:1px solid #d7e2ea; background:#fff; content:''; transform:translate(-50%,-4px) rotate(45deg); }
 .gc-help-wrap:hover .gc-help-tooltip,.gc-help-wrap:focus-within .gc-help-tooltip { opacity:1; visibility:visible; transform:translate(-50%,0); }
 @media(max-width:520px) { .gc-help-tooltip { left:0; transform:translate(0,4px); }.gc-help-wrap:hover .gc-help-tooltip,.gc-help-wrap:focus-within .gc-help-tooltip { transform:translate(0,0); } }
+
+
+/* Keep field-help tooltips fully visible and use the standard high-contrast tooltip surface */
+.gc-field-label-row {
+  position: relative;
+  z-index: 1;
+}
+.gc-field-label-row:has(.gc-help-wrap:hover),
+.gc-field-label-row:has(.gc-help-wrap:focus-within) {
+  z-index: 40;
+}
+.gc-help-wrap {
+  z-index: 2;
+}
+.gc-help-tooltip {
+  top: calc(100% + 9px);
+  bottom: auto;
+  left: 0;
+  width: min(320px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
+  box-sizing: border-box;
+  padding: 11px 13px;
+  border-color: #263746;
+  background: #263746;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+  transform: translateY(4px);
+}
+.gc-help-tooltip::after {
+  top: -5px;
+  left: 12px;
+  border: 0;
+  border-top: 1px solid #263746;
+  border-left: 1px solid #263746;
+  background: #263746;
+  transform: rotate(45deg);
+}
+.gc-help-wrap:hover .gc-help-tooltip,
+.gc-help-wrap:focus-within .gc-help-tooltip {
+  transform: translateY(0);
+}
+@media (max-width: 520px) {
+  .gc-help-tooltip {
+    left: 0;
+    transform: translateY(4px);
+  }
+  .gc-help-wrap:hover .gc-help-tooltip,
+  .gc-help-wrap:focus-within .gc-help-tooltip {
+    transform: translateY(0);
+  }
+}
