@@ -171,7 +171,7 @@ function PlaceholderPage({ path }: { path: string }) {
 }
 
 async function fetchDraftStatus(signal?: AbortSignal): Promise<Omit<DraftCounts, 'loading'>> {
-  async function countPages<T extends { totalCount: number }>(
+  async function countPages<T extends { totalCount: number; pageSize: number }>(
     fetchPage: (page: number) => Promise<T>,
     getItems: (response: T) => { isDraft: boolean }[],
   ): Promise<number> {
