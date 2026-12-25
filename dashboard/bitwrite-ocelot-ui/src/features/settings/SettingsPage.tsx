@@ -107,16 +107,16 @@ export function SettingsPage() {
     try {
       if (!settings) return
 
-      if (!settings.isInitialised) {
+      if (!settings.isInitialised && version) {
         if (!firstRunReady) return
         await firstRunMutation.mutateAsync({
           ocelotVersion: version,
-          initiatedBy: operator.trim(),
+          initiatedBy: operator.trim() || undefined,
           pollIntervalSeconds: Number(draft.pollIntervalSeconds),
           auditLogRetentionDays: Number(draft.auditLogRetentionDays),
           snapshotRetentionCount: Number(draft.snapshotRetentionCount),
         })
-      } else if (operationalDirty) {
+      } else if (settings.isInitialised && operationalDirty) {
         await updateMutation.mutateAsync({
           pollIntervalSeconds: Number(draft.pollIntervalSeconds),
           auditLogRetentionDays: Number(draft.auditLogRetentionDays),
@@ -135,7 +135,7 @@ export function SettingsPage() {
   const isSaving = updateMutation.isPending || firstRunMutation.isPending
   const hasChanges = isInitialised
     ? operationalDirty || environmentDirty
-    : Boolean(version) && firstRunReady
+    : environmentDirty || (Boolean(version) && firstRunReady)
   const saveError = updateMutation.error ?? firstRunMutation.error
 
   const environmentSection = (
@@ -253,7 +253,7 @@ export function SettingsPage() {
       {saveMessage && <div className="settings-form-success" role="status"><Check size={15} />{saveMessage}</div>}
       <div className="settings-savebar">
         <span>{hasChanges ? 'You have unsaved changes.' : 'All changes are saved.'}</span>
-        <button type="button" className="settings-button settings-button--primary" onClick={() => void save()} disabled={!hasChanges || isSaving || Object.keys(errors).length > 0 || (!settings.isInitialised && !firstRunReady)}>
+        <button type="button" className="settings-button settings-button--primary" onClick={() => void save()} disabled={!hasChanges || isSaving || (Boolean(version) && Object.keys(errors).length > 0) || (!settings.isInitialised && Boolean(version) && !firstRunReady)}>
           <Save size={15} />{isSaving ? 'Saving…' : 'Save'}
         </button>
       </div>
