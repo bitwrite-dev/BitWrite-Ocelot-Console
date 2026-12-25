@@ -111,8 +111,14 @@ function sameDraft(a: ConfigurationDraft, b: ConfigurationDraft) {
 
 function validate(draft: ConfigurationDraft, baseline: ConfigurationDraft) {
   const errors: Record<string, string> = {}
+  if (draft.baseUrl.trim().length > 200) errors.baseUrl = 'Maximum length is 200 characters.'
   if (draft.baseUrl.trim() && !/^https?:\/\//i.test(draft.baseUrl.trim())) errors.baseUrl = 'Use a valid http:// or https:// URL.'
+  if (draft.requestIdKey.trim().length > 100) errors.requestIdKey = 'Maximum length is 100 characters.'
+  if (draft.downstreamScheme.trim().length > 50) errors.downstreamScheme = 'Maximum length is 50 characters.'
   if (draft.downstreamScheme.trim() && !['http', 'https', 'grpc', 'grpcs'].includes(draft.downstreamScheme.trim().toLowerCase())) errors.downstreamScheme = 'Allowed values: http, https, grpc, grpcs.'
+  if (draft.serviceDiscovery.provider.trim().length > 100) errors.provider = 'Maximum length is 100 characters.'
+  if (draft.serviceDiscovery.host.trim().length > 200) errors.discovery = 'Maximum host length is 200 characters.'
+  if (draft.serviceDiscovery.type.trim().length > 100) errors.type = 'Maximum length is 100 characters.'
   const timeout = draft.timeout.trim()
   if (timeout && (!Number.isInteger(Number(timeout)) || Number(timeout) < 1 || Number(timeout) > 300000)) errors.timeout = 'Enter a whole number between 1 and 300,000 ms.'
   if (draft.rateLimit.httpStatusCode.trim() && !/^\d{3}$/.test(draft.rateLimit.httpStatusCode.trim())) errors.httpStatusCode = 'Enter a three-digit HTTP status code.'
@@ -251,8 +257,8 @@ export function GlobalConfigurationPage() {
 
       <Section icon={Network} eyebrow="05 / DISCOVERY" title="Service discovery" description="Optional provider settings. Leave the provider empty when discovery is not used.">
         <div className="gc-grid">
-          <Field id="gc-provider" label="Provider" value={draft.serviceDiscovery.provider} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, provider: value })} hint="For example Consul or Eureka." />
-          <Field id="gc-discovery-type" label="Discovery type" value={draft.serviceDiscovery.type} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, type: value })} />
+          <Field id="gc-provider" label="Provider" value={draft.serviceDiscovery.provider} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, provider: value })} error={errors.provider} hint="For example Consul or Eureka." />
+          <Field id="gc-discovery-type" label="Discovery type" value={draft.serviceDiscovery.type} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, type: value })} error={errors.type} />
           <Field id="gc-discovery-host" label="Host" value={draft.serviceDiscovery.host} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, host: value })} error={errors.discovery} />
           <Field id="gc-discovery-port" label="Port" type="number" value={draft.serviceDiscovery.port} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, port: value })} error={errors.port} hint="Optional. Range: 1–65,535." />
         </div>
