@@ -77,7 +77,7 @@ function toRequest(draft: ConfigurationDraft, baseline: ConfigurationDraft): Upd
     // clearing; scheme/timeout retain their persisted value when left blank.
     baseUrl: draft.baseUrl.trim(),
     requestIdKey: draft.requestIdKey.trim(),
-    downstreamScheme: toNullableText(draft.downstreamScheme) ?? baseline.downstreamScheme.trim() || null,
+    downstreamScheme: toNullableText(draft.downstreamScheme) ?? (baseline.downstreamScheme.trim() || null),
     timeout: toNullableNumber(draft.timeout) ?? toNullableNumber(baseline.timeout),
     rateLimit: {
       enableRateLimiting: draft.rateLimit.enableRateLimiting,
