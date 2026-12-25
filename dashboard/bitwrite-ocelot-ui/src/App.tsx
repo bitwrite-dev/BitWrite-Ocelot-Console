@@ -10,6 +10,7 @@ import { GatewaysPage } from './features/gateways/GatewaysPage'
 import { GatewayDetailPage } from './features/gateways/GatewayDetailPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { ServicesPage } from './features/services/ServicesPage'
+import { GlobalConfigurationPage } from './features/configuration/GlobalConfigurationPage'
 import { ServiceDetailPage } from './features/services/ServiceDetailPage'
 import { RoutesPage, RouteCreatePage, RouteDetailPage, RouteEditPage } from './features/routes/RoutesPage'
 import { useEnvironment } from './app/environment-context'
@@ -256,11 +257,12 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
         <Route path="/services" element={<ServicesPage />} />
         <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
         <Route path="/routes" element={<RoutesPage />} />
+        <Route path="/configuration" element={<GlobalConfigurationPage />} />
         <Route path="/routes/new" element={<RouteCreatePage />} />
         <Route path="/routes/:routeId/edit" element={<RouteEditPage />} />
         <Route path="/routes/:routeId" element={<RouteDetailPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
       </Routes>
       <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>

@@ -1,0 +1,264 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertCircle, Check, Clock3, Gauge, Globe2, Network, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { useEnvironment } from '../../app/environment-context'
+import { getGlobalConfiguration, updateGlobalConfiguration } from '../../api/global-configuration'
+import type { GlobalConfiguration, UpdateGlobalConfigurationRequest } from '../../api/global-configuration'
+
+interface ConfigurationDraft {
+  baseUrl: string
+  requestIdKey: string
+  downstreamScheme: string
+  timeout: string
+  rateLimit: { enableRateLimiting: boolean; httpStatusCode: string }
+  qoS: { timeoutValue: string; durationOfBreak: string }
+  httpHandler: { useProxy: boolean; expect100Continue: boolean; maxConnectionsPerServer: string }
+  serviceDiscovery: { provider: string; host: string; port: string; type: string; configurationText: string }
+}
+
+const blankDraft: ConfigurationDraft = {
+  baseUrl: '', requestIdKey: '', downstreamScheme: '', timeout: '',
+  rateLimit: { enableRateLimiting: false, httpStatusCode: '' },
+  qoS: { timeoutValue: '', durationOfBreak: '' },
+  httpHandler: { useProxy: true, expect100Continue: false, maxConnectionsPerServer: '' },
+  serviceDiscovery: { provider: '', host: '', port: '', type: '', configurationText: '' },
+}
+
+function toText(value: number | null | undefined) { return value == null ? '' : String(value) }
+function toNullableText(value: string) { const result = value.trim(); return result === '' ? null : result }
+function toNullableNumber(value: string) { const result = value.trim(); if (!result) return null; const number = Number(result); return Number.isFinite(number) ? number : null }
+
+function configurationToDraft(config: GlobalConfiguration): ConfigurationDraft {
+  return {
+    baseUrl: config.baseUrl ?? '',
+    requestIdKey: config.requestIdKey ?? '',
+    downstreamScheme: config.downstreamScheme ?? '',
+    timeout: toText(config.timeout),
+    rateLimit: {
+      enableRateLimiting: config.rateLimit?.enableRateLimiting ?? false,
+      httpStatusCode: config.rateLimit?.httpStatusCode ?? '',
+    },
+    qoS: {
+      timeoutValue: toText(config.qoS?.timeoutValue),
+      durationOfBreak: toText(config.qoS?.durationOfBreak),
+    },
+    httpHandler: {
+      useProxy: config.httpHandler?.useProxy ?? true,
+      expect100Continue: config.httpHandler?.expect100Continue ?? false,
+      maxConnectionsPerServer: toText(config.httpHandler?.maxConnectionsPerServer),
+    },
+    serviceDiscovery: {
+      provider: config.serviceDiscovery?.provider ?? '',
+      host: config.serviceDiscovery?.host ?? '',
+      port: toText(config.serviceDiscovery?.port),
+      type: config.serviceDiscovery?.type ?? '',
+      configurationText: Object.entries(config.serviceDiscovery?.configuration ?? {}).map(([key, value]) => `${key}: ${value}`).join('\n'),
+    },
+  }
+}
+
+function pairsFromText(value: string): Record<string, string> {
+  const pairs: Record<string, string> = {}
+  for (const line of value.split('\n')) {
+    const current = line.trim()
+    if (!current) continue
+    const separator = current.indexOf(':')
+    if (separator <= 0) continue
+    pairs[current.slice(0, separator).trim()] = current.slice(separator + 1).trim()
+  }
+  return pairs
+}
+
+function toRequest(draft: ConfigurationDraft, baseline: ConfigurationDraft): UpdateGlobalConfigurationRequest {
+  const qosChanged = JSON.stringify(draft.qoS) !== JSON.stringify(baseline.qoS)
+  return {
+    baseUrl: toNullableText(draft.baseUrl),
+    requestIdKey: toNullableText(draft.requestIdKey),
+    downstreamScheme: toNullableText(draft.downstreamScheme),
+    timeout: toNullableNumber(draft.timeout),
+    rateLimit: {
+      enableRateLimiting: draft.rateLimit.enableRateLimiting,
+      httpStatusCode: toNullableText(draft.rateLimit.httpStatusCode),
+    },
+    // The existing backend has legacy QoS values (for example 90000/30000)
+    // while its request DTO currently validates edited values in the 1..3600 range.
+    // Leave QoS untouched unless the operator explicitly changes that section.
+    qoS: qosChanged ? {
+      timeoutValue: Number(draft.qoS.timeoutValue),
+      durationOfBreak: Number(draft.qoS.durationOfBreak),
+    } : null,
+    httpHandler: {
+      useProxy: draft.httpHandler.useProxy,
+      expect100Continue: draft.httpHandler.expect100Continue,
+      maxConnectionsPerServer: toNullableNumber(draft.httpHandler.maxConnectionsPerServer),
+    },
+    serviceDiscovery: {
+      provider: toNullableText(draft.serviceDiscovery.provider),
+      host: toNullableText(draft.serviceDiscovery.host),
+      port: toNullableNumber(draft.serviceDiscovery.port),
+      type: toNullableText(draft.serviceDiscovery.type),
+      configuration: pairsFromText(draft.serviceDiscovery.configurationText),
+    },
+  }
+}
+
+function sameDraft(a: ConfigurationDraft, b: ConfigurationDraft) {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function validate(draft: ConfigurationDraft, baseline: ConfigurationDraft) {
+  const errors: Record<string, string> = {}
+  if (draft.baseUrl.trim() && !/^https?:\/\//i.test(draft.baseUrl.trim())) errors.baseUrl = 'Use a valid http:// or https:// URL.'
+  if (draft.downstreamScheme.trim() && !['http', 'https', 'grpc', 'grpcs'].includes(draft.downstreamScheme.trim().toLowerCase())) errors.downstreamScheme = 'Allowed values: http, https, grpc, grpcs.'
+  const timeout = draft.timeout.trim()
+  if (timeout && (!Number.isInteger(Number(timeout)) || Number(timeout) < 1 || Number(timeout) > 300000)) errors.timeout = 'Enter a whole number between 1 and 300,000 ms.'
+  if (draft.rateLimit.httpStatusCode.trim() && !/^\d{3}$/.test(draft.rateLimit.httpStatusCode.trim())) errors.httpStatusCode = 'Enter a three-digit HTTP status code.'
+  const qosChanged = JSON.stringify(draft.qoS) !== JSON.stringify(baseline.qoS)
+  if (qosChanged) {
+    for (const [key, label] of [['timeoutValue', 'Timeout value'], ['durationOfBreak', 'Duration of break']] as const) {
+      const value = draft.qoS[key].trim()
+      if (!Number.isInteger(Number(value)) || Number(value) < 1 || Number(value) > 3600) errors[key] = `${label}: backend accepts whole numbers from 1 to 3,600.`
+    }
+  }
+  const connections = draft.httpHandler.maxConnectionsPerServer.trim()
+  if (connections && (!Number.isInteger(Number(connections)) || Number(connections) < 1 || Number(connections) > 10000)) errors.maxConnectionsPerServer = 'Enter a whole number between 1 and 10,000.'
+  const port = draft.serviceDiscovery.port.trim()
+  if (port && (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535)) errors.port = 'Enter a port between 1 and 65,535.'
+  if (draft.serviceDiscovery.host.trim() && !draft.serviceDiscovery.provider.trim()) errors.discovery = 'A provider is required when a discovery host is configured.'
+  for (const line of draft.serviceDiscovery.configurationText.split('\n')) {
+    if (line.trim() && line.trim().indexOf(':') <= 0) { errors.configurationText = 'Use one key: value pair per line.'; break }
+  }
+  return errors
+}
+
+function timestamp(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
+function Field({ id, label, value, onChange, hint, error, type = 'text', placeholder }: {
+  id: string; label: string; value: string; onChange: (value: string) => void; hint?: string; error?: string; type?: string; placeholder?: string
+}) {
+  return <div className="gc-field">
+    <label htmlFor={id}>{label}</label>
+    <input id={id} type={type} value={value} placeholder={placeholder} onChange={event => onChange(event.target.value)} aria-invalid={Boolean(error)} />
+    {hint && <small>{hint}</small>}
+    {error && <span className="gc-field-error">{error}</span>}
+  </div>
+}
+
+function Toggle({ id, label, description, checked, onChange }: { id: string; label: string; description: string; checked: boolean; onChange: (value: boolean) => void }) {
+  return <label className="gc-toggle" htmlFor={id}>
+    <span><strong>{label}</strong><small>{description}</small></span>
+    <input id={id} type="checkbox" checked={checked} onChange={event => onChange(event.target.checked)} />
+    <i aria-hidden="true" />
+  </label>
+}
+
+function Section({ icon: Icon, eyebrow, title, description, children }: {
+  icon: typeof Globe2; eyebrow: string; title: string; description: string; children: React.ReactNode
+}) {
+  return <section className="gc-section">
+    <header className="gc-section-heading"><div className="gc-section-icon"><Icon size={18} /></div><div><span>{eyebrow}</span><h2>{title}</h2><p>{description}</p></div></header>
+    <div className="gc-section-body">{children}</div>
+  </section>
+}
+
+export function GlobalConfigurationPage() {
+  const { environment } = useEnvironment()
+  const queryClient = useQueryClient()
+  const queryKey = ['environment', environment, 'global-configuration'] as const
+  const configQuery = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => getGlobalConfiguration(signal),
+    enabled: Boolean(environment),
+  })
+  const saveMutation = useMutation({
+    mutationFn: updateGlobalConfiguration,
+    onSuccess: async response => {
+      queryClient.setQueryData(queryKey, response)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }),
+        queryClient.invalidateQueries({ queryKey }),
+      ])
+    },
+  })
+  const [baseline, setBaseline] = useState<ConfigurationDraft | null>(null)
+  const [draft, setDraft] = useState<ConfigurationDraft>(blankDraft)
+  const [savedAt, setSavedAt] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!configQuery.data) return
+    const next = configurationToDraft(configQuery.data)
+    setBaseline(next)
+    setDraft(next)
+  }, [configQuery.data])
+
+  const errors = useMemo(() => baseline ? validate(draft, baseline) : {}, [draft, baseline])
+  const dirty = Boolean(baseline && !sameDraft(draft, baseline))
+  const hasErrors = Object.keys(errors).length > 0
+
+  if (!environment) return <div className="page-content gc-page"><div className="page-heading"><div><div className="eyebrow">GATEWAY MANAGEMENT / ENVIRONMENT</div><h1>Global Configuration</h1><p>Select an Environment in Settings to manage its Ocelot configuration.</p></div></div><div className="gc-empty"><Globe2 size={22} /><strong>No active Environment</strong><span>Choose an Environment from Settings before loading global configuration.</span></div></div>
+  if (configQuery.isPending) return <div className="page-content gc-page"><div className="page-heading"><div><div className="eyebrow">GATEWAY MANAGEMENT / ENVIRONMENT</div><h1>Global Configuration</h1><p>Environment-wide Ocelot configuration shared by all Gateway Nodes.</p></div></div><div className="gc-loading">Loading global configuration…</div></div>
+  if (configQuery.isError || !configQuery.data || !baseline) return <div className="page-content gc-page"><div className="page-heading"><div><div className="eyebrow">GATEWAY MANAGEMENT / ENVIRONMENT</div><h1>Global Configuration</h1><p>Environment-wide Ocelot configuration shared by all Gateway Nodes.</p></div></div><div className="gc-error" role="alert"><AlertCircle size={19} /><div><strong>Could not load global configuration</strong><p>{configQuery.error instanceof Error ? configQuery.error.message : 'The API did not return a configuration document.'}</p></div><button className="gc-button gc-button--secondary" onClick={() => void configQuery.refetch()}>Retry</button></div></div>
+
+  const config = configQuery.data
+  const update = <T extends keyof ConfigurationDraft>(key: T, value: ConfigurationDraft[T]) => setDraft(current => ({ ...current, [key]: value }))
+  const updateNested = <T extends 'rateLimit' | 'qoS' | 'httpHandler' | 'serviceDiscovery'>(key: T, value: ConfigurationDraft[T]) => setDraft(current => ({ ...current, [key]: value }))
+
+  return <div className="page-content gc-page">
+    <div className="page-heading">
+      <div><div className="eyebrow">GATEWAY MANAGEMENT / ENVIRONMENT</div><h1>Global Configuration</h1><p>One Environment-wide Ocelot configuration document shared by every Gateway Node.</p></div>
+      <div className="gc-heading-status"><span className={config.isDraft ? 'gc-state gc-state--draft' : 'gc-state gc-state--clean'}>{config.isDraft ? 'Draft changes' : 'Captured by Snapshot'}</span><small>Updated {timestamp(config.updatedAt)}</small></div>
+    </div>
+
+    <div className="gc-notice"><ShieldCheck size={18} /><div><strong>Shared Environment configuration</strong><p>These settings apply to all Gateway Nodes in this Environment. Saving records desired configuration; it does not change the configuration currently executed by Gateway Nodes. A new Snapshot and Publication are required to deliver the change.</p></div></div>
+
+    <form onSubmit={event => { event.preventDefault(); if (!hasErrors && dirty && baseline) saveMutation.mutate(toRequest(draft, baseline), { onSuccess: response => { const next = configurationToDraft(response); setBaseline(next); setDraft(next); setSavedAt(response.updatedAt) } }) }}>
+      <Section icon={Globe2} eyebrow="01 / CORE" title="Core request settings" description="Base address, request identification and default downstream transport.">
+        <div className="gc-grid">
+          <Field id="gc-base-url" label="Base URL" value={draft.baseUrl} onChange={value => update('baseUrl', value)} error={errors.baseUrl} hint="Base address associated with the Gateway configuration." placeholder="https://api.example.com" />
+          <Field id="gc-scheme" label="Downstream scheme" value={draft.downstreamScheme} onChange={value => update('downstreamScheme', value)} error={errors.downstreamScheme} hint="Accepted by the API: http, https, grpc, grpcs." placeholder="http" />
+          <Field id="gc-request-id" label="Request ID header" value={draft.requestIdKey} onChange={value => update('requestIdKey', value)} hint="Header used to read and propagate request identifiers." placeholder="X-Request-Id" />
+          <Field id="gc-timeout" label="Global timeout (milliseconds)" type="number" value={draft.timeout} onChange={value => update('timeout', value)} error={errors.timeout} hint="Optional. Leave blank to keep the timeout unset." placeholder="90000" />
+        </div>
+      </Section>
+
+      <Section icon={Gauge} eyebrow="02 / TRAFFIC POLICY" title="Rate limiting" description="Configure the response returned when request rate limits are exceeded.">
+        <div className="gc-grid">
+          <Toggle id="gc-rate-enabled" label="Enable rate limiting" description="Apply rate-limit behavior to the Gateway configuration." checked={draft.rateLimit.enableRateLimiting} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, enableRateLimiting: value })} />
+          <Field id="gc-rate-status" label="HTTP status code" value={draft.rateLimit.httpStatusCode} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, httpStatusCode: value })} error={errors.httpStatusCode} hint="Three digits, for example 429." placeholder="429" />
+        </div>
+      </Section>
+
+      <Section icon={Clock3} eyebrow="03 / RESILIENCE" title="Quality of Service" description="Timeout and circuit-break duration used by the QoS policy.">
+        <div className="gc-grid">
+          <Field id="gc-qos-timeout" label="Timeout value" type="number" value={draft.qoS.timeoutValue} onChange={value => updateNested('qoS', { ...draft.qoS, timeoutValue: value })} error={errors.timeoutValue} hint="When edited, the current API validator accepts 1–3,600." />
+          <Field id="gc-qos-break" label="Duration of break" type="number" value={draft.qoS.durationOfBreak} onChange={value => updateNested('qoS', { ...draft.qoS, durationOfBreak: value })} error={errors.durationOfBreak} hint="When edited, the current API validator accepts 1–3,600." />
+        </div>
+      </Section>
+
+      <Section icon={SlidersHorizontal} eyebrow="04 / HTTP TRANSPORT" title="HTTP handler" description="Configure the downstream HTTP client used by the Gateway.">
+        <div className="gc-grid">
+          <Toggle id="gc-use-proxy" label="Use proxy" description="Allow the HTTP handler to use the configured proxy." checked={draft.httpHandler.useProxy} onChange={value => updateNested('httpHandler', { ...draft.httpHandler, useProxy: value })} />
+          <Toggle id="gc-expect-continue" label="Expect 100-continue" description="Enable the HTTP 100-continue handshake." checked={draft.httpHandler.expect100Continue} onChange={value => updateNested('httpHandler', { ...draft.httpHandler, expect100Continue: value })} />
+          <Field id="gc-max-connections" label="Max connections per server" type="number" value={draft.httpHandler.maxConnectionsPerServer} onChange={value => updateNested('httpHandler', { ...draft.httpHandler, maxConnectionsPerServer: value })} error={errors.maxConnectionsPerServer} hint="Optional. Allowed range: 1–10,000." placeholder="Default" />
+        </div>
+      </Section>
+
+      <Section icon={Network} eyebrow="05 / DISCOVERY" title="Service discovery" description="Optional provider settings. Leave the provider empty when discovery is not used.">
+        <div className="gc-grid">
+          <Field id="gc-provider" label="Provider" value={draft.serviceDiscovery.provider} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, provider: value })} hint="For example Consul or Eureka." />
+          <Field id="gc-discovery-type" label="Discovery type" value={draft.serviceDiscovery.type} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, type: value })} />
+          <Field id="gc-discovery-host" label="Host" value={draft.serviceDiscovery.host} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, host: value })} error={errors.discovery} />
+          <Field id="gc-discovery-port" label="Port" type="number" value={draft.serviceDiscovery.port} onChange={value => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, port: value })} error={errors.port} hint="Optional. Range: 1–65,535." />
+        </div>
+        <div className="gc-textarea-field"><label htmlFor="gc-discovery-configuration">Provider configuration</label><textarea id="gc-discovery-configuration" rows={5} value={draft.serviceDiscovery.configurationText} onChange={event => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, configurationText: event.target.value })} placeholder={'PollingInterval: 5000\nNamespace: Production'} aria-invalid={Boolean(errors.configurationText)} /><small>Enter one key: value pair per line. The first colon separates the key and value.</small>{errors.configurationText && <span className="gc-field-error">{errors.configurationText}</span>}</div>
+      </Section>
+
+      {saveMutation.error && <div className="gc-error gc-error--inline" role="alert"><AlertCircle size={17} /><div><strong>Configuration was not saved</strong><p>{saveMutation.error instanceof Error ? saveMutation.error.message : 'The API rejected the update.'}</p></div></div>}
+      {savedAt && <div className="gc-success" role="status"><Check size={16} />Saved successfully at {timestamp(savedAt)}. The Environment now has updated desired configuration pending Snapshot capture.</div>}
+      <div className="gc-savebar"><div><strong>{dirty ? 'Unsaved form changes' : config.isDraft ? 'Saved changes are waiting for a Snapshot' : 'Configuration is up to date'}</strong><small>{dirty ? 'Save your edits to persist them as desired configuration.' : config.isDraft ? 'This document is marked Draft by the backend.' : `Last updated ${timestamp(config.updatedAt)}`}</small></div><div><button type="button" className="gc-button gc-button--secondary" disabled={!dirty || saveMutation.isPending} onClick={() => { setDraft(baseline); saveMutation.reset(); setSavedAt(null) }}><RotateCcw size={14} />Reset</button><button type="submit" className="gc-button gc-button--primary" disabled={!dirty || hasErrors || saveMutation.isPending}><Save size={14} />{saveMutation.isPending ? 'Saving…' : 'Save configuration'}</button></div></div>
+    </form>
+  </div>
+}
