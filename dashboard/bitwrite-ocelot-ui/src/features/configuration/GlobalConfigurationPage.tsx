@@ -238,7 +238,16 @@ export function GlobalConfigurationPage() {
       <Section icon={Globe2} eyebrow="01 / CORE" title="Core request settings" description="Base address, request identification and default downstream transport.">
         <div className="gc-grid">
           <Field id="gc-base-url" label="Base URL" value={draft.baseUrl} onChange={value => update('baseUrl', value)} error={errors.baseUrl} hint="Base address associated with the Gateway configuration." help="The public base address of this Gateway. Ocelot uses it when generating URLs for features that need an absolute Gateway address. Enter the scheme and host, for example https://gateway.example.com; this is not a downstream service address." placeholder="https://api.example.com" />
-          <Field id="gc-scheme" label="Downstream scheme" value={draft.downstreamScheme} onChange={value => update('downstreamScheme', value)} error={errors.downstreamScheme} hint="Accepted by the API: http, https, grpc, grpcs." help="Default protocol used when forwarding requests to downstream services whose route configuration does not specify a scheme. Choose http or https for HTTP services, or grpc or grpcs for gRPC services." placeholder="http" />
+          <div className="gc-field gc-scheme-field">
+            <div className="gc-field-label-row"><label id="gc-scheme-label">Downstream scheme</label><span className="gc-help-wrap"><button className="gc-help-trigger" type="button" aria-label="Help: Downstream scheme"><HelpCircle size={14} /></button><span className="gc-help-tooltip" role="tooltip">Default protocol used when forwarding requests to downstream services whose route configuration does not specify a scheme. Choose HTTP or HTTPS for HTTP services, or gRPC or gRPCS for gRPC services.</span></span></div>
+            <div className="gc-scheme-picker" role="group" aria-labelledby="gc-scheme-label">
+              {['http', 'https', 'grpc', 'grpcs'].map(scheme => <button key={scheme} type="button" className={`gc-scheme-option ${draft.downstreamScheme.toLowerCase() === scheme ? 'is-selected' : ''}`} aria-pressed={draft.downstreamScheme.toLowerCase() === scheme} onClick={() => update('downstreamScheme', scheme)}>
+                <span className="gc-scheme-indicator" />{scheme.toUpperCase()}
+              </button>)}
+            </div>
+            <small>Default protocol for downstream services. Accepted values: http, https, grpc and grpcs.</small>
+            {errors.downstreamScheme && <span className="gc-field-error">{errors.downstreamScheme}</span>}
+          </div>
           <Field id="gc-request-id" label="Request ID header" value={draft.requestIdKey} onChange={value => update('requestIdKey', value)} hint="Header used to read and propagate request identifiers." help="The HTTP header name Ocelot uses for the request identifier. This helps correlate a request across the Gateway and downstream services. A common value is X-Request-Id." placeholder="X-Request-Id" />
           <Field id="gc-timeout" label="Global timeout (milliseconds)" type="number" value={draft.timeout} onChange={value => update('timeout', value)} error={errors.timeout} hint="Optional. Blank preserves the current value; the current API does not expose a clear operation for an existing timeout." help="The default request timeout in milliseconds. For example, 90000 means 90 seconds. It is a default for routes that do not define their own timeout. Leaving this blank keeps the existing value; it does not clear it." placeholder="90000" />
         </div>
