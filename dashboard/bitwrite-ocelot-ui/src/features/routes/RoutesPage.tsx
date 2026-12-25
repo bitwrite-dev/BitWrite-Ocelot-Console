@@ -160,10 +160,6 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
         </div>
         <div className="route-editor-header-actions">
           <span className="route-editor-unsaved"><i /> {isEdit ? 'Editing configuration' : 'New configuration'}</span>
-          <button type="button" className="service-button service-button--secondary" onClick={onClose} disabled={pending || validating}>Cancel</button>
-          <button form="route-editor-form" type="submit" className="service-button service-button--primary" disabled={pending || validating}>
-            {validating ? 'Validating…' : pending ? 'Saving…' : isEdit ? 'Save changes' : 'Create route'} <ArrowRight size={15}/>
-          </button>
         </div>
       </header>
 
@@ -270,7 +266,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
             {(localError || error) && <p className="route-editor-feedback-error"><AlertCircle size={16}/>{localError || error}</p>}
             {validationResult?.warnings.map((warning,index)=><p className="route-editor-feedback-warning" key={index}><AlertCircle size={15}/>{warning.message}</p>)}
           </div>}
-          <div className="route-editor-footer"><button type="button" className="service-button service-button--secondary" onClick={onClose} disabled={pending || validating}>Cancel</button><button type="submit" className="service-button service-button--primary" disabled={pending || validating}>{validating?'Validating…':pending?'Saving…':isEdit?'Save changes':'Create route'} <Check size={15}/></button></div>
+          
         </div>
 
         <aside className="route-editor-aside">
@@ -290,6 +286,15 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
           </div>
           <div className="route-editor-aside-note"><ShieldCheck size={17}/><p>Only fields supported by the current Route API are included in this editor. The API validates the configuration before it is saved.</p></div>
         </aside>
+        <div className="gc-savebar route-editor-savebar">
+          <div><strong>Save Route as Draft</strong><small>Save this configuration as a Draft. It will not affect running Gateway Nodes until a Snapshot is published.</small></div>
+          <div>
+            <button type="button" className="gc-button gc-button--secondary" onClick={onClose} disabled={pending || validating}>Cancel</button>
+            <button type="submit" className="gc-button gc-button--primary" disabled={pending || validating}>
+              {validating ? 'Validating…' : pending ? 'Saving…' : 'Save to draft'} <Check size={14}/>
+            </button>
+          </div>
+        </div>
       </form>
     </section>
   </div>
