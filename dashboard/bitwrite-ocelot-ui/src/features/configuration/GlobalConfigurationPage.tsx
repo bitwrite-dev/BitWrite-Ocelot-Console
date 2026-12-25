@@ -283,9 +283,17 @@ export function GlobalConfigurationPage() {
           GlobalConfiguration: {
             BaseUrl: draft.baseUrl.trim() || 'http://localhost:5000',
             RequestIdKey: draft.requestIdKey.trim() || 'X-Request-Id',
+            ...((config.rateLimit || (baseline && JSON.stringify(draft.rateLimit) !== JSON.stringify(baseline.rateLimit))) ? {
+              RateLimitOptions: {
+                DisableRateLimitHeaders: draft.rateLimit.disableRateLimitHeaders,
+                QuotaExceededMessage: draft.rateLimit.quotaExceededMessage || null,
+                HttpStatusCode: Number(draft.rateLimit.httpStatusCode || 429),
+                ClientIdHeader: draft.rateLimit.clientIdHeader || 'ClientId',
+              },
+            } : {}),
           },
         }}
-        note={<p>This preview reflects the <code>GlobalConfiguration</code> object currently emitted by the backend ConfigurationBuilder. Other management settings on this page are not represented in this Ocelot section by the current builder.</p>}
+        note={<p>This preview reflects the <code>GlobalConfiguration</code> object currently emitted by the backend ConfigurationBuilder. QoS, HTTP handler and service-discovery fields are management settings that the current Ocelot ConfigurationBuilder does not emit into this object.</p>}
       />
 
       {saveMutation.error && <div className="gc-error gc-error--inline" role="alert"><AlertCircle size={17} /><div><strong>Configuration was not saved</strong><p>{saveMutation.error instanceof Error ? saveMutation.error.message : 'The API rejected the update.'}</p></div></div>}

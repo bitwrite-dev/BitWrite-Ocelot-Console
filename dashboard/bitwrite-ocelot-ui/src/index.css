@@ -1494,18 +1494,3 @@ body { background: var(--canvas); color: var(--text-primary); }
     min-height: 64px;
   }
 }
-
-
-/* Shared Ocelot JSON preview used by Route and Global Configuration editors. */
-.ocelot-json-preview { min-width: 0; overflow: hidden; }
-.ocelot-json-preview > pre { margin: 0; overflow: auto; padding: 20px 22px 22px; color: #d7e4ff; font: 12px/1.85 'JetBrains Mono', ui-monospace, monospace; white-space: pre; tab-size: 2; }
-.ocelot-json-preview .route-editor-code-line { display: block; min-height: 1.85em; }
-.ocelot-json-preview .route-editor-json-key { color: #82b4ff; }
-.ocelot-json-preview .route-editor-json-string { color: #70e1d0; }
-.ocelot-json-preview .route-editor-json-number { color: #f7c66a; }
-.ocelot-json-preview .route-editor-json-literal { color: #d69cff; }
-.ocelot-json-preview-note { padding: 12px 18px; border-top: 1px solid rgba(148, 174, 220, .16); color: #aebfda; font-size: 11px; line-height: 1.6; }
-.ocelot-json-preview-note p { margin: 0; }
-.ocelot-json-preview-note code { color: #8fc5ff; font-family: 'JetBrains Mono', ui-monospace, monospace; }
-.gc-ocelot-preview { margin: 22px 0 18px; }
-.gc-ocelot-preview .route-editor-code-header { display: flex; justify-content: space-between; align-items: center; }

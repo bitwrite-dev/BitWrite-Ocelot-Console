@@ -303,7 +303,24 @@ public class ConfigurationBuilder
         return new OcelotGlobalConfiguration
         {
             BaseUrl = globalContributions?.BaseUrl ?? globalConfig.BaseUrl ?? "http://localhost:5000",
-            RequestIdKey = globalContributions?.RequestIdKey ?? globalConfig.RequestIdKey ?? "X-Request-Id"
+            RequestIdKey = globalContributions?.RequestIdKey ?? globalConfig.RequestIdKey ?? "X-Request-Id",
+            RateLimitOptions = BuildGlobalRateLimitOptions(globalConfig.RateLimit)
+        };
+    }
+
+    private static OcelotGlobalRateLimitOptions? BuildGlobalRateLimitOptions(DomainRateLimitConfig? rateLimit)
+    {
+        if (rateLimit is null)
+        {
+            return null;
+        }
+
+        return new OcelotGlobalRateLimitOptions
+        {
+            DisableRateLimitHeaders = rateLimit.DisableRateLimitHeaders,
+            QuotaExceededMessage = rateLimit.QuotaExceededMessage,
+            HttpStatusCode = rateLimit.HttpStatusCode ?? 429,
+            ClientIdHeader = rateLimit.ClientIdHeader ?? "ClientId"
         };
     }
 }
@@ -415,6 +432,15 @@ public class OcelotGlobalConfiguration
 {
     public string BaseUrl { get; init; } = "http://localhost:5000";
     public string RequestIdKey { get; init; } = "X-Request-Id";
+    public OcelotGlobalRateLimitOptions? RateLimitOptions { get; init; }
+}
+
+public class OcelotGlobalRateLimitOptions
+{
+    public bool DisableRateLimitHeaders { get; init; }
+    public string? QuotaExceededMessage { get; init; }
+    public int HttpStatusCode { get; init; } = 429;
+    public string ClientIdHeader { get; init; } = "ClientId";
 }
 
 public class OcelotHostAndPort
