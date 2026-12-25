@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Check, Clock3, Gauge, Globe2, HelpCircle, Network, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useEnvironment } from '../../app/environment-context'
+import { OcelotJsonPreview } from '../../components/OcelotJsonPreview'
 import { getGlobalConfiguration, updateGlobalConfiguration } from '../../api/global-configuration'
 import type { GlobalConfiguration, UpdateGlobalConfigurationRequest } from '../../api/global-configuration'
 
@@ -275,6 +276,17 @@ export function GlobalConfigurationPage() {
         </div>
         <div className="gc-textarea-field"><label htmlFor="gc-discovery-configuration">Provider configuration</label><textarea id="gc-discovery-configuration" rows={5} value={draft.serviceDiscovery.configurationText} onChange={event => updateNested('serviceDiscovery', { ...draft.serviceDiscovery, configurationText: event.target.value })} placeholder={'PollingInterval: 5000\nNamespace: Production'} aria-invalid={Boolean(errors.configurationText)} /><small>Enter one key: value pair per line. The first colon separates the key and value.</small>{errors.configurationText && <span className="gc-field-error">{errors.configurationText}</span>}</div>
       </Section>
+
+      <OcelotJsonPreview
+        className="gc-ocelot-preview"
+        value={{
+          GlobalConfiguration: {
+            BaseUrl: draft.baseUrl.trim() || 'http://localhost:5000',
+            RequestIdKey: draft.requestIdKey.trim() || 'X-Request-Id',
+          },
+        }}
+        note={<p>This preview reflects the <code>GlobalConfiguration</code> object currently emitted by the backend ConfigurationBuilder. Other management settings on this page are not represented in this Ocelot section by the current builder.</p>}
+      />
 
       {saveMutation.error && <div className="gc-error gc-error--inline" role="alert"><AlertCircle size={17} /><div><strong>Configuration was not saved</strong><p>{saveMutation.error instanceof Error ? saveMutation.error.message : 'The API rejected the update.'}</p></div></div>}
       {savedAt && <div className="gc-success" role="status"><Check size={16} />Saved successfully at {timestamp(savedAt)}. The Environment now has updated desired configuration pending Snapshot capture.</div>}

@@ -9,6 +9,7 @@ import {
 
 import { createRoute, deleteRoute, getEffectiveRoute, getRoute, getRoutePreview, getRoutes, setRouteEnabled, updateRoute, validateRoute } from '../../api/routes'
 import { formatOcelotJson, toCreateRequest } from './route-model'
+import { OcelotJsonPreview } from '../../components/OcelotJsonPreview'
 import type { RouteRecord, RouteWriteRequest, RouteValidationResponse } from '../../api/routes'
 import { getServices } from '../../api/services'
 import { environmentQueryKeys } from '../../api/query-keys'
@@ -17,22 +18,6 @@ import { useEnvironment } from '../../app/environment-context'
 const PAGE_SIZE = 10
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', '*']
 
-function jsonLineTokens(line: string) {
-  const tokens: { text: string; kind: 'key' | 'string' | 'number' | 'literal' | null }[] = []
-  const pattern = /"(?:\\.|[^"\\])*"(?=\\s*:)|"(?:\\.|[^"\\])*"|\\b(?:true|false|null)\\b|-?\\d+(?:\\.\\d+)?/g
-  let cursor = 0
-  for (const match of line.matchAll(pattern)) {
-    const index = match.index ?? 0
-    if (index > cursor) tokens.push({ text: line.slice(cursor, index), kind: null })
-    const value = match[0]
-    const isKey = value.startsWith('"') && /^\\s*:/.test(line.slice(index + value.length))
-    const kind = isKey ? 'key' : value.startsWith('"') ? 'string' : /^(true|false|null)$/.test(value) ? 'literal' : 'number'
-    tokens.push({ text: value, kind })
-    cursor = index + value.length
-  }
-  if (cursor < line.length) tokens.push({ text: line.slice(cursor), kind: null })
-  return tokens
-}
 
 function dateLabel(value: string | null | undefined) {
   if (!value) return '—'
@@ -364,19 +349,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
             <div className="route-editor-summary-row"><span>Downstream targets</span><strong>{targets.length}</strong></div>
             <div className="route-editor-target-preview">{routeJson.downstream.map((target,index)=><div key={index}><span>{String(index+1).padStart(2,'0')}</span><code>{target}</code></div>)}</div>
           </div>
-          <div className="route-editor-code-preview">
-            <div className="route-editor-code-header">
-              <span>DRAFT PREVIEW</span>
-              <span>ocelot.json</span>
-            </div>
-            <pre>{JSON.stringify(ocelotRoutePreview, null, 2).split('\\n').map((line, lineIndex) => (
-              <span className="route-editor-code-line" key={lineIndex}>
-                {jsonLineTokens(line).map((token, tokenIndex) => (
-                  <span className={token.kind ? `route-editor-json-${token.kind}` : undefined} key={tokenIndex}>{token.text}</span>
-                ))}
-              </span>
-            ))}</pre>
-          </div>
+          <OcelotJsonPreview value={ocelotRoutePreview} />
           <div className="route-editor-aside-note"><ShieldCheck size={17}/><p>This preview shows the native Ocelot route configuration. Plugin contributions are resolved by the backend when the Draft and Snapshot are built.</p></div>
         </aside>
         <div className="gc-savebar route-editor-savebar">
