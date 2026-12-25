@@ -9,6 +9,7 @@ import { useAuth } from './app/auth-context'
 import { GatewaysPage } from './features/gateways/GatewaysPage'
 import { GatewayDetailPage } from './features/gateways/GatewayDetailPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { GlobalConfigurationPage } from './features/configuration/GlobalConfigurationPage'
 import { ServicesPage } from './features/services/ServicesPage'
 import { ServiceDetailPage } from './features/services/ServiceDetailPage'
 import { RoutesPage, RouteCreatePage, RouteDetailPage, RouteEditPage } from './features/routes/RoutesPage'
@@ -260,6 +261,7 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
         <Route path="/routes/:routeId/edit" element={<RouteEditPage />} />
         <Route path="/routes/:routeId" element={<RouteDetailPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/configuration" element={<GlobalConfigurationPage />} />
         {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
       </Routes>
