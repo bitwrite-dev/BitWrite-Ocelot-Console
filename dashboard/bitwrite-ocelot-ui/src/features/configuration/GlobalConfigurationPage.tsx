@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Check, Clock3, Gauge, Globe2, Network, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useEnvironment } from '../../app/environment-context'
@@ -165,7 +166,7 @@ function Toggle({ id, label, description, checked, onChange }: { id: string; lab
 }
 
 function Section({ icon: Icon, eyebrow, title, description, children }: {
-  icon: typeof Globe2; eyebrow: string; title: string; description: string; children: React.ReactNode
+  icon: typeof Globe2; eyebrow: string; title: string; description: string; children: ReactNode
 }) {
   return <section className="gc-section">
     <header className="gc-section-heading"><div className="gc-section-icon"><Icon size={18} /></div><div><span>{eyebrow}</span><h2>{title}</h2><p>{description}</p></div></header>

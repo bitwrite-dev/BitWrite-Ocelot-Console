@@ -260,7 +260,7 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
         <Route path="/routes/:routeId/edit" element={<RouteEditPage />} />
         <Route path="/routes/:routeId" element={<RouteDetailPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
       </Routes>
       <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>
