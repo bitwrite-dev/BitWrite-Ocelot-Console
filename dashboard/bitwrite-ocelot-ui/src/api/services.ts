@@ -62,21 +62,21 @@ export interface ServicePageParams {
 
 export function getServices({ page, pageSize }: ServicePageParams, signal?: AbortSignal) {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
-  return apiRequest<ServiceListResponse>(\`/api/v1/services?\${params.toString()}\`, {
+  return apiRequest<ServiceListResponse>(`/api/v1/services?${params.toString()}`, {
     signal,
     environmentScoped: true,
   })
 }
 
 export function getService(serviceId: string, signal?: AbortSignal) {
-  return apiRequest<ServiceRecord>(\`/api/v1/services/\${encodeURIComponent(serviceId)}\`, {
+  return apiRequest<ServiceRecord>(`/api/v1/services/${encodeURIComponent(serviceId)}`, {
     signal,
     environmentScoped: true,
   })
 }
 
 export function getServiceRoutes(serviceId: string, signal?: AbortSignal) {
-  return apiRequest<ServiceRoutesResponse>(\`/api/v1/services/\${encodeURIComponent(serviceId)}/routes\`, {
+  return apiRequest<ServiceRoutesResponse>(`/api/v1/services/${encodeURIComponent(serviceId)}/routes`, {
     signal,
     environmentScoped: true,
   })
@@ -91,7 +91,7 @@ export function createService(request: CreateServiceRequest) {
 }
 
 export function updateService(serviceId: string, request: UpdateServiceRequest) {
-  return apiRequest<ServiceRecord>(\`/api/v1/services/\${encodeURIComponent(serviceId)}\`, {
+  return apiRequest<ServiceRecord>(`/api/v1/services/${encodeURIComponent(serviceId)}`, {
     method: 'PUT',
     environmentScoped: true,
     body: JSON.stringify(request),
@@ -99,7 +99,7 @@ export function updateService(serviceId: string, request: UpdateServiceRequest) 
 }
 
 export function deleteService(serviceId: string) {
-  return apiRequest<void>(\`/api/v1/services/\${encodeURIComponent(serviceId)}\`, {
+  return apiRequest<void>(`/api/v1/services/${encodeURIComponent(serviceId)}`, {
     method: 'DELETE',
     environmentScoped: true,
   })

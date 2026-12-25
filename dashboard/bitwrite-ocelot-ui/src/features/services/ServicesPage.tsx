@@ -23,7 +23,7 @@ function dateLabel(value: string | null | undefined): string {
 
 function ServiceState({ draft }: { draft: boolean }) {
   return (
-    <span className={\`service-state-pill \${draft ? 'service-state-pill--draft' : 'service-state-pill--captured'}\`}>
+    <span className={`service-state-pill ${draft ? 'service-state-pill--draft' : 'service-state-pill--captured'}`}>
       <i />{draft ? 'Draft changes' : 'Captured'}
     </span>
   )
@@ -73,15 +73,15 @@ function ServiceFormDialog({
       const port = Number(endpoint.port)
       const weight = Number(endpoint.weight)
       if (!endpoint.host.trim()) {
-        setValidation(\`Endpoint \${index + 1}: host is required.\`)
+        setValidation(`Endpoint ${index + 1}: host is required.`)
         return
       }
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        setValidation(\`Endpoint \${index + 1}: port must be between 1 and 65535.\`)
+        setValidation(`Endpoint ${index + 1}: port must be between 1 and 65535.`)
         return
       }
       if (!Number.isInteger(weight) || weight < 1 || weight > 1000) {
-        setValidation(\`Endpoint \${index + 1}: weight must be between 1 and 1000.\`)
+        setValidation(`Endpoint ${index + 1}: weight must be between 1 and 1000.`)
         return
       }
       const identity = `${endpoint.host.trim().toLowerCase()}:${port}`
@@ -128,7 +128,7 @@ function ServiceFormDialog({
                 <label className="service-field service-endpoint-host"><span>Host</span><input required maxLength={200} value={endpoint.host} onChange={event => updateEndpoint(index, 'host', event.target.value)} placeholder="api.internal.local" /></label>
                 <label className="service-field service-endpoint-port"><span>Port</span><input required inputMode="numeric" type="number" min={1} max={65535} value={endpoint.port} onChange={event => updateEndpoint(index, 'port', event.target.value)} placeholder="8080" /></label>
                 <label className="service-field service-endpoint-weight"><span>Weight</span><input required inputMode="numeric" type="number" min={1} max={1000} value={endpoint.weight} onChange={event => updateEndpoint(index, 'weight', event.target.value)} /></label>
-                <button className="service-icon-button service-endpoint-remove" type="button" aria-label={\`Remove endpoint \${index + 1}\`} onClick={() => setEndpoints(current => current.filter((_, item) => item !== index))}><X size={16} /></button>
+                <button className="service-icon-button service-endpoint-remove" type="button" aria-label={`Remove endpoint ${index + 1}`} onClick={() => setEndpoints(current => current.filter((_, item) => item !== index))}><X size={16} /></button>
               </div>
             ))}
           </div>
@@ -174,7 +174,7 @@ export function ServicesPage() {
   const visibleRange = useMemo(() => {
     if (!result || result.totalCount === 0) return '0'
     const first = (result.page - 1) * result.pageSize + 1
-    return \`\${first}–\${first + result.services.length - 1}\`
+    return `${first}–${first + result.services.length - 1}`
   }, [result])
 
   return (
@@ -191,7 +191,7 @@ export function ServicesPage() {
         <div className="service-summary-icon"><Boxes size={18} /></div>
         <div className="service-summary-copy"><strong>{result ? result.totalCount.toLocaleString() : '—'} Services</strong><span>Environment service registry</span></div>
         <div className="service-summary-divider" />
-        <div className="service-summary-meta"><span>Showing</span><strong>{visibleRange}{result ? \` of \${result.totalCount.toLocaleString()}\` : ''}</strong></div>
+        <div className="service-summary-meta"><span>Showing</span><strong>{visibleRange}{result ? ` of ${result.totalCount.toLocaleString()}` : ''}</strong></div>
         <div className="service-summary-meta service-summary-meta--right"><span>Page</span><strong>{result?.page ?? page} / {totalPages}</strong></div>
       </section>
 
@@ -212,12 +212,12 @@ export function ServicesPage() {
                 <thead><tr><th scope="col">Service</th><th scope="col">Downstream endpoints</th><th scope="col">Configuration</th><th scope="col">Created</th><th scope="col">Last updated</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>{result?.services.map(service => (
                   <tr key={service.id}>
-                    <td><div className="service-name-cell"><span className="service-row-icon"><Server size={16} /></span><span className="service-name-copy"><Link to={\`/services/\${encodeURIComponent(service.id)}\`}><strong>{service.name}</strong></Link><span>{service.description || 'No description provided'}</span><code>{service.id}</code></span></div></td>
-                    <td><div className="service-endpoint-count"><strong>{service.downstreamTargets.length}</strong><span>{service.downstreamTargets.length === 1 ? 'endpoint' : 'endpoints'}</span></div>{service.downstreamTargets.length > 0 && <div className="service-endpoint-preview">{service.downstreamTargets.slice(0, 2).map(endpoint => <code key={\`\${endpoint.host}:\${endpoint.port}\`}>{endpoint.host}:{endpoint.port}</code>)}{service.downstreamTargets.length > 2 && <span>+{service.downstreamTargets.length - 2} more</span>}</div>}</td>
+                    <td><div className="service-name-cell"><span className="service-row-icon"><Server size={16} /></span><span className="service-name-copy"><Link to={`/services/${encodeURIComponent(service.id)}`}><strong>{service.name}</strong></Link><span>{service.description || 'No description provided'}</span><code>{service.id}</code></span></div></td>
+                    <td><div className="service-endpoint-count"><strong>{service.downstreamTargets.length}</strong><span>{service.downstreamTargets.length === 1 ? 'endpoint' : 'endpoints'}</span></div>{service.downstreamTargets.length > 0 && <div className="service-endpoint-preview">{service.downstreamTargets.slice(0, 2).map(endpoint => <code key={`${endpoint.host}:${endpoint.port}`}>{endpoint.host}:{endpoint.port}</code>)}{service.downstreamTargets.length > 2 && <span>+{service.downstreamTargets.length - 2} more</span>}</div>}</td>
                     <td><ServiceState draft={service.isDraft} /></td>
                     <td><span className="service-date">{dateLabel(service.createdAt)}</span></td>
                     <td><span className="service-date">{dateLabel(service.updatedAt)}</span></td>
-                    <td><Link className="service-row-action" to={\`/services/\${encodeURIComponent(service.id)}\`}>View <ArrowRight size={14} /></Link></td>
+                    <td><Link className="service-row-action" to={`/services/${encodeURIComponent(service.id)}`}>View <ArrowRight size={14} /></Link></td>
                   </tr>
                 ))}</tbody>
               </table>

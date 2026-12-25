@@ -20,7 +20,7 @@ function dateLabel(value: string | null | undefined): string {
 }
 
 function ServiceState({ draft }: { draft: boolean }) {
-  return <span className={\`service-state-pill \${draft ? 'service-state-pill--draft' : 'service-state-pill--captured'}\`}><i />{draft ? 'Draft changes' : 'Captured'}</span>
+  return <span className={`service-state-pill ${draft ? 'service-state-pill--draft' : 'service-state-pill--captured'}`}><i />{draft ? 'Draft changes' : 'Captured'}</span>
 }
 
 function DetailState({ title, message, retry }: { title: string; message: string; retry?: () => void }) {
@@ -57,11 +57,11 @@ function EditServiceDialog({
     const identities = new Set<string>()
     for (const [index, endpoint] of endpoints.entries()) {
       const port = Number(endpoint.port), weight = Number(endpoint.weight)
-      if (!endpoint.host.trim()) return setValidation(\`Endpoint \${index + 1}: host is required.\`)
-      if (!Number.isInteger(port) || port < 1 || port > 65535) return setValidation(\`Endpoint \${index + 1}: port must be between 1 and 65535.\`)
-      if (!Number.isInteger(weight) || weight < 1 || weight > 1000) return setValidation(\`Endpoint \${index + 1}: weight must be between 1 and 1000.\`)
-      const identity = \`\${endpoint.host.trim().toLowerCase()}:\${port}\`
-      if (identities.has(identity)) return setValidation(\`Endpoint \${index + 1}: this host and port already exist.\`)
+      if (!endpoint.host.trim()) return setValidation(`Endpoint ${index + 1}: host is required.`)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return setValidation(`Endpoint ${index + 1}: port must be between 1 and 65535.`)
+      if (!Number.isInteger(weight) || weight < 1 || weight > 1000) return setValidation(`Endpoint ${index + 1}: weight must be between 1 and 1000.`)
+      const identity = `${endpoint.host.trim().toLowerCase()}:${port}`
+      if (identities.has(identity)) return setValidation(`Endpoint ${index + 1}: this host and port already exist.`)
       identities.add(identity)
       parsed.push({ host: endpoint.host.trim(), port, weight })
     }
@@ -84,7 +84,7 @@ function EditServiceDialog({
             <label className="service-field service-endpoint-host"><span>Host</span><input required maxLength={200} value={endpoint.host} onChange={event => setEndpoints(current => current.map((item, i) => i === index ? { ...item, host: event.target.value } : item))} /></label>
             <label className="service-field service-endpoint-port"><span>Port</span><input required type="number" min={1} max={65535} value={endpoint.port} onChange={event => setEndpoints(current => current.map((item, i) => i === index ? { ...item, port: event.target.value } : item))} /></label>
             <label className="service-field service-endpoint-weight"><span>Weight</span><input required type="number" min={1} max={1000} value={endpoint.weight} onChange={event => setEndpoints(current => current.map((item, i) => i === index ? { ...item, weight: event.target.value } : item))} /></label>
-            <button className="service-icon-button service-endpoint-remove" type="button" aria-label={\`Remove endpoint \${index + 1}\`} disabled={endpoints.length === 1 && initialEndpoints.length > 0} onClick={() => setEndpoints(current => current.filter((_, i) => i !== index))}><X size={16} /></button>
+            <button className="service-icon-button service-endpoint-remove" type="button" aria-label={`Remove endpoint ${index + 1}`} disabled={endpoints.length === 1 && initialEndpoints.length > 0} onClick={() => setEndpoints(current => current.filter((_, i) => i !== index))}><X size={16} /></button>
           </div>)}
         </div>
         {initialEndpoints.length > 0 && <p className="service-form-hint">At least one endpoint must remain because the current Service API cannot remove its final endpoint.</p>}
@@ -161,14 +161,14 @@ export function ServiceDetailPage() {
 
         <div className="service-detail-section-title"><div><span className="eyebrow">DOWNSTREAM TARGETS</span><h2>Endpoint pool</h2></div><span className="service-detail-source">{service.downstreamTargets.length} configured</span></div>
         <section className="service-detail-panel">
-          {service.downstreamTargets.length ? <div className="service-endpoint-table-scroll"><table className="service-endpoint-table"><thead><tr><th>Host</th><th>Port</th><th>Weight</th><th>State</th></tr></thead><tbody>{service.downstreamTargets.map(endpoint => <tr key={\`\${endpoint.host}:\${endpoint.port}\`}><td><code>{endpoint.host}</code></td><td className="font-mono">{endpoint.port}</td><td className="font-mono">{endpoint.weight}</td><td><span className={\`service-endpoint-status \${endpoint.isActive ? 'is-active' : 'is-inactive'}\`}><i />{endpoint.isActive ? 'Active' : 'Inactive'}</span></td></tr>)}</tbody></table></div> : <div className="service-detail-empty"><Server size={18} /><span>No downstream endpoints are configured for this Service.</span></div>}
+          {service.downstreamTargets.length ? <div className="service-endpoint-table-scroll"><table className="service-endpoint-table"><thead><tr><th>Host</th><th>Port</th><th>Weight</th><th>State</th></tr></thead><tbody>{service.downstreamTargets.map(endpoint => <tr key={`${endpoint.host}:${endpoint.port}`}><td><code>{endpoint.host}</code></td><td className="font-mono">{endpoint.port}</td><td className="font-mono">{endpoint.weight}</td><td><span className={`service-endpoint-status ${endpoint.isActive ? 'is-active' : 'is-inactive'}`}><i />{endpoint.isActive ? 'Active' : 'Inactive'}</span></td></tr>)}</tbody></table></div> : <div className="service-detail-empty"><Server size={18} /><span>No downstream endpoints are configured for this Service.</span></div>}
         </section>
 
-        <div className="service-detail-section-title"><div><span className="eyebrow">SERVICE ROUTES</span><h2>Associated Routes</h2></div><span className="service-detail-source">{routesQuery.data ? \`\${routes.length} associated\` : 'Service ownership'}</span></div>
+        <div className="service-detail-section-title"><div><span className="eyebrow">SERVICE ROUTES</span><h2>Associated Routes</h2></div><span className="service-detail-source">{routesQuery.data ? `${routes.length} associated` : 'Service ownership'}</span></div>
         <section className="service-detail-panel">
           {routesQuery.isPending ? <div className="service-detail-loading service-detail-loading--compact"><span className="gateway-loader" />Loading associated Routes…</div> :
             routesQuery.isError ? <DetailState title="Associated Routes could not be loaded" message={routesQuery.error instanceof Error ? routesQuery.error.message : 'Route summaries are unavailable.'} retry={() => void routesQuery.refetch()} /> :
-            routes.length ? <div className="service-route-table-scroll"><table className="service-route-table"><thead><tr><th>Route key</th><th>Method</th><th>Upstream path</th><th>Route state</th><th>Configuration</th></tr></thead><tbody>{routes.map(route => <tr key={route.id}><td><code>{route.key || 'Not reported'}</code></td><td><span className="service-method">{route.method}</span></td><td><code>{route.upstreamPath}</code></td><td><span className={\`service-route-status \${route.isEnabled ? 'is-enabled' : 'is-disabled'}\`}><i />{route.isEnabled ? 'Enabled' : 'Disabled'}</span></td><td><ServiceState draft={route.isDraft} /></td></tr>)}</tbody></table></div> :
+            routes.length ? <div className="service-route-table-scroll"><table className="service-route-table"><thead><tr><th>Route key</th><th>Method</th><th>Upstream path</th><th>Route state</th><th>Configuration</th></tr></thead><tbody>{routes.map(route => <tr key={route.id}><td><code>{route.key || 'Not reported'}</code></td><td><span className="service-method">{route.method}</span></td><td><code>{route.upstreamPath}</code></td><td><span className={`service-route-status ${route.isEnabled ? 'is-enabled' : 'is-disabled'}`}><i />{route.isEnabled ? 'Enabled' : 'Disabled'}</span></td><td><ServiceState draft={route.isDraft} /></td></tr>)}</tbody></table></div> :
               <div className="service-detail-empty"><GitBranch size={18} /><span>No Routes are currently associated with this Service.</span></div>}
         </section>
 
