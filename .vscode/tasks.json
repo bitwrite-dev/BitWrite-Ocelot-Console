@@ -50,8 +50,8 @@
                     "Gateway__Environment": "Development",
                     "Gateway__NodeName": "ocelot.gateway.node-1",
                     "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000001",
-                    "Gateway__BootstrapSecret": "${env:GATEWAY_NODE_1_BOOTSTRAP_SECRET}",
-                    "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039"
+                    "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039",
+                    "GATEWAY_BOOTSTRAP_SECRET_ENV": "GATEWAY_NODE_1_BOOTSTRAP_SECRET"
                 }
             },
             "isBackground": true,
@@ -69,8 +69,8 @@
                     "Gateway__Environment": "Development",
                     "Gateway__NodeName": "ocelot.gateway.node-2",
                     "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000002",
-                    "Gateway__BootstrapSecret": "${env:GATEWAY_NODE_2_BOOTSTRAP_SECRET}",
-                    "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039"
+                    "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039",
+                    "GATEWAY_BOOTSTRAP_SECRET_ENV": "GATEWAY_NODE_2_BOOTSTRAP_SECRET"
                 }
             },
             "isBackground": true,
@@ -88,8 +88,8 @@
                     "Gateway__Environment": "Development",
                     "Gateway__NodeName": "ocelot.gateway.node-3",
                     "Gateway__GatewayId": "0a1b2c3d-0000-4000-8000-000000000003",
-                    "Gateway__BootstrapSecret": "${env:GATEWAY_NODE_3_BOOTSTRAP_SECRET}",
-                    "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039"
+                    "Gateway__ControlPlaneUrl": "http://127.0.0.1:5039",
+                    "GATEWAY_BOOTSTRAP_SECRET_ENV": "GATEWAY_NODE_3_BOOTSTRAP_SECRET"
                 }
             },
             "isBackground": true,
