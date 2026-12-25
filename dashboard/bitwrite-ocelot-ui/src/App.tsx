@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react'
+import { Navigate } from 'react-router-dom'
+import { LoginPage } from './features/auth/LoginPage'
+import { useAuth } from './app/auth-context'
 import { GatewaysPage } from './features/gateways/GatewaysPage'
 import { GatewayDetailPage } from './features/gateways/GatewayDetailPage'
 import { SettingsPage } from './features/settings/SettingsPage'
@@ -9,7 +12,7 @@ import {
   ChevronRight, CircleHelp, FileCode2, Gauge, GitBranch,
   Layers3, LayoutDashboard, LifeBuoy, Menu, Network, Package,
   PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2,
-  ShieldCheck, Workflow, X,
+  ShieldCheck, Workflow, X, LogOut,
 } from 'lucide-react'
 
 type NavItem = { label: string; path: string; icon: typeof LayoutDashboard }
@@ -51,8 +54,9 @@ const pageCopy: Record<string, { eyebrow: string; title: string; description: st
   '/publications': { eyebrow: 'RELEASE MANAGEMENT', title: 'Publications', description: 'Environment-wide publication history and current desired version.' },
 }
 
-function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: {
+function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogout }: {
   collapsed: boolean; onToggle: () => void; mobileOpen: boolean; onMobileClose: () => void
+  user: { username: string; displayName: string | null }; onLogout: () => void
 }) {
   return <>
     {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={onMobileClose} />}
@@ -85,9 +89,9 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: {
       <div className="sidebar-bottom">
         <a className="nav-link" href="https://github.com/bitwrite-dev/BitWrite-Ocelot-Console" target="_blank" rel="noreferrer"><CircleHelp size={17} /><span>Documentation</span></a>
         <div className="sidebar-user">
-          <div className="user-avatar">M</div>
-          {!collapsed && <div className="user-meta"><strong>Administrator</strong><span>Control Plane</span></div>}
-          {!collapsed && <ChevronDown size={15} className="muted-icon" />}
+          <div className="user-avatar">{(user.displayName || user.username).slice(0, 1).toUpperCase()}</div>
+          {!collapsed && <div className="user-meta"><strong>{user.displayName || user.username}</strong><span>{user.username}</span></div>}
+          <button className="icon-button sidebar-logout" onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={15} /></button>}
         </div>
       </div>
     </aside>
@@ -153,7 +157,7 @@ function PlaceholderPage({ path }: { path: string }) {
   </div>
 }
 
-export function App() {
+function DashboardApp({ user, onLogout }: { user: { username: string; displayName: string | null }; onLogout: () => void }) {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
@@ -161,7 +165,7 @@ export function App() {
   const activePage = useMemo(() => pageCopy[location.pathname] ?? pageCopy['/'], [location.pathname])
 
   return <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
-    <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} />
+    <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} user={user} onLogout={onLogout} />
     <main className="main-shell">
       <Header onMenu={() => setMobileOpen(true)} />
       <div className="mobile-page-context"><span>{activePage.eyebrow}</span><strong>{activePage.title}</strong></div>
@@ -176,4 +180,24 @@ export function App() {
       <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>
     </main>
   </div>
+}
+
+
+export function App() {
+  const { status, user, logout } = useAuth()
+  const location = useLocation()
+  const returnUrl = new URLSearchParams(location.search).get('returnUrl')
+  if (status === 'loading') {
+    return <div className="auth-loading-screen"><span className="gateway-loader" /> Restoring your secure session…</div>
+  }
+  if (status !== 'authenticated' || !user) {
+    if (location.pathname === '/login') return <LoginPage />
+    const requested = `${location.pathname}${location.search}${location.hash}`
+    return <Navigate to={`/login?returnUrl=${encodeURIComponent(requested)}`} replace />
+  }
+  if (location.pathname === '/login') {
+    const safeReturn = returnUrl && returnUrl.startsWith('/') && !returnUrl.startsWith('/login') ? returnUrl : '/'
+    return <Navigate to={safeReturn} replace />
+  }
+  return <DashboardApp user={user} onLogout={() => { void logout() }} />
 }

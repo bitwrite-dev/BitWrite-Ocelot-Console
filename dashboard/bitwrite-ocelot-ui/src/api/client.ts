@@ -1,5 +1,6 @@
 import { ApiError, toApiError } from './errors'
 import { readStoredEnvironment } from '../app/environment-storage'
+import { getAccessToken, refreshAuthSession, notifyAuthExpired } from './auth'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
 const API_BASE_URL = configuredBaseUrl.replace(/\/$/, '')
@@ -35,15 +36,21 @@ export async function apiRequest<T>(
   }
 
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
-  const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
-    ...init,
-    headers,
-    credentials: init.credentials ?? 'same-origin',
-  })
-
-  if (!response.ok) {
-    throw await toApiError(response)
+  const url = `${API_BASE_URL}${normalizedPath}`
+  const isAuthEndpoint = normalizedPath === '/api/v1/auth/login' || normalizedPath === '/api/v1/identity/tokens/refresh'
+  const send = () => {
+    const requestHeaders = new Headers(headers)
+    const token = getAccessToken()
+    if (token) requestHeaders.set('Authorization', `Bearer ${token}`)
+    return fetch(url, { ...init, headers: requestHeaders, credentials: init.credentials ?? 'same-origin' })
   }
+  let response = await send()
+  if (response.status === 401 && !isAuthEndpoint) {
+    const refreshed = await refreshAuthSession()
+    if (refreshed) response = await send()
+    if (response.status === 401) notifyAuthExpired()
+  }
+  if (!response.ok) throw await toApiError(response)
 
   if (response.status === 204 || response.headers.get('content-length') === '0') {
     return undefined as T
