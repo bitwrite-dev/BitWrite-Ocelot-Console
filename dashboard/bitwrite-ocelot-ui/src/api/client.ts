@@ -14,7 +14,7 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { environmentScoped = true, environment, headers: suppliedHeaders, ...init } = options
+  const { environmentScoped = false, environment, headers: suppliedHeaders, ...init } = options
   const headers = new Headers(suppliedHeaders)
 
   if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has('content-type')) {

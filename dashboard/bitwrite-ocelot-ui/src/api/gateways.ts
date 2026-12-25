@@ -30,12 +30,13 @@ export interface GatewayPageParams {
 
 export function getGateways({ page, pageSize }: GatewayPageParams, signal?: AbortSignal) {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
-  return apiRequest<GatewayListResponse>(`/api/v1/gateways?${params.toString()}`, { signal })
+  return apiRequest<GatewayListResponse>(`/api/v1/gateways?${params.toString()}`, { signal, environmentScoped: true })
 }
 
 export function createGateway(request: CreateGatewayRequest) {
   return apiRequest<GatewayRecord>('/api/v1/gateways', {
     method: 'POST',
+    environmentScoped: true,
     body: JSON.stringify(request),
   })
 }

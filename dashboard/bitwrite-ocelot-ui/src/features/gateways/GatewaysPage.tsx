@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -100,6 +101,8 @@ export function GatewaysPage() {
             className="gateway-button gateway-button--primary"
             type="button"
             onClick={() => setRegisterOpen(true)}
+            disabled={!environment}
+            title={!environment ? 'Select an Environment in Settings first' : undefined}
           >
             <Plus size={16} />
             Register Gateway
