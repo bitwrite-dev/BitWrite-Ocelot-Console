@@ -17,15 +17,17 @@ function jsonLineTokens(line: string) {
   return tokens
 }
 
-export function OcelotJsonPreview({ value, note, className = '' }: {
+export function OcelotJsonPreview({ value, note, className = '', title = 'ocelot.json', label = 'DRAFT PREVIEW' }: {
   value: unknown
   note?: ReactNode
   className?: string
+  title?: string
+  label?: string
 }) {
-  const json = JSON.stringify(value, null, 2)
+  const json = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
   return <section className={`route-editor-code-preview ocelot-json-preview ${className}`.trim()}>
-    <div className="route-editor-code-header"><span>DRAFT PREVIEW</span><span>ocelot.json</span></div>
-    <pre>{json.split('\\n').map((line, lineIndex) => (
+    <div className="route-editor-code-header"><span>{label}</span><span>{title}</span></div>
+    <pre>{json.split('\n').map((line, lineIndex) => (
       <span className="route-editor-code-line" key={lineIndex}>
         {jsonLineTokens(line).map((token, tokenIndex) => (
           <span className={token.kind ? `route-editor-json-${token.kind}` : undefined} key={tokenIndex}>{token.text}</span>

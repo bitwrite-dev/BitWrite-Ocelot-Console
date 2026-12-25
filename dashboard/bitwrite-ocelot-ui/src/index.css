@@ -1825,3 +1825,13 @@ body { background: var(--canvas); color: var(--text-primary); }
 @media(max-width:1120px){.snapshot-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.snapshot-create-grid{grid-template-columns:minmax(0,1fr)}.snapshot-create-aside{position:static;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media(max-width:760px){.snapshot-page,.snapshot-create-page{padding:22px 18px 42px}.snapshot-hero{padding:22px}.snapshot-hero-art{width:135px;flex-basis:135px;transform:scale(.75)}.snapshot-hero h2{font-size:23px}.snapshot-inventory-heading{align-items:flex-start;flex-direction:column}.snapshot-create-aside{grid-template-columns:1fr}.snapshot-readonly-label{display:none}}
 @media(max-width:560px){.snapshot-page,.snapshot-create-page{padding:18px 13px 35px}.snapshot-hero-art{display:none}.snapshot-hero{min-height:0}.snapshot-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.snapshot-metric-card{min-height:118px;padding:12px}.snapshot-table-footer{align-items:flex-start;flex-direction:column}.snapshot-create-banner{align-items:flex-start}.snapshot-preview-metrics{grid-template-columns:repeat(2,1fr)}.snapshot-drawer{width:100vw}.snapshot-drawer-header{padding:19px}.snapshot-drawer-body{padding:14px}.snapshot-drawer-footer{padding:11px}.snapshot-create-card{padding:15px}}
+
+
+/* Snapshot artifact JSON tabs reuse the shared Ocelot JSON viewer. */
+.snapshot-artifacts-card .snapshot-artifact-json-preview{margin-top:12px;min-width:0}
+.snapshot-artifact-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:5px;border:1px solid #dce6f1;border-radius:10px;background:#f3f7fc}
+.snapshot-artifact-tabs button{min-width:0;padding:8px 11px;border:1px solid transparent;border-radius:7px;background:transparent;color:#607792;font:600 10px ui-monospace,monospace;cursor:pointer}
+.snapshot-artifact-tabs button.is-active{border-color:#c7d9f3;background:#fff;color:#1f5aa7;box-shadow:0 2px 6px rgba(30,70,120,.08)}
+.snapshot-artifact-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:9px;color:#8190a4;font-size:9px}
+.snapshot-artifact-json-preview pre{max-height:520px;overflow:auto}
+@media(max-width:560px){.snapshot-artifact-tabs{display:grid;grid-template-columns:1fr}.snapshot-artifact-tabs button{text-align:left}.snapshot-artifact-meta{align-items:flex-start;flex-direction:column}}
