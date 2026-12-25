@@ -3,10 +3,10 @@ using System.IO;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
+using Xunit;
 using Node1Config = ocelot.gateway.node1.Configuration;
 using Node2Config = ocelot.gateway.node2.Configuration;
 using Node3Config = ocelot.gateway.node3.Configuration;
-using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Tests;
 
