@@ -386,12 +386,57 @@ export function RouteCreatePage() {
   />
 }
 
+export function RouteEditPage() {
+  const { routeId = '' } = useParams()
+  const navigate = useNavigate()
+  const { environment } = useEnvironment()
+  const queryClient = useQueryClient()
+  const routeQuery = useQuery({
+    queryKey: ['environment', environment, 'routes', 'detail', routeId],
+    queryFn: ({ signal }) => getRoute(routeId, signal),
+    enabled: Boolean(environment && routeId),
+  })
+  const servicesQuery = useQuery({
+    queryKey: environment ? environmentQueryKeys.services(environment, 'route-edit') : ['environment', null, 'services', 'route-edit'],
+    queryFn: ({ signal }) => getServices({ page: 1, pageSize: 100 }, signal),
+    enabled: Boolean(environment),
+  })
+  const updateMutation = useMutation({
+    mutationFn: (request: RouteWriteRequest) => updateRoute(routeId, request),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes'] }),
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes', 'detail', routeId] }),
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes', routeId] }),
+      ])
+      navigate(`/routes/${encodeURIComponent(routeId)}`, { replace: true })
+    },
+  })
+  const route = routeQuery.data
+  const services = servicesQuery.data?.services.map(service => ({ id: service.id, name: service.name })) ?? []
+
+  if (!environment) return <div className="page-content"><RouteError title="No Environment selected" message="Select an Environment in Settings before editing a Route." /></div>
+  if (routeQuery.isPending || servicesQuery.isPending) return <div className="page-content"><div className="route-loading"><span className="gateway-loader" />Loading Route editor…</div></div>
+  if (routeQuery.isError || !route) return <div className="page-content"><RouteError title="Route could not be loaded" message={routeQuery.error instanceof Error ? routeQuery.error.message : 'The Route may not exist or you may not have permission to read it.'} retry={() => void routeQuery.refetch()} /></div>
+  if (servicesQuery.isError) return <div className="page-content"><RouteError title="Services could not be loaded" message={servicesQuery.error instanceof Error ? servicesQuery.error.message : 'The Service list is unavailable.'} retry={() => void servicesQuery.refetch()} /></div>
+
+  return <RouteForm
+    initial={fromRoute(route)}
+    validationRouteId={routeId}
+    services={services}
+    pending={updateMutation.isPending}
+    error={updateMutation.error instanceof Error ? updateMutation.error.message : null}
+    standalone
+    onClose={() => navigate(`/routes/${encodeURIComponent(routeId)}`)}
+    onSubmit={request => updateMutation.mutate(request)}
+  />
+}
+
 export function RouteDetailPage() {
   const { routeId = '' } = useParams()
   const navigate = useNavigate()
   const { environment } = useEnvironment()
   const queryClient = useQueryClient()
-  const [editOpen, setEditOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [jsonMode, setJsonMode] = useState<'preview' | 'effective'>('preview')
@@ -426,11 +471,6 @@ export function RouteDetailPage() {
     },
     onError: error => setActionError(error instanceof Error ? error.message : 'Route operation failed.'),
   })
-  const updateMutation = useMutation({
-    mutationFn: (request: RouteWriteRequest) => updateRoute(routeId, request),
-    onSuccess: async () => { setEditOpen(false); await refresh() },
-    onError: error => setActionError(error instanceof Error ? error.message : 'Route update failed.'),
-  })
   const route = routeQuery.data
   const services = servicesQuery.data?.services.map(service => ({ id: service.id, name: service.name })) ?? []
 
@@ -441,7 +481,7 @@ export function RouteDetailPage() {
       routeQuery.isError || !route ? <RouteError title="Route could not be loaded" message={routeQuery.error instanceof Error ? routeQuery.error.message : 'The Route may not exist or you may not have permission to read it.'} retry={() => void routeQuery.refetch()} /> :
       <>
         <div className="page-heading route-detail-heading"><div><div className="eyebrow">GATEWAY MANAGEMENT / ROUTE DETAILS</div><h1>{route.key}</h1><p>{route.method} · {route.upstreamPath}{route.host ? ` · ${route.host}` : ''}</p></div>
-          <div className="route-detail-actions"><RouteState enabled={route.isEnabled} draft={route.isDraft} /><button className="service-button service-button--secondary" onClick={() => { setActionError(null); setEditOpen(true) }}>Edit Route</button><button className={`service-button ${route.isEnabled ? 'service-button--danger' : 'service-button--primary'}`} disabled={actionMutation.isPending} onClick={() => actionMutation.mutate(route.isEnabled ? 'disable' : 'enable')}>{route.isEnabled ? 'Disable' : 'Enable'}</button><button className="service-button service-button--danger" onClick={() => setDeleteConfirm(true)}><Trash2 size={14} />Delete</button></div>
+          <div className="route-detail-actions"><RouteState enabled={route.isEnabled} draft={route.isDraft} /><button className="service-button service-button--secondary" onClick={() => navigate(`/routes/${encodeURIComponent(routeId)}/edit`)}>Edit Route</button><button className={`service-button ${route.isEnabled ? 'service-button--danger' : 'service-button--primary'}`} disabled={actionMutation.isPending} onClick={() => actionMutation.mutate(route.isEnabled ? 'disable' : 'enable')}>{route.isEnabled ? 'Disable' : 'Enable'}</button><button className="service-button service-button--danger" onClick={() => setDeleteConfirm(true)}><Trash2 size={14} />Delete</button></div>
         </div>
         <section className="route-identity-panel"><div className="route-identity-icon"><GitBranch size={21} /></div><div><span>ROUTE ID</span><strong className="font-mono">{route.id}</strong></div><div><span>SERVICE</span><strong>{services.find(service => service.id === route.serviceId)?.name ?? route.serviceId}</strong></div><div><span>Created</span><strong>{dateLabel(route.createdAt)}</strong></div><div><span>Last updated</span><strong>{dateLabel(route.updatedAt)}</strong></div></section>
         {actionError && <div className="service-form-error" role="alert"><AlertCircle size={15} />{actionError}</div>}
@@ -453,7 +493,6 @@ export function RouteDetailPage() {
         </div>
         <div className="service-integrity-note"><Clock3 size={16} /><p><strong>Route changes require a new Snapshot and Publication.</strong> Saving desired configuration does not change the Release currently executed by Gateway Nodes.</p></div>
       </>}
-    {editOpen && route && <RouteForm initial={fromRoute(route)} validationRouteId={routeId} services={services} pending={updateMutation.isPending} error={actionError} onClose={() => setEditOpen(false)} onSubmit={request => updateMutation.mutate(request)} />}
     {deleteConfirm && route && <div className="route-dialog-backdrop"><section className="service-confirm-dialog" role="alertdialog" aria-modal="true"><div className="service-confirm-icon"><Trash2 size={20} /></div><h2>Delete {route.key}?</h2><p>This permanently removes the Route from the selected Environment. Gateway Nodes continue executing the currently published Snapshot until a new Publication is applied.</p><div className="service-dialog-actions"><button className="service-button service-button--secondary" onClick={() => setDeleteConfirm(false)}>Cancel</button><button className="service-button service-button--danger" disabled={actionMutation.isPending} onClick={() => actionMutation.mutate('delete')}>Delete Route</button></div></section></div>}
   </div>
 }
