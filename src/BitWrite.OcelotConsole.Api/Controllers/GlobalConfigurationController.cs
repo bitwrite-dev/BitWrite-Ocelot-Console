@@ -57,8 +57,10 @@ public class GlobalConfigurationController : BaseApiController
                 request.Timeout,
                 request.RateLimit != null ? new DomainRateLimitConfig
                 {
-                    EnableRateLimiting = request.RateLimit.EnableRateLimiting,
-                    HttpStatusCode = request.RateLimit.HttpStatusCode
+                    DisableRateLimitHeaders = request.RateLimit.DisableRateLimitHeaders,
+                    QuotaExceededMessage = request.RateLimit.QuotaExceededMessage,
+                    HttpStatusCode = request.RateLimit.HttpStatusCode,
+                    ClientIdHeader = request.RateLimit.ClientIdHeader
                 } : null,
                 request.QoS != null ? new DomainQoSConfig
                 {
@@ -99,7 +101,11 @@ public class GlobalConfigurationController : BaseApiController
             config.RequestIdKey,
             config.DownstreamScheme,
             config.Timeout,
-            config.RateLimit != null ? new ApiDtos.RateLimitConfigResponse(config.RateLimit.EnableRateLimiting, config.RateLimit.HttpStatusCode) : null,
+            config.RateLimit != null ? new ApiDtos.RateLimitConfigResponse(
+                config.RateLimit.DisableRateLimitHeaders,
+                config.RateLimit.QuotaExceededMessage,
+                config.RateLimit.HttpStatusCode,
+                config.RateLimit.ClientIdHeader) : null,
             config.QoS != null ? new ApiDtos.QoSConfigResponse(config.QoS.TimeoutValue, config.QoS.DurationOfBreak) : null,
             config.HttpHandler != null ? new ApiDtos.HttpHandlerConfigResponse(config.HttpHandler.UseProxy, config.HttpHandler.Expect100Continue, config.HttpHandler.MaxConnectionsPerServer) : null,
             config.ServiceDiscovery != null ? new ApiDtos.ServiceDiscoveryConfigResponse(

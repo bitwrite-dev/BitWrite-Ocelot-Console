@@ -14,8 +14,10 @@ public record UpdateGlobalConfigurationRequest(
 );
 
 public record RateLimitConfigRequest(
-    bool EnableRateLimiting,
-    [MaxLength(10)] string? HttpStatusCode
+    bool DisableRateLimitHeaders,
+    [MaxLength(1000)] string? QuotaExceededMessage,
+    [Range(100, 599)] int? HttpStatusCode,
+    [MaxLength(100)] string? ClientIdHeader
 );
 
 public record QoSConfigRequest(
@@ -59,8 +61,10 @@ public record GlobalConfigurationResponse(
 );
 
 public record RateLimitConfigResponse(
-    bool EnableRateLimiting,
-    string? HttpStatusCode
+    bool DisableRateLimitHeaders,
+    string? QuotaExceededMessage,
+    int? HttpStatusCode,
+    string? ClientIdHeader
 );
 
 public record QoSConfigResponse(

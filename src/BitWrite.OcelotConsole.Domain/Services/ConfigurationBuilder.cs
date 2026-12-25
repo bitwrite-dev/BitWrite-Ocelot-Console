@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.SystemSettings;
+using DomainRateLimitConfig = BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration.RateLimitConfig;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.FeatureConfig;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -349,6 +350,7 @@ public class GlobalConfiguration
 {
     public string? BaseUrl { get; init; }
     public string? RequestIdKey { get; init; }
+    public DomainRateLimitConfig? RateLimit { get; init; }
 }
 
 public class OcelotConfiguration

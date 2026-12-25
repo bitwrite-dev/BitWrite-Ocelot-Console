@@ -11,7 +11,7 @@ interface ConfigurationDraft {
   requestIdKey: string
   downstreamScheme: string
   timeout: string
-  rateLimit: { enableRateLimiting: boolean; httpStatusCode: string }
+  rateLimit: { disableRateLimitHeaders: boolean; quotaExceededMessage: string; httpStatusCode: string; clientIdHeader: string }
   qoS: { timeoutValue: string; durationOfBreak: string }
   httpHandler: { useProxy: boolean; expect100Continue: boolean; maxConnectionsPerServer: string }
   serviceDiscovery: { provider: string; host: string; port: string; type: string; configurationText: string }
@@ -19,7 +19,7 @@ interface ConfigurationDraft {
 
 const blankDraft: ConfigurationDraft = {
   baseUrl: '', requestIdKey: '', downstreamScheme: '', timeout: '',
-  rateLimit: { enableRateLimiting: false, httpStatusCode: '' },
+  rateLimit: { disableRateLimitHeaders: false, quotaExceededMessage: '', httpStatusCode: '429', clientIdHeader: 'ClientId' },
   qoS: { timeoutValue: '', durationOfBreak: '' },
   httpHandler: { useProxy: true, expect100Continue: false, maxConnectionsPerServer: '' },
   serviceDiscovery: { provider: '', host: '', port: '', type: '', configurationText: '' },
@@ -36,8 +36,10 @@ function configurationToDraft(config: GlobalConfiguration): ConfigurationDraft {
     downstreamScheme: config.downstreamScheme ?? '',
     timeout: toText(config.timeout),
     rateLimit: {
-      enableRateLimiting: config.rateLimit?.enableRateLimiting ?? false,
-      httpStatusCode: config.rateLimit?.httpStatusCode ?? '',
+      disableRateLimitHeaders: config.rateLimit?.disableRateLimitHeaders ?? false,
+      quotaExceededMessage: config.rateLimit?.quotaExceededMessage ?? '',
+      httpStatusCode: toText(config.rateLimit?.httpStatusCode ?? 429),
+      clientIdHeader: config.rateLimit?.clientIdHeader ?? 'ClientId',
     },
     qoS: {
       timeoutValue: toText(config.qoS?.timeoutValue),
@@ -72,6 +74,7 @@ function pairsFromText(value: string): Record<string, string> {
 
 function toRequest(draft: ConfigurationDraft, baseline: ConfigurationDraft): UpdateGlobalConfigurationRequest {
   const qosChanged = JSON.stringify(draft.qoS) !== JSON.stringify(baseline.qoS)
+  const rateLimitChanged = JSON.stringify(draft.rateLimit) !== JSON.stringify(baseline.rateLimit)
   return {
     // The current command handler treats null as "leave unchanged". Empty
     // strings are therefore used for the two nullable text fields that support
@@ -80,10 +83,12 @@ function toRequest(draft: ConfigurationDraft, baseline: ConfigurationDraft): Upd
     requestIdKey: draft.requestIdKey.trim(),
     downstreamScheme: toNullableText(draft.downstreamScheme) ?? (baseline.downstreamScheme.trim() || null),
     timeout: toNullableNumber(draft.timeout) ?? toNullableNumber(baseline.timeout),
-    rateLimit: {
-      enableRateLimiting: draft.rateLimit.enableRateLimiting,
-      httpStatusCode: toNullableText(draft.rateLimit.httpStatusCode),
-    },
+    rateLimit: rateLimitChanged ? {
+      disableRateLimitHeaders: draft.rateLimit.disableRateLimitHeaders,
+      quotaExceededMessage: toNullableText(draft.rateLimit.quotaExceededMessage),
+      httpStatusCode: toNullableNumber(draft.rateLimit.httpStatusCode),
+      clientIdHeader: toNullableText(draft.rateLimit.clientIdHeader),
+    } : null,
     // The existing backend has legacy QoS values (for example 90000/30000)
     // while its request DTO currently validates edited values in the 1..3600 range.
     // Leave QoS untouched unless the operator explicitly changes that section.
@@ -122,7 +127,10 @@ function validate(draft: ConfigurationDraft, baseline: ConfigurationDraft) {
   if (draft.serviceDiscovery.type.trim().length > 100) errors.type = 'Maximum length is 100 characters.'
   const timeout = draft.timeout.trim()
   if (timeout && (!Number.isInteger(Number(timeout)) || Number(timeout) < 1 || Number(timeout) > 300000)) errors.timeout = 'Enter a whole number between 1 and 300,000 ms.'
-  if (draft.rateLimit.httpStatusCode.trim() && !/^\d{3}$/.test(draft.rateLimit.httpStatusCode.trim())) errors.httpStatusCode = 'Enter a three-digit HTTP status code.'
+  const statusCode = draft.rateLimit.httpStatusCode.trim()
+  if (statusCode && (!Number.isInteger(Number(statusCode)) || Number(statusCode) < 100 || Number(statusCode) > 599)) errors.httpStatusCode = 'Enter an HTTP status code between 100 and 599.'
+  if (draft.rateLimit.quotaExceededMessage.length > 1000) errors.quotaExceededMessage = 'Maximum length is 1,000 characters.'
+  if (draft.rateLimit.clientIdHeader.trim().length > 100) errors.clientIdHeader = 'Maximum length is 100 characters.'
   const qosChanged = JSON.stringify(draft.qoS) !== JSON.stringify(baseline.qoS)
   if (qosChanged) {
     for (const [key, label] of [['timeoutValue', 'Timeout value'], ['durationOfBreak', 'Duration of break']] as const) {
@@ -234,10 +242,12 @@ export function GlobalConfigurationPage() {
         </div>
       </Section>
 
-      <Section icon={Gauge} eyebrow="02 / TRAFFIC POLICY" title="Rate limiting" description="Configure the response returned when request rate limits are exceeded.">
-        <div className="gc-grid gc-rate-grid">
-          <Toggle id="gc-rate-enabled" label="Enable rate limiting" description="Apply rate-limit behavior to the Gateway configuration." checked={draft.rateLimit.enableRateLimiting} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, enableRateLimiting: value })} />
-          <Field id="gc-rate-status" label="HTTP status code" value={draft.rateLimit.httpStatusCode} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, httpStatusCode: value })} error={errors.httpStatusCode} hint="Three digits, for example 429." placeholder="429" />
+      <Section icon={Gauge} eyebrow="02 / TRAFFIC POLICY" title="Rate limiting" description="Configure Ocelot's global rate-limit response and client-identification options. The actual limit, period and enablement are configured on each Route.">
+        <div className="gc-grid">
+          <Toggle id="gc-rate-disable-headers" label="Disable rate-limit headers" description="Suppress the X-Rate-Limit and Retry-After response headers." checked={draft.rateLimit.disableRateLimitHeaders} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, disableRateLimitHeaders: value })} />
+          <Field id="gc-rate-status" label="HTTP status code" type="number" value={draft.rateLimit.httpStatusCode} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, httpStatusCode: value })} error={errors.httpStatusCode} hint="Status returned when a request exceeds its configured limit. Default: 429." help="The HTTP status code returned when a route's rate limit is exceeded. Ocelot uses 429 (Too Many Requests) by default." placeholder="429" />
+          <Field id="gc-rate-client-header" label="Client ID header" value={draft.rateLimit.clientIdHeader} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, clientIdHeader: value })} error={errors.clientIdHeader} hint="Header used to identify the requesting client. Default: ClientId." help="The incoming HTTP header Ocelot reads to identify a client for rate limiting. It defaults to ClientId. Make sure clients send this header and that its value is validated by your authentication/security layer." placeholder="ClientId" />
+          <Field id="gc-rate-message" label="Quota exceeded message" value={draft.rateLimit.quotaExceededMessage} onChange={value => updateNested('rateLimit', { ...draft.rateLimit, quotaExceededMessage: value })} error={errors.quotaExceededMessage} hint="Optional response message shown after a client exceeds its limit." help="Custom response text returned when a request exceeds its configured rate limit. Leave blank to use Ocelot's default message." placeholder="Rate limit exceeded. Please try again later." />
         </div>
       </Section>
 

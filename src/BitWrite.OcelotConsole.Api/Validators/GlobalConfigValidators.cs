@@ -46,7 +46,17 @@ public class RateLimitConfigRequestValidator : AbstractValidator<RateLimitConfig
 {
     public RateLimitConfigRequestValidator()
     {
-        // All fields optional
+        RuleFor(x => x.QuotaExceededMessage)
+            .MaximumLength(1000)
+            .When(x => x.QuotaExceededMessage != null);
+
+        RuleFor(x => x.HttpStatusCode)
+            .InclusiveBetween(100, 599)
+            .When(x => x.HttpStatusCode.HasValue);
+
+        RuleFor(x => x.ClientIdHeader)
+            .MaximumLength(100)
+            .When(x => x.ClientIdHeader != null);
     }
 }
 

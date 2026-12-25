@@ -1,8 +1,10 @@
 import { apiRequest } from './client'
 
 export interface RateLimitConfig {
-  enableRateLimiting: boolean
-  httpStatusCode: string | null
+  disableRateLimitHeaders: boolean
+  quotaExceededMessage: string | null
+  httpStatusCode: number | null
+  clientIdHeader: string | null
 }
 
 export interface QoSConfig {
