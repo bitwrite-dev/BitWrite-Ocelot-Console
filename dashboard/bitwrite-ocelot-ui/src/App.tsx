@@ -112,11 +112,11 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogou
   </>
 }
 
-function Header({ onMenu }: { onMenu: () => void }) {
+function Header({ onMenu, pageTitle }: { onMenu: () => void; pageTitle: string }) {
   return <header className="topbar">
     <div className="topbar-left">
       <button className="icon-button mobile-menu" onClick={onMenu} aria-label="Open navigation"><Menu size={19} /></button>
-      <div className="breadcrumb"><span>BitWrite</span><ChevronRight size={14} /><strong>Control Plane</strong></div>
+      <div className="breadcrumb"><span>BitWrite</span><ChevronRight size={14} /><span>Control Plane</span><ChevronRight size={14} /><strong>{pageTitle}</strong></div>
     </div>
     <div className="topbar-actions">
       <button className="icon-button search-trigger" aria-label="Search"><Search size={18} /><kbd>⌘ K</kbd></button>
@@ -232,7 +232,14 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
   const { environment } = useEnvironment()
-  const activePage = useMemo(() => pageCopy[location.pathname] ?? pageCopy['/'], [location.pathname])
+  const activePage = useMemo(() => {
+    const exact = pageCopy[location.pathname]
+    if (exact) return exact
+    if (location.pathname.startsWith('/routes/')) return pageCopy['/routes']
+    if (location.pathname.startsWith('/services/')) return pageCopy['/services']
+    if (location.pathname.startsWith('/gateways/')) return pageCopy['/gateways']
+    return pageCopy['/']
+  }, [location.pathname])
   const draftQuery = useQuery({
     queryKey: ['environment', environment, 'draft-status'],
     queryFn: ({ signal }) => fetchDraftStatus(signal),
@@ -247,10 +254,11 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
   return <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
     <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} user={user} onLogout={onLogout} draftCounts={draftCounts} />
     <main className="main-shell">
-      <Header onMenu={() => setMobileOpen(true)} />
-      {environment && <DraftStatusBanner counts={draftCounts} />}
-      <div className="mobile-page-context"><span>{activePage.eyebrow}</span><strong>{activePage.title}</strong></div>
-      <Routes>
+      <Header onMenu={() => setMobileOpen(true)} pageTitle={activePage.title} />
+      <section className="content-shell" aria-label="Page content">
+        {environment && <DraftStatusBanner counts={draftCounts} />}
+        <div className="content-view">
+          <Routes>
         <Route path="/" element={<OverviewPage environment={environment} />} />
         <Route path="/gateways" element={<GatewaysPage />} />
         <Route path="/gateways/:gatewayId" element={<GatewayDetailPage />} />
@@ -264,8 +272,10 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
         <Route path="/configuration" element={<GlobalConfigurationPage />} />
         {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
-      </Routes>
-      <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>
+          </Routes>
+        </div>
+        <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>
+      </section>
     </main>
   </div>
 }
