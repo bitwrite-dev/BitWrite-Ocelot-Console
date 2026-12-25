@@ -42,9 +42,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated')
   }, [])
   const logout = useCallback(async () => {
-    await logoutAuthSession()
-    setUser(null)
-    setStatus('unauthenticated')
+    try { await logoutAuthSession() } finally {
+      setUser(null)
+      setStatus('unauthenticated')
+    }
   }, [])
 
   return <AuthContext.Provider value={{ status, user, login, logout }}>{children}</AuthContext.Provider>

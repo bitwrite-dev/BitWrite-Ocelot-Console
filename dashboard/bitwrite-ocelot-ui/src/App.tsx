@@ -91,7 +91,7 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogou
         <div className="sidebar-user">
           <div className="user-avatar">{(user.displayName || user.username).slice(0, 1).toUpperCase()}</div>
           {!collapsed && <div className="user-meta"><strong>{user.displayName || user.username}</strong><span>{user.username}</span></div>}
-          <button className="icon-button sidebar-logout" onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={15} /></button>}
+          <button className="icon-button sidebar-logout" onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={15} /></button>
         </div>
       </div>
     </aside>
