@@ -929,3 +929,12 @@ a { color: inherit; text-decoration: none; }
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, .72) 28%, rgba(0, 0, 0, .24) 62%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, .72) 28%, rgba(0, 0, 0, .24) 62%, transparent 100%);
 }
+
+
+/* Vertically align the rate-limit toggle card with its status-code field */
+.gc-rate-grid {
+  align-items: center;
+}
+.gc-rate-grid > .gc-toggle {
+  align-self: center;
+}
