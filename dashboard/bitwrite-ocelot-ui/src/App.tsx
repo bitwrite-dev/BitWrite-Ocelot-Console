@@ -5,6 +5,8 @@ import { useAuth } from './app/auth-context'
 import { GatewaysPage } from './features/gateways/GatewaysPage'
 import { GatewayDetailPage } from './features/gateways/GatewayDetailPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { ServicesPage } from './features/services/ServicesPage'
+import { ServiceDetailPage } from './features/services/ServiceDetailPage'
 import { useEnvironment } from './app/environment-context'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
@@ -173,8 +175,10 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
         <Route path="/" element={<OverviewPage environment={environment} />} />
         <Route path="/gateways" element={<GatewaysPage />} />
         <Route path="/gateways/:gatewayId" element={<GatewayDetailPage />} />
+        <Route path="/services" element={<ServicesPage />} />
+        <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+        {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
         <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
       </Routes>
       <footer className="app-footer"><span>BITWRITE OCELOT CONSOLE</span><span>CONTROL PLANE <i /> NEW DASHBOARD</span></footer>
