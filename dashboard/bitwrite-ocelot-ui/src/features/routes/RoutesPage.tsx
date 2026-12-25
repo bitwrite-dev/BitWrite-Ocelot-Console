@@ -279,18 +279,18 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
             <div className="route-editor-targets">
               {targets.map((target, index) => <div className="route-editor-target" key={index}>
                 <div className="route-editor-target-number">{String(index + 1).padStart(2, '0')}</div>
-                <div className="service-field route-editor-scheme-field">
+                <div className="service-field route-editor-scheme-field gc-scheme-field">
                   <span id={`downstream-scheme-label-${index}`}>Downstream scheme</span>
-                  <div className="route-editor-scheme-picker" role="group" aria-labelledby={`downstream-scheme-label-${index}`}>
+                  <div className="gc-scheme-picker" role="group" aria-labelledby={`downstream-scheme-label-${index}`}>
                     {['http', 'https', 'grpc', 'grpcs'].map(scheme => (
                       <button
                         key={scheme}
                         type="button"
-                        className={`route-editor-scheme-option ${target.scheme === scheme ? 'is-selected' : ''}`}
+                        className={`gc-scheme-option ${target.scheme === scheme ? 'is-selected' : ''}`}
                         aria-pressed={target.scheme === scheme}
                         onClick={() => setTargets(current => current.map((item, i) => i === index ? { ...item, scheme } : item))}
                       >
-                        <span className="route-editor-scheme-indicator" />
+                        <span className="gc-scheme-indicator" />
                         {scheme.toUpperCase()}
                       </button>
                     ))}

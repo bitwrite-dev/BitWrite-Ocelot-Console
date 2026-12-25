@@ -1645,3 +1645,14 @@ body { background: var(--canvas); color: var(--text-primary); }
   .gc-scheme-picker { gap: 3px; }
   .gc-scheme-option { gap: 4px; padding-inline: 3px; font-size: 9px; }
 }
+
+
+/* Keep the Route target selector responsive while reusing Global Configuration's
+   exact scheme-control surface, selected state, typography and focus treatment. */
+@media (max-width: 1100px) {
+  .route-editor-target .gc-scheme-picker { gap: 5px; padding: 4px; }
+  .route-editor-target .gc-scheme-option { gap: 7px; font-size: 10px; }
+}
+@media (max-width: 560px) {
+  .route-editor-target .gc-scheme-option { min-height: 30px; gap: 4px; padding-inline: 3px; font-size: 9px; }
+}
