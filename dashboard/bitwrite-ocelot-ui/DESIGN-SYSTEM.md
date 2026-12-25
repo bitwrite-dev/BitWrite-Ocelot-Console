@@ -87,19 +87,35 @@ The application canvas is pale blue rather than neutral white. The workspace use
 
 | Token | Value | Intended use |
 |---|---|---|
-| `--canvas` | `#F6F9FC` | Application background |
+| `--canvas` | `#F4F7FC` | Pale blue workspace canvas |
 | `--surface` | `#FFFFFF` | Cards, panels, menus and editor surfaces |
-| `--surface-subtle` | `#EEF5FA` | Quiet section backgrounds and selected neutral areas |
-| `--surface-hover` | `#F1F6FA` | Hovered rows and controls |
-| `--text-primary` | `#172B3A` | Main headings and body text |
-| `--text-secondary` | `#526879` | Supporting copy and metadata |
-| `--text-muted` | `#718596` | Timestamps, hints and tertiary labels |
-| `--border` | `#DCE6EE` | Default separators and component borders |
-| `--border-strong` | `#C7D6E2` | Emphasized boundaries |
-| `--accent` | `#287DB5` | Primary actions, links and selected navigation |
-| `--accent-hover` | `#216A9B` | Hovered primary actions |
-| `--accent-soft` | `#E7F2FA` | Selected/active background |
-| `--focus-ring` | `#4B9BD0` | Keyboard focus indicator |
+| `--surface-subtle` | `#EEF3FF` | Blue-tinted section and selected surfaces |
+| `--surface-hover` | `#EAF0FF` | Hovered rows and controls |
+| `--text-primary` | `#101D38` | Main headings and body text |
+| `--text-secondary` | `#4A5A75` | Supporting copy and metadata |
+| `--text-muted` | `#71809B` | Timestamps, hints and tertiary labels |
+| `--border` | `#DCE5F5` | Default separators and component borders |
+| `--border-strong` | `#C5D3EC` | Emphasized boundaries |
+| `--accent` | `#2563EB` | Cobalt primary actions, links and selected navigation |
+| `--accent-hover` | `#1D4ED8` | Hovered primary actions |
+| `--accent-soft` | `#E3ECFF` | Selected/active background |
+| `--focus-ring` | `#3B82F6` | Keyboard focus indicator |
+
+
+
+### 4.1.1 Create Route visual language — adopted refinements
+
+The Create Route reference uses a more expressive palette than the initial Dashboard foundation. Adopt these characteristics across the shared UI rather than limiting them to the Route editor:
+
+- Use **cobalt blue** as the unmistakable primary action and selection color, with a restrained blue gradient for primary actions only.
+- Give cards and major form sections stronger edge definition, a subtle blue-tinted elevation, and clean white content surfaces.
+- Use pale blue section headers and icon tiles to make groups recognizable without filling entire cards with saturated color.
+- Use distinct supporting accents where meaning benefits: violet for Plugin-related concepts, teal for runtime/observation concepts, and amber for attention or pending states. Semantic status colors remain governed by §4.2.
+- Make selected controls, active navigation, focus rings, and hover states visibly different from their resting state.
+- Preserve the workspace grid and short top fade. The grid must never show through white cards or lower form content.
+- Do not turn every component into a gradient. Saturated color belongs to primary actions, selected states, small icon tiles and meaningful status indicators; body text and large surfaces remain calm and readable.
+
+The revised visual system is a deliberate move away from the initial overly-neutral treatment while retaining the reference's technical clarity and operational restraint.
 
 ### 4.2 Semantic status colors
 
