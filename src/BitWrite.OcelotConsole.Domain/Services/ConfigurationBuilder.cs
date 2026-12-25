@@ -304,6 +304,7 @@ public class ConfigurationBuilder
         {
             BaseUrl = globalContributions?.BaseUrl ?? globalConfig.BaseUrl ?? "http://localhost:5000",
             RequestIdKey = globalContributions?.RequestIdKey ?? globalConfig.RequestIdKey ?? "X-Request-Id",
+            DownstreamScheme = globalConfig.DownstreamScheme ?? "http",
             RateLimitOptions = BuildGlobalRateLimitOptions(globalConfig.RateLimit)
         };
     }
@@ -367,6 +368,7 @@ public class GlobalConfiguration
 {
     public string? BaseUrl { get; init; }
     public string? RequestIdKey { get; init; }
+    public string? DownstreamScheme { get; init; }
     public DomainRateLimitConfig? RateLimit { get; init; }
 }
 
@@ -432,6 +434,7 @@ public class OcelotGlobalConfiguration
 {
     public string BaseUrl { get; init; } = "http://localhost:5000";
     public string RequestIdKey { get; init; } = "X-Request-Id";
+    public string DownstreamScheme { get; init; } = "http";
     public OcelotGlobalRateLimitOptions? RateLimitOptions { get; init; }
 }
 

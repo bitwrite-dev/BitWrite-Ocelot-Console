@@ -298,6 +298,7 @@ export function GlobalConfigurationPage() {
             GlobalConfiguration: {
               BaseUrl: draft.baseUrl.trim() || 'http://localhost:5000',
               RequestIdKey: draft.requestIdKey.trim() || 'X-Request-Id',
+              DownstreamScheme: draft.downstreamScheme.trim().toLowerCase() || 'http',
               ...((config.rateLimit || (baseline && JSON.stringify(draft.rateLimit) !== JSON.stringify(baseline.rateLimit))) ? {
                 RateLimitOptions: {
                   DisableRateLimitHeaders: draft.rateLimit.disableRateLimitHeaders,
@@ -308,7 +309,7 @@ export function GlobalConfigurationPage() {
               } : {}),
             },
           }}
-          note={<p>This preview reflects the <code>GlobalConfiguration</code> object currently emitted by the backend ConfigurationBuilder. QoS, HTTP handler and service-discovery fields are management settings that the current Ocelot ConfigurationBuilder does not emit into this object.</p>}
+          note={<p>This preview reflects the <code>GlobalConfiguration</code> object emitted by the backend ConfigurationBuilder. QoS, HTTP handler and service-discovery fields are management settings that the current Ocelot ConfigurationBuilder does not emit into this object.</p>}
         />
       </aside>
     </div>
