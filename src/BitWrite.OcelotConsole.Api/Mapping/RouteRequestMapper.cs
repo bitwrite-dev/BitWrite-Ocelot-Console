@@ -226,6 +226,11 @@ public static class RouteRequestMapper
             // This ID is never persisted and is not used for conflict exclusion.
             Id = RouteId.New(),
             Host = request.Host,
+            // Draft validation must carry the operator-facing Route key as well
+            // as the derived RouteKey used for conflict detection. Without this,
+            // RouteValidator sees FriendlyKey as null and reports a false
+            // ROUTE_KEY_REQUIRED error even when the request contains a key.
+            FriendlyKey = request.Key?.Trim(),
             Method = mapping.Value!.Method,
             UpstreamPath = mapping.Value.UpstreamPath,
             ServiceId = mapping.Value.ServiceId,

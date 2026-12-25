@@ -59,6 +59,7 @@ public class RouteRequestMapperTransportTests
 
         mapping.Success.Should().BeTrue("the mapping failed: " + string.Join(", ", mapping.Errors.Select(e => e.Field)));
         mapping.Value!.Configuration.Id.Should().NotBeNull();
+        mapping.Value.Configuration.FriendlyKey.Should().Be("users-list");
     }
 
     [Fact]

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 
 import { createRoute, deleteRoute, getEffectiveRoute, getRoute, getRoutePreview, getRoutes, setRouteEnabled, updateRoute, validateRoute } from '../../api/routes'
+import { toCreateRequest } from './route-model'
 import type { RouteRecord, RouteWriteRequest, RouteValidationResponse } from '../../api/routes'
 import { getServices } from '../../api/services'
 import { environmentQueryKeys } from '../../api/query-keys'
@@ -106,24 +107,16 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
       setLocalError('Route key, upstream path and Service are required.')
       return null
     }
-    const parsedTargets = targets.map((target, index) => {
+    const invalidTargetIndex = targets.findIndex(target => {
       const port = Number(target.port)
-      if (!target.host.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
-        setLocalError(`Downstream target ${index + 1} needs a host and a valid port.`)
-        return null
-      }
-      return { host: target.host.trim(), port, scheme: target.scheme, path: target.path.trim() || '/' }
+      return !target.host.trim() || !Number.isInteger(port) || port < 1 || port > 65535
     })
-    if (parsedTargets.some(target => target === null)) return null
-    setLocalError(null)
-    return {
-      ...form,
-      method: selectedMethods[0],
-      key: form.key.trim(),
-      upstreamPath: form.upstreamPath.trim(),
-      host: form.host?.trim() || null,
-      downstreamTargets: parsedTargets as NonNullable<(typeof parsedTargets)[number]>[],
+    if (invalidTargetIndex >= 0) {
+      setLocalError(`Downstream target ${invalidTargetIndex + 1} needs a host and a valid port.`)
+      return null
     }
+    setLocalError(null)
+    return toCreateRequest(form, selectedMethods[0], targets)
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
