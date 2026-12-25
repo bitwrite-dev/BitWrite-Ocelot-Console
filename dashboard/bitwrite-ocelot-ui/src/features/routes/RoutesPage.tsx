@@ -58,7 +58,7 @@ function fromRoute(route: RouteRecord): RouteWriteRequest {
   }
 }
 
-function RouteForm({ initial, validationRouteId, services, pending, error, onClose, onSubmit }: {
+function RouteForm({ initial, validationRouteId, services, pending, error, onClose, onSubmit, standalone = false }: {
   initial: RouteWriteRequest
   validationRouteId?: string
   services: { id: string; name: string }[]
@@ -66,6 +66,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
   error: string | null
   onClose: () => void
   onSubmit: (request: RouteWriteRequest) => void
+  standalone?: boolean
 }) {
   const [form, setForm] = useState(initial)
   const [selectedMethods, setSelectedMethods] = useState<string[]>(initial.method === '*' ? ['*'] : [initial.method])
@@ -155,7 +156,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     downstream: targets.map(target => `${target.scheme}://${target.host || 'host'}:${target.port || 'port'}${target.path || '/'}`),
   }
 
-  return <div className="route-editor-backdrop">
+  return <div className={standalone ? "route-editor-backdrop route-editor-backdrop--standalone" : "route-editor-backdrop"}>
     <section className="route-editor" aria-labelledby="route-form-title">
       <header className="route-editor-header">
         <div className="route-editor-heading">
@@ -307,13 +308,12 @@ function RouteError({ title, message, retry }: { title: string; message: string;
 
 export function RoutesPage() {
   const { environment } = useEnvironment()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('all')
   const [serviceId, setServiceId] = useState('')
-  const [createOpen, setCreateOpen] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
   const servicesQuery = useQuery({
     queryKey: environment ? environmentQueryKeys.services(environment, 'route-filter') : ['environment', null, 'services', 'route-filter'],
     queryFn: ({ signal }) => getServices({ page: 1, pageSize: 100 }, signal),
@@ -324,14 +324,6 @@ export function RoutesPage() {
     queryFn: ({ signal }) => getRoutes({ page, pageSize: PAGE_SIZE, search: search || undefined, serviceId: serviceId || undefined, isEnabled: status === 'all' ? undefined : status === 'enabled' }, signal),
     enabled: Boolean(environment),
   })
-  const createMutation = useMutation({
-    mutationFn: createRoute,
-    onSuccess: async () => {
-      setCreateOpen(false); setFormError(null); setPage(1)
-      await queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes'] })
-    },
-    onError: error => setFormError(error instanceof Error ? error.message : 'Route creation failed.'),
-  })
   const result = routesQuery.data
   const totalPages = Math.max(1, Math.ceil((result?.totalCount ?? 0) / PAGE_SIZE))
   const services = servicesQuery.data?.services.map(service => ({ id: service.id, name: service.name })) ?? []
@@ -339,7 +331,7 @@ export function RoutesPage() {
   return <div className="page-content routes-page">
     <div className="page-heading routes-heading">
       <div><div className="eyebrow">GATEWAY MANAGEMENT</div><h1>Routes</h1><p>Define request matching and forwarding rules across your downstream Services.</p></div>
-      <button className="service-button service-button--primary" disabled={!environment || !services.length} onClick={() => { setFormError(null); setCreateOpen(true) }}><Plus size={16} />Create Route</button>
+      <button className="service-button service-button--primary" disabled={!environment || !services.length} onClick={() => navigate('/routes/new')}><Plus size={16} />Create Route</button>
     </div>
     {!environment ? <RouteError title="No Environment selected" message="Select an Environment in Settings before managing Routes." /> :
       <section className="route-inventory-panel">
@@ -362,10 +354,43 @@ export function RoutesPage() {
               </tr>)}
             </tbody></table></div>
             <div className="route-pagination"><span>Showing {Math.min((page - 1) * PAGE_SIZE + 1, result.totalCount)}–{Math.min(page * PAGE_SIZE, result.totalCount)} of {result.totalCount} Routes</span><div><button className="service-button service-button--secondary service-button--small" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>Previous</button><span>Page {page} of {totalPages}</span><button className="service-button service-button--secondary service-button--small" disabled={page >= totalPages} onClick={() => setPage(current => current + 1)}>Next</button></div></div>
-          </> : <div className="route-empty-state"><GitBranch size={22} /><strong>No Routes found</strong><p>{search || serviceId || status !== 'all' ? 'Try adjusting the filters.' : 'Create your first Route to connect an incoming request to a downstream Service.'}</p><button className="service-button service-button--primary" disabled={!services.length} onClick={() => setCreateOpen(true)}><Plus size={15} />Create Route</button></div>}
+          </> : <div className="route-empty-state"><GitBranch size={22} /><strong>No Routes found</strong><p>{search || serviceId || status !== 'all' ? 'Try adjusting the filters.' : 'Create your first Route to connect an incoming request to a downstream Service.'}</p><button className="service-button service-button--primary" disabled={!services.length} onClick={() => navigate('/routes/new')}><Plus size={15} />Create Route</button></div>}
       </section>}
-    {createOpen && <RouteForm initial={emptyRequest(services[0]?.id ?? '')} services={services} pending={createMutation.isPending} error={formError} onClose={() => setCreateOpen(false)} onSubmit={request => createMutation.mutate(request)} />}
   </div>
+}
+
+export function RouteCreatePage() {
+  const { environment } = useEnvironment()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const servicesQuery = useQuery({
+    queryKey: environment ? environmentQueryKeys.services(environment, 'route-create') : ['environment', null, 'services', 'route-create'],
+    queryFn: ({ signal }) => getServices({ page: 1, pageSize: 100 }, signal),
+    enabled: Boolean(environment),
+  })
+  const createMutation = useMutation({
+    mutationFn: createRoute,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['environment', environment, 'routes'] })
+      navigate('/routes', { replace: true })
+    },
+  })
+  const services = servicesQuery.data?.services.map(service => ({ id: service.id, name: service.name })) ?? []
+
+  if (!environment) return <div className="page-content"><RouteError title="No Environment selected" message="Select an Environment in Settings before creating a Route." /></div>
+  if (servicesQuery.isPending) return <div className="page-content"><div className="route-loading"><span className="gateway-loader" />Loading Services…</div></div>
+  if (servicesQuery.isError) return <div className="page-content"><RouteError title="Services could not be loaded" message={servicesQuery.error instanceof Error ? servicesQuery.error.message : 'The Service list is unavailable.'} retry={() => void servicesQuery.refetch()} /></div>
+  if (!services.length) return <div className="page-content"><RouteError title="A Service is required" message="Create a Service before adding a Route." /></div>
+
+  return <RouteForm
+    initial={emptyRequest(services[0].id)}
+    services={services}
+    pending={createMutation.isPending}
+    error={createMutation.error instanceof Error ? createMutation.error.message : null}
+    standalone
+    onClose={() => navigate('/routes')}
+    onSubmit={request => createMutation.mutate(request)}
+  />
 }
 
 export function RouteDetailPage() {

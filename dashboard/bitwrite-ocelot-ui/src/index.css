@@ -517,3 +517,83 @@ a { color: inherit; text-decoration: none; }
 .route-editor-method-options label:focus-within{outline:2px solid #8da7d2;outline-offset:2px}
 .route-editor-method-picker>small{display:block;margin-top:8px;color:#8a96a8;font-size:10px;line-height:1.5}
 @media(max-width:560px){.route-editor-method-picker{grid-column:auto}.route-editor-method-options label{flex:1}}
+
+
+/* Route editor visual refinement aligned with the supplied reference */
+:root {
+  --canvas: #f6f9fc;
+  --surface: #ffffff;
+  --surface-subtle: #eef5fa;
+  --surface-hover: #f1f6fa;
+  --text-primary: #172b3a;
+  --text-secondary: #526879;
+  --text-muted: #718596;
+  --border: #dce6ee;
+  --border-strong: #c7d6e2;
+  --accent: #287db5;
+  --accent-hover: #216a9b;
+  --accent-soft: #e7f2fa;
+}
+.main-shell::before {
+  background-image:
+    linear-gradient(rgba(101, 133, 166, .17) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(101, 133, 166, .17) 1px, transparent 1px);
+}
+.route-editor-backdrop { background: transparent; }
+.route-editor-backdrop--standalone { min-height: calc(100vh - 64px); }
+.route-editor-backdrop--standalone .route-editor { min-height: calc(100vh - 64px); }
+.route-editor { color: var(--text-primary); }
+.route-editor-header {
+  padding: 28px clamp(24px, 3vw, 42px) 22px;
+  background: rgba(246, 249, 252, .96);
+  border-bottom: 1px solid var(--border);
+}
+.route-editor-heading h1 { color: #142b40; }
+.route-editor-heading p, .route-editor-back { color: #526879; }
+.route-editor-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 390px);
+  gap: 22px;
+  padding: 24px clamp(24px, 3vw, 42px) 56px;
+}
+.route-editor-section, .route-editor-preview-card {
+  border-color: #dce6ee;
+  box-shadow: 0 2px 8px rgba(27, 55, 80, .055), 0 10px 24px rgba(27, 55, 80, .035);
+}
+.route-editor-section-title h2 { color: #172b3a; }
+.route-editor-section-title p, .route-editor-target-head p { color: #526879; }
+.route-editor-index {
+  background: #e7f2fa;
+  color: #216a9b;
+  border: 1px solid #d2e6f4;
+}
+.route-editor-section .service-field small, .route-editor-toggle small,
+.route-editor-policy-toggle small, .route-editor-method-picker>small { color: #61778a; }
+.route-editor-toggle { border-color: #dce6ee; background: #f7fafc; }
+.route-editor-method-options label { border-color: #c7d6e2; color: #425b70; }
+.route-editor-method-options label.is-selected {
+  border-color: #287db5; background: #e7f2fa; color: #175f91;
+  box-shadow: inset 0 0 0 1px rgba(40,125,181,.18);
+}
+.route-editor-payload-card {
+  overflow: hidden; border-color: #102747; background: #0e1d38; color: #e6efff;
+  box-shadow: 0 8px 22px rgba(10, 28, 54, .16);
+}
+.route-editor-payload-card .eyebrow, .route-editor-payload-card h3 { color: #a9bddb; }
+.route-editor-payload-card pre {
+  overflow: auto; padding: 16px; border: 1px solid #263d60; border-radius: 9px;
+  background: #102342; color: #c8dcf8; font: 11px/1.7 'JetBrains Mono', ui-monospace, monospace;
+}
+.route-editor-preview-card h2 { color: #172b3a; }
+.route-editor-summary-row { border-color: #e2eaf1; }
+.route-editor-summary-row span { color: #61778a; }
+.route-editor-summary-row strong { color: #263f54; }
+.route-editor-aside-note { border-color: #c9ddeb; background: #edf6fb; color: #355a73; }
+@media (max-width: 1050px) {
+  .route-editor-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+}
+@media (max-width: 820px) {
+  .route-editor-layout { grid-template-columns: 1fr; }
+  .route-editor-aside { position: static; }
+  .route-editor-header { align-items: flex-start; flex-direction: column; }
+  .route-editor-header-actions { width: 100%; flex-wrap: wrap; }
+}
