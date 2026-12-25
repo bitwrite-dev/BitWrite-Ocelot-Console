@@ -78,7 +78,7 @@ export interface SnapshotCompare {
   differences: string[]
 }
 
-export interface SnapshotPageParams {
+export interface CurrentPublicationSummary {\n  current: { id: string; snapshotVersion: number; status: string; startedAt: string; completedAt: string | null } | null\n  history: { id: string; snapshotVersion: number; status: string; startedAt: string; completedAt: string | null }[]\n}\n\nexport function getCurrentPublication(signal?: AbortSignal) {\n  return apiRequest<CurrentPublicationSummary>('/api/v1/publications/current', { signal, environmentScoped: true })\n}\n\nexport interface SnapshotPageParams {
   page: number
   pageSize: number
   status?: string

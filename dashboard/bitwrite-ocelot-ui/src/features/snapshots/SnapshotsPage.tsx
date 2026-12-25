@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { useEnvironment } from '../../app/environment-context'
 import { useAuth } from '../../app/auth-context'
 import { environmentQueryKeys } from '../../api/query-keys'
-import { compareSnapshots, cloneSnapshot, exportSnapshot, getSnapshot, getSnapshotDeployment, getSnapshots, publishSnapshot, rollbackSnapshot } from '../../api/snapshots'
+import { compareSnapshots, cloneSnapshot, exportSnapshot, getSnapshot, getSnapshotDeployment, getSnapshots, getCurrentPublication, publishSnapshot, rollbackSnapshot } from '../../api/snapshots'
 import type { SnapshotArtifact } from '../../api/snapshots'
 
 const PAGE_SIZE=10
@@ -53,10 +53,10 @@ function SnapshotDetail({version,onClose,onChanged}:{version:number;onClose:()=>
 export function SnapshotsPage(){
  const {environment}=useEnvironment(),qc=useQueryClient()
  const [page,setPage]=useState(1),[status,setStatus]=useState('all'),[selected,setSelected]=useState<number|null>(null),[compare,setCompare]=useState<{version:number;with:number}|null>(null)
- const list=useQuery({queryKey:environmentQueryKeys.snapshots(environment??'none','list',page,PAGE_SIZE,status),queryFn:({signal})=>getSnapshots({page,pageSize:PAGE_SIZE,status:status==='all'?undefined:status},signal),enabled:Boolean(environment),placeholderData:p=>p})
+ const currentPublication=useQuery({queryKey:environmentQueryKeys.publications(environment??'none','current'),queryFn:({signal})=>getCurrentPublication(signal),enabled:Boolean(environment),refetchInterval:15000})\n const list=useQuery({queryKey:environmentQueryKeys.snapshots(environment??'none','list',page,PAGE_SIZE,status),queryFn:({signal})=>getSnapshots({page,pageSize:PAGE_SIZE,status:status==='all'?undefined:status},signal),enabled:Boolean(environment),placeholderData:p=>p})
  const diff=useQuery({queryKey:environmentQueryKeys.snapshots(environment??'none','compare',compare?.version,compare?.with),queryFn:({signal})=>compareSnapshots(compare!.version,compare!.with,signal),enabled:Boolean(environment&&compare)})
  const rows=list.data?.snapshots??[],total=list.data?.totalCount??0,pages=Math.max(1,Math.ceil(total/PAGE_SIZE))
- const current=rows.find(s=>s.publishedAt&&s.status.toLowerCase()!=='archived')
+ const currentVersion=currentPublication.data?.current?.snapshotVersion??null
  const invalidate=()=>{if(environment)void qc.invalidateQueries({queryKey:environmentQueryKeys.snapshots(environment)})}
  if(!environment)return <div className="page-content snapshot-page"><div className="page-heading"><div><div className="eyebrow">RELEASE MANAGEMENT / ENVIRONMENT</div><h1>Snapshots</h1><p>Immutable configuration releases.</p></div></div><div className="snapshot-empty-state"><Layers3 size={24}/><strong>Select an Environment</strong><p>Choose an Environment in Settings before managing Snapshots.</p><Link className="snapshot-button snapshot-button--primary" to="/settings">Open Settings</Link></div></div>
  return <div className="page-content snapshot-page">
