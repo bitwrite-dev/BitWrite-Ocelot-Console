@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
+using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
-using FluentAssertions;
 using Node1Config = ocelot.gateway.node1.Configuration;
 using Node2Config = ocelot.gateway.node2.Configuration;
 using Node3Config = ocelot.gateway.node3.Configuration;
