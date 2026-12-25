@@ -1,4 +1,4 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL?.trim() ?? '').replace(/\\/$/, '')
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL?.trim() ?? '').replace(/\/$/, '')
 const REFRESH_TOKEN_KEY = 'bitwrite.auth.refreshToken'
 const USER_KEY = 'bitwrite.auth.user'
 const AUTH_EXPIRED_EVENT = 'bitwrite:auth-expired'
@@ -107,7 +107,8 @@ export async function logoutAuthSession(): Promise<void> {
   const token = accessToken
   try {
     if (token) await fetch(endpoint('/api/v1/auth/logout'), { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } })
-  } finally { clearAuthSession() }
+  } catch { /* Local sign-out must still complete when the API is unreachable. */ }
+  finally { clearAuthSession() }
 }
 export function notifyAuthExpired() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
