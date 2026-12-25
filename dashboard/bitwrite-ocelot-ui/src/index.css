@@ -1121,3 +1121,22 @@ body { background: var(--canvas); color: var(--text-primary); }
 @media (prefers-reduced-motion: reduce) {
   .primary-button, .area-card, .gc-toggle { transition:none; }
 }
+
+
+/* Match the original Create Route workspace treatment exactly:
+   a 380px canvas layer, full-strength grid through 40%, then a gradual fade. */
+.main-shell::before {
+  inset: 0 0 auto;
+  height: 380px;
+  background-image:
+    radial-gradient(ellipse 60% 100% at 85% 0, rgba(37,99,235,.14), transparent 70%),
+    linear-gradient(rgba(37,99,235,.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(37,99,235,.05) 1px, transparent 1px);
+  background-size: auto, 36px 36px, 36px 36px;
+  -webkit-mask-image: linear-gradient(#000 40%, transparent);
+  mask-image: linear-gradient(#000 40%, transparent);
+}
+.topbar {
+  background: rgba(255,255,255,.78);
+  backdrop-filter: blur(6px);
+}
