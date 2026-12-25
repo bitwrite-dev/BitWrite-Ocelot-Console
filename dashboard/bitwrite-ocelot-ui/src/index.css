@@ -1407,3 +1407,42 @@ body { background: var(--canvas); color: var(--text-primary); }
     padding: 6px 16px 40px;
   }
 }
+
+
+/* Route editor's return control: compact, visible and consistent with the dashboard's cobalt controls. */
+.route-editor-back {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 0 0 16px;
+  padding: 0 11px;
+  border: 1px solid #cbdcf0;
+  border-radius: 8px;
+  background: #edf4ff;
+  color: #285b9d;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.route-editor-back:hover:not(:disabled) {
+  border-color: #9dbbe3;
+  background: #e1edff;
+  color: #194b8c;
+  box-shadow: 0 2px 7px rgba(37, 99, 235, .10);
+}
+.route-editor-back:focus-visible {
+  outline: 2px solid #7eabed;
+  outline-offset: 2px;
+}
+.route-editor-back:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.route-editor-back svg {
+  width: 14px;
+  height: 14px;
+}
