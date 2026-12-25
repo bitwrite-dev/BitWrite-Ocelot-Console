@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getRoutes } from './api/routes'
 import { getServices } from './api/services'
 import { apiRequest } from './api/client'
@@ -177,7 +177,7 @@ async function fetchDraftStatus(signal?: AbortSignal): Promise<Omit<DraftCounts,
   ): Promise<number> {
     const first = await fetchPage(1)
     let count = getItems(first).filter(item => item.isDraft).length
-    const pageSize = 100
+    const pageSize = first.pageSize || 100
     const pageCount = Math.ceil(first.totalCount / pageSize)
     for (let page = 2; page <= pageCount; page++) {
       const result = await fetchPage(page)
