@@ -593,11 +593,21 @@ public sealed class ConfigurationSubscriber : BackgroundService
                     _environment.GatewayId,
                     postCommit.State,
                     restored);
-                await DisposeCandidateRuntimeAsync(candidateRuntime);
+                if (restored || !ReferenceEquals(_releaseCache.Current, candidateExecution))
+                {
+                    await DisposeCandidateRuntimeAsync(candidateRuntime);
+                }
+                else
+                {
+                    _logger.LogCritical(
+                        "Snapshot {Version} could not restore the previous Release after lifecycle revalidation failed. RequestGate remains closed and the candidate Runtime is retained because it is still referenced by the dispatch cache.",
+                        version);
+                }
+
                 await ReportActivationResultAsync(
                     publication,
                     false,
-                    $"Snapshot {version} activation refused after commit: Gateway lifecycle is {postCommit.State}.",
+                    $"Snapshot {version} activation refused after commit: Gateway lifecycle is {postCommit.State}; restored={restored}.",
                     cancellationToken);
                 return;
             }
@@ -613,7 +623,17 @@ public sealed class ConfigurationSubscriber : BackgroundService
                 previousRelease,
                 previousFile,
                 cancellationToken);
-            await DisposeCandidateRuntimeAsync(candidateRuntime);
+            if (restored || !ReferenceEquals(_releaseCache.Current, candidateExecution))
+            {
+                await DisposeCandidateRuntimeAsync(candidateRuntime);
+            }
+            else
+            {
+                _logger.LogCritical(
+                    "Snapshot {Version} lost RequestGate authorization and the previous Release could not be restored. RequestGate remains closed and the candidate Runtime is retained because it is still referenced by the dispatch cache.",
+                    version);
+            }
+
             await ReportActivationResultAsync(
                 publication,
                 false,
