@@ -46,11 +46,17 @@ public sealed class ActiveGatewayReleaseHolderTests
         holder.Publish(ReleaseOne);
 
         var observed = new ConcurrentBag<ActiveGatewayRelease>();
+        using var readersReady = new CountdownEvent(4);
+        using var start = new ManualResetEventSlim();
         var stop = 0;
 
         var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
         {
-            while (Volatile.Read(ref stop) == 0)
+            readersReady.Signal();
+            start.Wait();
+
+            // Always take at least one sample after the coordinated start.
+            do
             {
                 var current = holder.Current;
                 if (current is not null)
@@ -58,10 +64,14 @@ public sealed class ActiveGatewayReleaseHolderTests
                     observed.Add(current);
                 }
             }
+            while (Volatile.Read(ref stop) == 0);
         })).ToArray();
 
         var writer = Task.Run(() =>
         {
+            readersReady.Wait();
+            start.Set();
+
             for (var index = 0; index < 2000; index++)
             {
                 holder.Publish(index % 2 == 0 ? ReleaseTwo : ReleaseOne);
