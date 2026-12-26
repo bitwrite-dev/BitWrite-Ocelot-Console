@@ -74,6 +74,9 @@ public sealed class RuntimePluginLifecycle
     /// The applied Execution Plan, when the host has one. When present and a plan is
     /// applied, only Plugins referenced by the plan are configured and started.
     /// </param>
+    /// <param name="pluginConfigurations">
+    /// Optional per-Plugin effective configurations copied from the exact published Execution Plan.
+    /// </param>
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     public RuntimePluginLifecycle(
         GatewayIdentity gateway,
