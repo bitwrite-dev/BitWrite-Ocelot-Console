@@ -421,7 +421,123 @@ public sealed class GatewayPluginPackageLoader
             throw new InvalidDataException("Plugin package is missing its declared entry assembly or .deps.json file.");
         }
 
+        await ValidateManagedDependencyClosureAsync(
+            depsPath,
+            Path.GetDirectoryName(entryPath)!,
+            cancellationToken).ConfigureAwait(false);
+
         return descriptor;
+    }
+
+    private static async Task ValidateManagedDependencyClosureAsync(
+        string depsPath,
+        string entryDirectory,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(depsPath);
+        using var document = await JsonDocument.ParseAsync(
+            stream,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        var root = document.RootElement;
+
+        if (!root.TryGetProperty("targets", out var targets) ||
+            targets.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException("Plugin .deps.json has no runtime targets.");
+        }
+
+        var targetName = root.TryGetProperty("runtimeTarget", out var runtimeTarget) &&
+                         runtimeTarget.ValueKind == JsonValueKind.Object &&
+                         runtimeTarget.TryGetProperty("name", out var nameElement) &&
+                         nameElement.ValueKind == JsonValueKind.String
+            ? nameElement.GetString()
+            : null;
+
+        if (string.IsNullOrWhiteSpace(targetName) ||
+            !targets.TryGetProperty(targetName, out var target) ||
+            target.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException("Plugin .deps.json does not contain its selected runtime target.");
+        }
+
+        var assets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var library in target.EnumerateObject())
+        {
+            if (library.Value.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            if (library.Value.TryGetProperty("runtime", out var runtimeAssets) &&
+                runtimeAssets.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var asset in runtimeAssets.EnumerateObject())
+                {
+                    if (asset.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    {
+                        assets.Add(asset.Name);
+                    }
+                }
+            }
+
+            if (library.Value.TryGetProperty("runtimeTargets", out var runtimeTargets) &&
+                runtimeTargets.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var asset in runtimeTargets.EnumerateObject())
+                {
+                    if (!asset.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+                        asset.Value.ValueKind != JsonValueKind.Object ||
+                        !asset.Value.TryGetProperty("assetType", out var assetType) ||
+                        !string.Equals(assetType.GetString(), "runtime", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    assets.Add(asset.Name);
+                }
+            }
+        }
+
+        if (assets.Count == 0)
+        {
+            throw new InvalidDataException("Plugin .deps.json declares no managed runtime assets.");
+        }
+
+        foreach (var asset in assets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var normalized = asset.Replace('\\', '/');
+            if (normalized.StartsWith("/", StringComparison.Ordinal) ||
+                normalized.Split('/').Any(segment => segment is "." or ".." || segment.Contains(':')))
+            {
+                throw new InvalidDataException($"Plugin .deps.json contains an unsafe managed asset path '{asset}'.");
+            }
+
+            var fileName = Path.GetFileName(normalized);
+            if (IsHostSharedAssembly(fileName))
+            {
+                continue;
+            }
+
+            var assetPath = Path.Combine(entryDirectory, fileName);
+            if (!File.Exists(assetPath))
+            {
+                throw new InvalidDataException(
+                    $"Plugin package is missing managed dependency '{fileName}' declared by .deps.json.");
+            }
+        }
+    }
+
+    private static bool IsHostSharedAssembly(string fileName)
+    {
+        var assemblyName = Path.GetFileNameWithoutExtension(fileName);
+        return assemblyName.Equals("BitWrite.OcelotConsole.Plugin.Abstractions", StringComparison.Ordinal) ||
+               assemblyName.Equals("BitWrite.OcelotConsole.Gateway.Abstractions", StringComparison.Ordinal) ||
+               assemblyName.StartsWith("Ocelot", StringComparison.Ordinal) ||
+               assemblyName.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal) ||
+               assemblyName.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal) ||
+               assemblyName.StartsWith("System.", StringComparison.Ordinal) ||
+               assemblyName is "System" or "netstandard" or "mscorlib";
     }
 
     private static void ValidateHostCompatibility(PluginManifest manifest)
