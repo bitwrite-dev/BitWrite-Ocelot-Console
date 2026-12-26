@@ -2,12 +2,12 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
 using NuGet.Common;
 using NuGet.Packaging.Signing;
 using Xunit;
+using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
 
@@ -48,13 +48,14 @@ public sealed class GatewayPluginPackageVerifierTests
     public async Task VerifyAsync_AcceptsPackageSignedByApprovedThirdParty()
     {
         using var certificate = CreatePublisherCertificate();
+        var fingerprint = Fingerprint(certificate);
         var package = await CreateSignedPackageAsync(certificate);
         var digest = Convert.ToHexString(SHA256.HashData(package));
 
         await _verifier.VerifyAsync(
             new MemoryStream(package),
             digest,
-            [Fingerprint(certificate)]);
+            [fingerprint]);
     }
 
     [Fact]
@@ -71,7 +72,7 @@ public sealed class GatewayPluginPackageVerifierTests
             [Fingerprint(unrelatedTrustedPublisher)]);
 
         await act.Should().ThrowAsync<InvalidDataException>()
-            .WithMessage("*not trusted*");
+            .WithMessage("*trusted publisher*");
     }
 
     [Fact]
