@@ -40,7 +40,8 @@ public sealed class GatewayPluginPackageVerifierTests
         await act.Should().ThrowAsync<Exception>()
             .Where(exception =>
                 exception is InvalidDataException ||
-                exception.GetType().Namespace?.StartsWith("NuGet", StringComparison.Ordinal) == true);
+                exception.GetType().Namespace == "NuGet.Packaging" ||
+                exception.GetType().Namespace == "NuGet.Packaging.Signing");
     }
 
     [Fact]
