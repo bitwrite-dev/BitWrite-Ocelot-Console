@@ -1,8 +1,8 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 using System.Text;
+using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
 using NuGet.Common;
@@ -89,7 +89,7 @@ public sealed class GatewayPluginPackageVerifierTests
     {
         using var input = new MemoryStream(CreateUnsignedPackage());
         using var output = new MemoryStream();
-        using var request = new AuthorSignPackageRequest(certificate, CryptoHashAlgorithmName.SHA256)
+        using var request = new AuthorSignPackageRequest(certificate, NuGet.Common.HashAlgorithmName.SHA256)
         {
             AllowUntrustedRoot = true
         };
