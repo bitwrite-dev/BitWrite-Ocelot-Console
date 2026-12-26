@@ -126,6 +126,101 @@ The Snapshot stores package references and exact digests, not binaries. Publicat
 
 The public SDK NuGet packages are not automatically the same thing as the executable Runtime Plugin package format.
 
+### 6.1.1 Candidate v1 package contract (proposal; pending product-owner approval)
+
+The following is the recommended concrete contract for the first executable Runtime Plugin package. It is intentionally a proposal, not an approved change to the public SDK or Manifest schema.
+
+#### Package identity
+
+- One `.nupkg` contains exactly one independently managed BitWrite Plugin.
+- The NuGet package ID is the package-distribution identity. The existing Manifest `id` remains the stable BitWrite Plugin identity; they are distinct identifiers and must not be conflated.
+- For an executable package, Manifest `packageId` is required and must exactly match the NuGet `.nuspec` package ID using NuGet's package-ID comparison rules.
+- NuGet package version and Manifest `version` must represent the same normalized Semantic Versioning 2.0.0 version. A mismatch rejects the package.
+- Manifest `id` remains the identity used by registration, activation, execution plans, and Plugin Lock.
+- The existing Snapshot Plugin Lock remains unchanged: `pluginId`, `packageVersion`, and `contentDigest`. The repository resolves this tuple to the immutable package record and its NuGet package ID. Do not add `packageId` to Snapshot merely to locate the package.
+- The package digest is computed over the complete original `.nupkg` bytes using SHA-256. It is repository/lock metadata, not a value embedded in the package's own Manifest; embedding a digest of the complete package inside that same package would be self-referential. The optional Manifest `packageDigest` must not override the computed digest.
+
+#### Proposed package layout
+
+Use standard NuGet package structure for the executable managed assets, plus a small BitWrite-owned metadata directory:
+
+```text
+BitWrite.Plugin.Consumers.1.0.0.nupkg
+├── BitWrite.Plugin.Consumers.nuspec
+├── README.md
+├── bitwrite/
+│   ├── manifest.json
+│   ├── runtime.json
+│   └── configuration.schema.json
+└── lib/
+    └── net10.0/
+        ├── BitWrite.OcelotConsole.Plugin.Consumers.dll
+        ├── BitWrite.OcelotConsole.Plugin.Consumers.deps.json
+        ├── <private managed dependency assemblies>
+        └── <other explicitly supported managed runtime assets>
+```
+
+- `manifest.json` is the existing public `PluginManifest` document, not a second identity format.
+- `runtime.json` is package execution metadata. Keeping the loader-specific entry point outside `PluginManifest` avoids making the general descriptive Manifest carry assembly-loading implementation details.
+- `configuration.schema.json` is required when the Plugin declares configuration; otherwise its absence must be explicitly permitted by the package validator.
+- The `lib/<TFM>` group identifies the managed runtime asset target. The target must be included in Manifest `compatibility.supportedTargetFrameworks` and supported by the Gateway Host.
+- The package is inspected as an archive before any executable assembly is loaded. Reject path traversal, duplicate/conflicting required entries, malformed archives, unsupported layouts, missing required metadata, and inconsistent identity/version data.
+- The package layout is versioned independently from the Manifest schema. Unknown future layout versions must be rejected with a structured diagnostic, not guessed.
+
+#### Proposed runtime descriptor
+
+Example `bitwrite/runtime.json`:
+
+```json
+{
+  "schemaVersion": "1.0",
+  "runtimeContractVersion": "1.0",
+  "targetFramework": "net10.0",
+  "entryAssembly": "lib/net10.0/BitWrite.OcelotConsole.Plugin.Consumers.dll",
+  "entryType": "BitWrite.OcelotConsole.Plugin.Consumers.ConsumersPlugin"
+}
+```
+
+- `entryAssembly` is a normalized package-relative path. It must resolve inside the extracted package root; absolute paths and traversal segments are invalid.
+- `entryType` is the fully qualified CLR type name, without requiring an assembly-wide type scan.
+- Exactly one declared entry type is permitted for a package. The type must be public, concrete, implement the Host-shared `IRuntimePlugin` contract, and expose a public parameterless constructor for v1.
+- The Host loads only the declared assembly and resolves only the declared type. It does not enumerate package DLLs looking for implementations.
+- Construction must be deterministic and side-effect-free. Plugin setup and Host contributions happen through the existing `IRuntimePlugin.ConfigureAsync` and optional lifecycle contracts, not constructor-time network or file operations.
+- The v1 proposal deliberately avoids adding an `IRuntimePluginFactory` API. A factory can be considered later only if real Plugin requirements demonstrate that the existing lifecycle and controlled registration context are insufficient.
+- `runtimeContractVersion` is separate from NuGet package version, Plugin version, Manifest schema version, and BitWrite product version. The Host advertises the supported Runtime contract range and rejects unsupported values before assembly loading.
+
+#### Managed dependency policy proposal
+
+- A Plugin package must be self-contained for its private managed runtime dependencies: package its publish output, including the entry assembly's `.deps.json` and required private managed assemblies.
+- Do not require a Gateway Node to contact nuget.org or perform a NuGet restore during activation. Do not resolve transitive dependencies from public feeds at runtime.
+- The package must not bundle duplicate copies of Host-shared contract/framework assemblies. The Host supplies the .NET shared framework, ASP.NET Core/Ocelot runtime assemblies, and the approved BitWrite Plugin SDK/Runtime contract assemblies from its default load context.
+- Each Plugin package receives an isolated `AssemblyLoadContext` using `AssemblyDependencyResolver` for its private dependencies. A deliberate shared-assembly policy is required to preserve type identity for Host contracts and framework/Ocelot APIs.
+- The existing Manifest `dependencies` field means Plugin-to-Plugin dependencies only. It is not a NuGet assembly dependency list and must not be used to construct an assembly load order. Existing Plugin execution ordering remains governed by the published Execution Plan.
+- Native dependencies, RID-specific assets, satellite resources, and package-to-package assembly sharing are not part of the v1 proposal unless an official Plugin demonstrates a concrete requirement. Their support must be designed explicitly rather than inferred from arbitrary files in a package.
+
+#### Compatibility and validation
+
+Before executable loading, the Control Plane importer and Gateway verifier must validate, at minimum:
+
+1. NuGet package ID/version against Manifest `packageId`/`version`.
+2. Plugin ID and the existing Manifest schema using the current public validator.
+3. Runtime descriptor schema and supported Runtime contract version.
+4. Target framework and declared BitWrite/Ocelot compatibility against the actual Gateway Host.
+5. Entry assembly and entry type presence, package-relative path safety, and required `.deps.json`.
+6. Package signature against the trusted publisher policy.
+7. SHA-256 of the complete `.nupkg` against the immutable repository record and Snapshot Plugin Lock.
+8. Required managed dependency closure within the package, without executing Plugin code.
+
+Manifest `publisher` remains descriptive metadata. Publisher trust is established from the verified NuGet author signature and the configured publisher trust record, not from a self-asserted Manifest string.
+
+#### Remaining decisions for product-owner review
+
+- Approve or change the proposed separate `bitwrite/runtime.json` descriptor and its fields.
+- Approve direct `IRuntimePlugin` entry type with a public parameterless constructor for v1, rather than introducing a factory contract now.
+- Approve self-contained private managed dependencies in each `.nupkg`, with no runtime NuGet restore or public-feed dependency.
+- Confirm whether v1 can explicitly exclude native/RID-specific dependencies and package-to-package shared assemblies.
+- Confirm the initial Runtime contract versioning rule and the Host's supported version range.
+
 ### 6.2 Repository and distribution implementation
 
 - Immutable publication and retrieval contract.
