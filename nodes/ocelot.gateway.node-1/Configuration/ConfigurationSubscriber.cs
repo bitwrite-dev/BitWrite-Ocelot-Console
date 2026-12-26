@@ -355,6 +355,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         // Activation starts here: admission closes before any active state changes.
         var previousExecution = _releaseCache.Current;
+        var previousLastKnownGood = _releaseCache.LastKnownGood;
         var previousRelease = previousExecution?.Release ?? _releaseHolder.Current;
 
         // Resolve only the unique Plugin packages referenced by this exact
@@ -414,12 +415,13 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return;
         }
 
-        // The exact document the writer puts on disk is what Ocelot loads, so the
-        // acknowledgement compares against that rather than the raw Snapshot.
+        // Every Plugin stage is installed in the Host pipeline up front, so the
+        // candidate can safely prepare new stage registrations at Release time.
         var expectedOcelot = ParseOcelotFileConfiguration(
             OcelotConfigurationWriter.ToOcelotConfiguration(content) ?? string.Empty);
         if (expectedOcelot is null)
         {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
             _logger.LogWarning(
                 "Snapshot {Version} is not a readable Ocelot configuration; keeping the current one", version);
             await ReportActivationResultAsync(
@@ -429,6 +431,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         if (!await _gate.DrainAsync(_drainTimeout, cancellationToken))
         {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
             _logger.LogWarning(
                 "Snapshot {Version} activation aborted: admitted requests did not drain within {Timeout}",
                 version, _drainTimeout);
@@ -447,6 +450,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
         }
         catch (Exception exception)
         {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
             _logger.LogWarning(
                 exception,
                 "Snapshot {Version} activation aborted: Gateway lifecycle could not be verified; RequestGate remains closed.",
@@ -461,6 +465,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         if (!preCommit.Allowed)
         {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
             _logger.LogWarning(
                 "Snapshot {Version} activation refused for Gateway {GatewayId}: {Lifecycle}",
                 version,
@@ -477,13 +482,21 @@ public sealed class ConfigurationSubscriber : BackgroundService
         var activated = false;
         string? failure = null;
         string? previousFile = null;
+        var configurationWriteAttempted = false;
 
         try
         {
-            // Recovery needs the exact file that was active before the candidate,
-            // including the first activation where no execution exists yet.
+            // Recover from the exact active file if the candidate is not accepted.
             previousFile = await TryReadCurrentFileAsync(cancellationToken);
 
+            // Configure ran while preparing the candidate; start only after all
+            // admitted requests have drained and the fenced session was rechecked.
+            if (candidateRuntime is not null)
+            {
+                await candidateRuntime.StartAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            configurationWriteAttempted = true;
             if (!await _writer.WriteAsync(content, cancellationToken))
             {
                 throw new InvalidOperationException("Ocelot rejected the configuration");
@@ -498,7 +511,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
                     "Ocelot did not confirm the candidate configuration within the timeout");
             }
 
-            // One atomic publication of the release and its exact dispatch chains.
+            // One atomic publication of the release, its dispatch chains, and its Runtime owner.
             _releaseCache.Activate(candidateExecution);
 
             if (_releaseCache.Current is not { } current || !current.Equals(candidateExecution))
@@ -512,11 +525,21 @@ public sealed class ConfigurationSubscriber : BackgroundService
         {
             failure = exception.Message;
 
-            var restored = await RestoreAsync(
-                previousExecution, previousRelease, previousFile, cancellationToken);
+            // A failed Plugin Start does not mutate Ocelot or the active cache.
+            // Avoid an unnecessary rollback when no configuration write began.
+            var restored = !configurationWriteAttempted;
+            if (configurationWriteAttempted)
+            {
+                restored = await RestoreAsync(
+                    previousExecution,
+                    previousLastKnownGood,
+                    previousRelease,
+                    previousFile,
+                    cancellationToken);
+            }
+
             if (!restored)
             {
-                // Never admit requests into a potentially inconsistent release.
                 _logger.LogCritical(
                     "CRITICAL: activation of Snapshot {Version} failed ({Failure}) and the previous release could not be restored and confirmed. The Request Gate remains closed.",
                     version, failure);
@@ -525,6 +548,13 @@ public sealed class ConfigurationSubscriber : BackgroundService
                     false,
                     $"CRITICAL: activation failed ({failure}) and restoration failed; gate remains closed",
                     cancellationToken);
+
+                // Do not dispose a candidate still referenced by the cache.
+                if (!ReferenceEquals(_releaseCache.Current, candidateExecution))
+                {
+                    await DisposeCandidateRuntimeAsync(candidateRuntime);
+                }
+
                 return;
             }
         }
@@ -552,6 +582,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
             {
                 var restored = await RestoreAsync(
                     previousExecution,
+                    previousLastKnownGood,
                     previousRelease,
                     previousFile,
                     cancellationToken);
@@ -562,6 +593,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
                     _environment.GatewayId,
                     postCommit.State,
                     restored);
+                await DisposeCandidateRuntimeAsync(candidateRuntime);
                 await ReportActivationResultAsync(
                     publication,
                     false,
@@ -573,37 +605,61 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         var gateOpened = await TryOpenGateAsync("post-activation", cancellationToken);
 
+        if (activated && !gateOpened)
+        {
+            var restored = await RestoreAsync(
+                previousExecution,
+                previousLastKnownGood,
+                previousRelease,
+                previousFile,
+                cancellationToken);
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
+            await ReportActivationResultAsync(
+                publication,
+                false,
+                $"Snapshot {version} was activated but RequestGate authorization was lost; restored={restored}.",
+                cancellationToken);
+            return;
+        }
+
         if (activated)
         {
-            if (!gateOpened)
+            _activePublicationId = publication.PublicationId;
+            _logger.LogInformation(
+                "Loaded published snapshot {Version} from Publication {PublicationId}",
+                version,
+                publication.PublicationId);
+
+            // The just-replaced active execution is now Last Known-Good. Only
+            // the older LKG is no longer reachable and can be retired.
+            if (previousLastKnownGood?.Runtime is not null &&
+                !ReferenceEquals(previousLastKnownGood, previousExecution) &&
+                !ReferenceEquals(previousLastKnownGood.Runtime, candidateRuntime))
             {
-                var restored = await RestoreAsync(
-                    previousExecution,
-                    previousRelease,
-                    previousFile,
-                    cancellationToken);
-                await ReportActivationResultAsync(
-                    publication,
-                    false,
-                    $"Snapshot {version} was activated but RequestGate authorization was lost; restored={restored}.",
-                    cancellationToken);
-                return;
+                await previousLastKnownGood.Runtime.DisposeAsync();
             }
 
-            _activePublicationId = publication.PublicationId;
-            _logger.LogInformation("Loaded published snapshot {Version} from Publication {PublicationId}", version, publication.PublicationId);
             await ReportActivationResultAsync(publication, true, null, cancellationToken);
         }
         else
         {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
             _logger.LogWarning(
-                "Snapshot {Version} could not be activated ({Failure}); the previous release was restored",
+                "Snapshot {Version} could not be activated ({Failure}); the previous release was retained",
                 version, failure);
             await ReportActivationResultAsync(
                 publication,
                 false,
-                $"Snapshot {version} activation failed ({failure}); previous release restored",
+                $"Snapshot {version} activation failed ({failure}); previous release retained",
                 cancellationToken);
+        }
+    }
+
+    private static async ValueTask DisposeCandidateRuntimeAsync(RuntimePluginReleaseRuntime? runtime)
+    {
+        if (runtime is not null)
+        {
+            await runtime.DisposeAsync().ConfigureAwait(false);
         }
     }
 
