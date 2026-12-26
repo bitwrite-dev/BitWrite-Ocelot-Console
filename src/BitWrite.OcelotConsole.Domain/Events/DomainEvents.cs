@@ -152,7 +152,7 @@ public record SessionAuthenticated(SessionId SessionId, UserId UserId, string Re
 public record SessionRevoked(SessionId SessionId, UserId UserId, string Reason, string RevokedBy, DateTimeOffset RevokedAt) : DomainEvent;
 
 // RefreshToken events (§8)
-public record RefreshTokenCreated(RefreshTokenId TokenId, UserId UserId, DateTimeOffset ExpiresAt, string CorrelationId) : DomainEvent;
+public record RefreshTokenCreated(RefreshTokenId TokenId, UserId UserId, DateTimeOffset ExpiresAt, string _CorrelationId) : DomainEvent;
 public record RefreshTokenRevoked(RefreshTokenId TokenId, UserId UserId, string RevokedBy, string Reason) : DomainEvent;
 public record RefreshTokenRotated(RefreshTokenId TokenId, UserId UserId, string ReplacedByTokenId) : DomainEvent;
 
