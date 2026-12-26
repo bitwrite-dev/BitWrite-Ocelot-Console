@@ -10,6 +10,7 @@ using Ocelot.Responses;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
+#pragma warning disable ASPDEPR008, ASPDEPR004
 
 /// <summary>
 /// PE-05.05 G2: the Gate may reopen only once Ocelot's active internal

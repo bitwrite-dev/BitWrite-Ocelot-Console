@@ -17,6 +17,7 @@ using Ocelot.Middleware;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
+#pragma warning disable ASPDEPR008, ASPDEPR004
 
 /// <summary>
 /// Task 7: owner-tagged registrations and Route.Key-based dispatch from the

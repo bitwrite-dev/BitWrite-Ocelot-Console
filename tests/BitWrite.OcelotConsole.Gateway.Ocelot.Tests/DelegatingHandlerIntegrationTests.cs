@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
+#pragma warning disable ASPDEPR008, ASPDEPR004
 
 public sealed class DelegatingHandlerIntegrationTests
 {

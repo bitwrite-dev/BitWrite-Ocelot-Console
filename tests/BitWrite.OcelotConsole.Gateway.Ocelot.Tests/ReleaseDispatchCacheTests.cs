@@ -5,6 +5,7 @@ using FluentAssertions;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
+#pragma warning disable ASPDEPR008, ASPDEPR004
 
 /// <summary>
 /// PE-05.05 G1: a release and its dispatch chains are published as one
