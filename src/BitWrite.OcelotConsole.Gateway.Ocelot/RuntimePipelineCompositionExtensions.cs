@@ -162,6 +162,14 @@ public static class RuntimePipelineCompositionExtensions
         }
     }
 
+    private static IReadOnlyList<GatewayPipelineStage> SupportedStages() =>
+    [
+        GatewayPipelineStage.PreErrorResponder,
+        GatewayPipelineStage.PreAuthentication,
+        GatewayPipelineStage.PreAuthorization,
+        GatewayPipelineStage.PreQueryStringBuilder,
+    ];
+
     /// <summary>
     /// Determines whether the host adapter composes the given pipeline stage.
     /// </summary>
