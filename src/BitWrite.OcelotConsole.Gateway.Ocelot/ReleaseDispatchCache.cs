@@ -121,6 +121,17 @@ public sealed class ReleaseDispatchCache
     }
 
     /// <summary>
+    /// Restores a specific execution and the Last Known-Good pointer captured before a candidate transaction.
+    /// </summary>
+    public void RestoreExecution(
+        ActiveReleaseExecution? execution,
+        ActiveReleaseExecution? lastKnownGood)
+    {
+        Interlocked.Exchange(ref _current, execution);
+        Volatile.Write(ref _lastKnownGood, lastKnownGood);
+    }
+
+    /// <summary>
     /// Restores the Last Known-Good execution.
     /// </summary>
     /// <returns><see langword="true"/> when the restoration was confirmed.</returns>
