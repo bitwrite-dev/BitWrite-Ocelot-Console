@@ -214,18 +214,18 @@ async function fetchDraftStatus(signal?: AbortSignal): Promise<Omit<DraftCounts,
 
 function DraftStatusBanner({ counts }: { counts: DraftCounts }) {
   if (counts.loading) return null
+  if (counts.hasErrors) return <div className="draft-status-banner draft-status-banner--warning" role="status">
+    <div className="draft-status-banner-icon"><AlertTriangle size={17} /></div>
+    <div><strong>Draft status is partially unavailable</strong>
+      <p>Some configuration state could not be checked. Do not assume there are no pending changes.</p>
+    </div>
+  </div>
   if (counts.total > 0) return <div className="draft-status-banner" role="status">
     <div className="draft-status-banner-icon"><AlertTriangle size={17} /></div>
     <div><strong>{counts.total} unsnapshotted configuration change{counts.total === 1 ? '' : 's'}</strong>
       <p>These changes are saved in the selected Environment but are not included in a Snapshot yet. Gateway Nodes continue using the currently published configuration.</p>
     </div>
     <span className="draft-status-banner-meta">DRAFT · NOT SNAPSHOTTED</span>
-  </div>
-  if (counts.hasErrors) return <div className="draft-status-banner draft-status-banner--warning" role="status">
-    <div className="draft-status-banner-icon"><AlertTriangle size={17} /></div>
-    <div><strong>Draft status is partially unavailable</strong>
-      <p>Some configuration state could not be checked. Do not assume there are no pending changes.</p>
-    </div>
   </div>
   return <div className="draft-status-clear" role="status"><CheckCircle2 size={15} /> All tracked configuration changes are captured in a Snapshot.</div>
 }
@@ -292,7 +292,13 @@ export function App() {
     return <Navigate to={`/login?returnUrl=${encodeURIComponent(requested)}`} replace />
   }
   if (location.pathname === '/login') {
-    const safeReturn = returnUrl && returnUrl.startsWith('/') && !returnUrl.startsWith('/login') ? returnUrl : '/'
+    const safeReturn = returnUrl &&
+    returnUrl.startsWith('/') &&
+    !returnUrl.startsWith('/login') &&
+    !returnUrl.startsWith('//') &&
+    !returnUrl.includes('\\')
+    ? returnUrl
+    : '/'
     return <Navigate to={safeReturn} replace />
   }
   return <DashboardApp user={user} onLogout={() => { void logout() }} />

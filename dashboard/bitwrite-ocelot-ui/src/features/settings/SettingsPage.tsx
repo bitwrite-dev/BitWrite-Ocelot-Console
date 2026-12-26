@@ -177,7 +177,7 @@ export function SettingsPage() {
         {environmentSection}
         <section className="settings-section settings-error" role="alert">
           <AlertCircle size={20} />
-          <div><strong>Could not load system settings</strong><p>{message}</p><small>The backend protects GET /api/v1/settings with the settings.read permission. The current new-dashboard API client does not yet provide an authenticated session, so Ocelot version and operational values cannot be read or saved until authentication is connected.</small></div>
+          <div><strong>Could not load system settings</strong><p>{message}</p><small>The backend protects GET /api/v1/settings with the settings.read permission. Ensure you have the required role/permission.</small></div>
           <button type="button" className="settings-button settings-button--secondary" onClick={() => void settingsQuery.refetch()}>Try again</button>
         </section>
         <div className="settings-savebar"><span>{environmentDirty ? 'You have an unsaved Environment selection.' : 'Environment selection is saved.'}</span><button type="button" className="settings-button settings-button--primary" onClick={() => setEnvironment(environmentDraft || null)} disabled={!environmentDirty}><Save size={15} />Save Environment</button></div>

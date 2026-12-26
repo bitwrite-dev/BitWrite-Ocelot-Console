@@ -124,6 +124,7 @@ export function ServiceDetailPage() {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment) }),
           queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment, 'detail', serviceId) }),
+          queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }),
         ])
       }
     },
@@ -132,7 +133,10 @@ export function ServiceDetailPage() {
   const deleteMutation = useMutation({
     mutationFn: () => deleteService(serviceId),
     onSuccess: async () => {
-      if (environment) await queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment) })
+      if (environment) {
+        await queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment) })
+        queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
+      }
       navigate('/services', { replace: true })
     },
     onError: error => setMutationError(error instanceof Error ? error.message : 'Service deletion failed.'),
