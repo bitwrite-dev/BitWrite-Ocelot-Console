@@ -94,10 +94,11 @@ public sealed class PluginPackageInspector
             if (!string.Equals(runtime.TargetFramework, "net10.0", StringComparison.Ordinal))
                 throw new InvalidDataException("The Plugin package target framework must be net10.0.");
 
-            if (string.IsNullOrWhiteSpace(runtime.EntryAssembly))
+            var entryAssemblyValue = runtime.EntryAssembly;
+            if (string.IsNullOrWhiteSpace(entryAssemblyValue))
                 throw new InvalidDataException("The runtime entryAssembly is required.");
 
-            var entryAssembly = NormalizePackagePath(runtime.EntryAssembly);
+            var entryAssembly = NormalizePackagePath(entryAssemblyValue);
             if (!entryAssembly.StartsWith("lib/net10.0/", StringComparison.Ordinal) ||
                 !entryAssembly.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The runtime entryAssembly must point to a DLL under lib/net10.0/.");
