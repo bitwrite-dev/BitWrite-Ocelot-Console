@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
@@ -697,13 +698,38 @@ public sealed class ConfigurationSubscriber : BackgroundService
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var packageBytes = await _controlPlaneClient.DownloadPluginPackageAsync(
-                    _environment.GatewayId,
-                    entry.PluginId.Value,
-                    entry.PackageVersion.ToString(),
-                    entry.ContentDigest,
-                    session,
-                    cancellationToken);
+                byte[] packageBytes;
+                try
+                {
+                    packageBytes = await _controlPlaneClient.DownloadPluginPackageAsync(
+                        _environment.GatewayId,
+                        entry.PluginId.Value,
+                        entry.PackageVersion.ToString(),
+                        entry.ContentDigest,
+                        session,
+                        cancellationToken);
+                }
+                catch (HttpRequestException exception) when (
+                    exception.StatusCode is null ||
+                    exception.StatusCode == HttpStatusCode.NotFound ||
+                    exception.StatusCode == HttpStatusCode.RequestTimeout ||
+                    (int)exception.StatusCode >= 500)
+                {
+                    _logger.LogWarning(
+                        exception,
+                        "Could not retrieve Plugin {PluginId} package {PackageVersion} from the Control Plane; attempting the exact digest from the Gateway package cache.",
+                        entry.PluginId.Value,
+                        entry.PackageVersion);
+
+                    var cachedPackage = await _packageLoader.LoadCachedAsync(
+                        entry.PluginId.Value,
+                        entry.PackageVersion.ToString(),
+                        entry.ContentDigest,
+                        trustedPublishers,
+                        cancellationToken);
+                    loaded.Add(cachedPackage);
+                    continue;
+                }
 
                 await using var packageStream = new MemoryStream(packageBytes, writable: false);
                 var package = await _packageLoader.LoadAsync(
