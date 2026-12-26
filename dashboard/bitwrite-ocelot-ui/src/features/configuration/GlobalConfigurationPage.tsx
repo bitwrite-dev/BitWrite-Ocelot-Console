@@ -30,14 +30,6 @@ function toText(value: number | null | undefined) { return value == null ? '' : 
 function toNullableText(value: string) { const result = value.trim(); return result === '' ? null : result }
 function toNullableNumber(value: string) { const result = value.trim(); if (!result) return null; const number = Number(result); return Number.isFinite(number) ? number : null }
 
-function replaceUrlScheme(value: string, scheme: string): string {
-  const trimmed = value.trim()
-  if (!trimmed || !scheme) return value
-  // Only update an existing absolute URL; never invent a host for an empty or invalid Base URL.
-  if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s/]+/i.test(trimmed)) return value
-  return trimmed.replace(/^[a-z][a-z0-9+.-]*:/i, `${scheme.toLowerCase()}:`)
-}
-
 function configurationToDraft(config: GlobalConfiguration): ConfigurationDraft {
   return {
     baseUrl: config.baseUrl ?? '',
@@ -249,7 +241,7 @@ export function GlobalConfigurationPage() {
           <div className="gc-field gc-scheme-field">
             <div className="gc-field-label-row"><label id="gc-scheme-label">Downstream scheme</label><span className="gc-help-wrap"><button className="gc-help-trigger" type="button" aria-label="Help: Downstream scheme"><HelpCircle size={14} /></button><span className="gc-help-tooltip" role="tooltip">Default protocol used when forwarding requests to downstream services whose route configuration does not specify a scheme. Choose HTTP or HTTPS for HTTP services, or gRPC or gRPCS for gRPC services.</span></span></div>
             <div className="gc-scheme-picker" role="group" aria-labelledby="gc-scheme-label">
-              {['http', 'https', 'grpc', 'grpcs'].map(scheme => <button key={scheme} type="button" className={`gc-scheme-option ${draft.downstreamScheme.toLowerCase() === scheme ? 'is-selected' : ''}`} aria-pressed={draft.downstreamScheme.toLowerCase() === scheme} onClick={() => setDraft(current => ({ ...current, downstreamScheme: scheme, baseUrl: replaceUrlScheme(current.baseUrl, scheme) }))}>
+              {['http', 'https', 'grpc', 'grpcs'].map(scheme => <button key={scheme} type="button" className={`gc-scheme-option ${draft.downstreamScheme.toLowerCase() === scheme ? 'is-selected' : ''}`} aria-pressed={draft.downstreamScheme.toLowerCase() === scheme} onClick={() => setDraft(current => ({ ...current, downstreamScheme: scheme }))}>
                 <span className="gc-scheme-indicator" />{scheme.toUpperCase()}
               </button>)}
             </div>
