@@ -2,6 +2,7 @@ using System.Reflection;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 
@@ -113,10 +114,12 @@ public sealed class PluginDispatchChainFactory
 
         var stages = new Dictionary<GatewayPipelineStage, ReleaseStageChains>();
 
-        foreach (var stage in _registrations
-                     .Select(registration => registration.Stage)
-                     .Distinct()
-                     .OrderBy(stage => stage))
+        foreach (var registration in _registrations)
+        {
+            ValidateRegistration(registration);
+        }
+
+        foreach (var stage in SupportedStages())
         {
             var gateway = BuildChain(
                 stage,
@@ -146,42 +149,115 @@ public sealed class PluginDispatchChainFactory
         bool includeHostMiddleware,
         RequestDelegate terminal)
     {
-        var branch = new ApplicationBuilder(_services);
+        var registrations = new List<(RuntimeMiddlewareRegistration Registration, RuntimePluginExecutionContext? Context)>();
 
         if (includeHostMiddleware)
         {
-            foreach (var host in Ordered(_registrations.Where(registration =>
-                         registration.Stage == stage && registration.OwnerPluginId is null)))
-            {
-                branch.UseMiddleware(host.MiddlewareType);
-            }
+            registrations.AddRange(Ordered(_registrations.Where(registration =>
+                    registration.Stage == stage && registration.OwnerPluginId is null))
+                .Select(registration => (registration, (RuntimePluginExecutionContext?)null)));
         }
 
         foreach (var entry in planEntries)
         {
             var executionContext = new RuntimePluginExecutionContext(entry.PluginId, entry.Configuration);
+            registrations.AddRange(Ordered(_registrations.Where(registration =>
+                    registration.Stage == stage &&
+                    registration.OwnerPluginId is not null &&
+                    string.Equals(
+                        registration.OwnerPluginId.Value,
+                        entry.PluginId.Value,
+                        StringComparison.Ordinal)))
+                .Select(registration => (registration, AcceptsExecutionContext(registration.MiddlewareType)
+                    ? executionContext
+                    : null)));
+        }
 
-            foreach (var registration in Ordered(_registrations.Where(registration =>
-                         registration.Stage == stage &&
-                         registration.OwnerPluginId is not null &&
-                         string.Equals(
-                             registration.OwnerPluginId.Value,
-                             entry.PluginId.Value,
-                             StringComparison.Ordinal))))
+        // Conventional ASP.NET Core middleware is instantiated when its branch
+        // is built. Build that branch against the admitted request's provider so
+        // Plugin Scoped services resolve from the Release-scoped request overlay.
+        return context =>
+        {
+            var branch = new ApplicationBuilder(context.RequestServices);
+            foreach (var (registration, executionContext) in registrations)
             {
-                if (AcceptsExecutionContext(registration.MiddlewareType))
-                {
-                    branch.UseMiddleware(registration.MiddlewareType, executionContext);
-                }
-                else
+                if (executionContext is null)
                 {
                     branch.UseMiddleware(registration.MiddlewareType);
                 }
+                else
+                {
+                    branch.UseMiddleware(registration.MiddlewareType, executionContext);
+                }
             }
+
+            branch.Run(terminal);
+            return branch.Build()(context);
+        };
+    }
+
+    private static IReadOnlyList<GatewayPipelineStage> SupportedStages() =>
+    [
+        GatewayPipelineStage.PreErrorResponder,
+        GatewayPipelineStage.PreAuthentication,
+        GatewayPipelineStage.PreAuthorization,
+        GatewayPipelineStage.PreQueryStringBuilder,
+    ];
+
+    private static void ValidateRegistration(RuntimeMiddlewareRegistration registration)
+    {
+        if (!SupportedStages().Contains(registration.Stage))
+        {
+            throw new RuntimePluginRegistrationException(
+            [
+                new BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.PluginDiagnostic(
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.PluginDiagnosticCodes.UnsupportedPipelineStage,
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.DiagnosticSeverity.Error,
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.DiagnosticStage.Registration,
+                    $"Pipeline stage '{registration.Stage}' is not supported by this Gateway host.",
+                    registration.OwnerPluginId,
+                    "Ocelot:Pipeline"),
+            ]);
         }
 
-        branch.Run(terminal);
-        return branch.Build();
+        var methods = registration.MiddlewareType
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Where(method => method.Name is "Invoke" or "InvokeAsync")
+            .ToArray();
+        if (methods.Length != 1 ||
+            methods[0].GetParameters() is not { Length: > 0 } parameters ||
+            parameters[0].ParameterType != typeof(HttpContext) ||
+            !typeof(Task).IsAssignableFrom(methods[0].ReturnType))
+        {
+            throw new RuntimePluginRegistrationException(
+            [
+                new BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.PluginDiagnostic(
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.PluginDiagnosticCodes.InvalidPipelineMiddleware,
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.DiagnosticSeverity.Error,
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.DiagnosticStage.Registration,
+                    $"Middleware type '{registration.MiddlewareType.FullName}' must expose exactly one supported Invoke or InvokeAsync method.",
+                    registration.OwnerPluginId,
+                    "Ocelot:Pipeline"),
+            ]);
+        }
+
+        try
+        {
+            _ = ActivatorUtilities.CreateFactory(registration.MiddlewareType, [typeof(RequestDelegate)]);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new RuntimePluginRegistrationException(
+            [
+                new BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.PluginDiagnostic(
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.PluginDiagnosticCodes.InvalidPipelineMiddleware,
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.DiagnosticSeverity.Error,
+                    BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.DiagnosticStage.Registration,
+                    $"Middleware type '{registration.MiddlewareType.FullName}' has no supported public constructor: {exception.Message}",
+                    registration.OwnerPluginId,
+                    "Ocelot:Pipeline"),
+            ]);
+        }
     }
 
     private static IEnumerable<RuntimeMiddlewareRegistration> Ordered(
