@@ -10,9 +10,22 @@ namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 /// </summary>
 public sealed class GatewayPluginPackageVerifier
 {
+    /// <summary>
+    /// Gets the SHA-256 fingerprint of the product-pinned BitWrite Official Publisher certificate.
+    /// </summary>
     public const string OfficialPublisherFingerprint =
         "49422B6DAC08FDF0D43BC433313D3F3F062A3EDD774F55835408FAC348FB087D";
 
+    /// <summary>
+    /// Verifies the package digest and NuGet author signature against the approved publisher fingerprints.
+    /// </summary>
+    /// <param name="packageStream">The exact package bytes retrieved for the published Plugin.</param>
+    /// <param name="expectedContentDigest">The SHA-256 digest recorded in the Snapshot Plugin Lock.</param>
+    /// <param name="approvedPublisherFingerprints">The Gateway's explicitly approved publisher certificate fingerprints.</param>
+    /// <param name="cancellationToken">A token used to cancel verification.</param>
+    /// <returns>A task that completes when the package is verified.</returns>
+    /// <exception cref="ArgumentException">The expected digest or a publisher fingerprint is invalid.</exception>
+    /// <exception cref="InvalidDataException">The package digest or author signature is invalid or untrusted.</exception>
     public async Task VerifyAsync(
         Stream packageStream,
         string expectedContentDigest,
