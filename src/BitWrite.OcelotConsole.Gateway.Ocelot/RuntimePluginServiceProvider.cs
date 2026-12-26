@@ -22,7 +22,7 @@ public sealed class RuntimePluginServiceProvider :
     IDisposable
 {
     private readonly IServiceProvider _fallback;
-    private readonly RuntimePluginServiceRegistry _registry;
+    private readonly RuntimeServiceRegistry _registry;
     private readonly RuntimePluginServiceProvider _root;
     private readonly bool _isRoot;
     private readonly Dictionary<Type, object> _scoped = [];
@@ -34,7 +34,7 @@ public sealed class RuntimePluginServiceProvider :
     /// <summary>Creates the root provider for one candidate Plugin Runtime.</summary>
     public RuntimePluginServiceProvider(
         IServiceProvider fallback,
-        RuntimePluginServiceRegistry registry)
+        RuntimeServiceRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(fallback);
         ArgumentNullException.ThrowIfNull(registry);
@@ -177,14 +177,27 @@ public sealed class RuntimePluginServiceProvider :
     {
         if (descriptor.Instance is not null)
         {
+            if (!descriptor.ServiceType.IsInstanceOfType(descriptor.Instance))
+            {
+                throw new InvalidOperationException(
+                    $"Runtime instance '{descriptor.Instance.GetType().FullName}' does not implement '{descriptor.ServiceType.FullName}'.");
+            }
+
             return descriptor.Instance;
         }
 
         if (descriptor.Factory is not null)
         {
-            return descriptor.Factory(this)
+            var created = descriptor.Factory(this)
                 ?? throw new InvalidOperationException(
                     $"Runtime service factory for '{descriptor.ServiceType.FullName}' returned null.");
+            if (!descriptor.ServiceType.IsInstanceOfType(created))
+            {
+                throw new InvalidOperationException(
+                    $"Runtime service factory for '{descriptor.ServiceType.FullName}' returned incompatible type '{created.GetType().FullName}'.");
+            }
+
+            return created;
         }
 
         var implementationType = descriptor.ImplementationType
@@ -252,32 +265,35 @@ public sealed class RuntimePluginServiceProvider :
     /// <summary>Disposes scoped or transient instances owned by this provider.</summary>
     public void Dispose()
     {
-        if (_isRoot)
+        if (_disposed)
         {
-            DisposeOwned(_owned);
-        }
-        else
-        {
-            DisposeOwned(_owned);
+            return;
         }
 
         _disposed = true;
+        DisposeOwned();
     }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        await DisposeOwnedAsync(_owned).ConfigureAwait(false);
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
+        await DisposeOwnedAsync().ConfigureAwait(false);
     }
 
-    private static void DisposeOwned(List<object> owned)
+    private void DisposeOwned()
     {
         object[] snapshot;
-        lock (owned)
+        lock (_gate)
         {
-            snapshot = owned.AsEnumerable().Reverse().ToArray();
-            owned.Clear();
+            snapshot = _owned.AsEnumerable().Reverse().ToArray();
+            _owned.Clear();
+            _scoped.Clear();
         }
 
         foreach (var item in snapshot)
@@ -293,13 +309,14 @@ public sealed class RuntimePluginServiceProvider :
         }
     }
 
-    private static async ValueTask DisposeOwnedAsync(List<object> owned)
+    private async ValueTask DisposeOwnedAsync()
     {
         object[] snapshot;
-        lock (owned)
+        lock (_gate)
         {
-            snapshot = owned.AsEnumerable().Reverse().ToArray();
-            owned.Clear();
+            snapshot = _owned.AsEnumerable().Reverse().ToArray();
+            _owned.Clear();
+            _scoped.Clear();
         }
 
         foreach (var item in snapshot)
