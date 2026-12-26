@@ -36,6 +36,7 @@
     </AssemblyAttribute>
     <ProjectReference Include="..\BitWrite.OcelotConsole.Gateway.Abstractions\BitWrite.OcelotConsole.Gateway.Abstractions.csproj" />
     <PackageReference Include="Ocelot" Version="20.0.0" />
+    <PackageReference Include="NuGet.Packaging" Version="8.0.1" />
   </ItemGroup>
 
 </Project>
