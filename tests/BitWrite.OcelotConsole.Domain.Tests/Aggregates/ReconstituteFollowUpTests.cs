@@ -135,7 +135,7 @@ public class ReconstituteFollowUpTests
     public void GlobalConfigurationReconstitute_ShouldPreserveEverything()
     {
         var id = Guid.NewGuid();
-        var rateLimit = new RateLimitConfig { EnableRateLimiting = true, HttpStatusCode = "429" };
+        var rateLimit = new RateLimitConfig { DisableRateLimitHeaders = true, HttpStatusCode = 429 };
         var qos = new QoSConfig { TimeoutValue = 5000, DurationOfBreak = 30000 };
         var httpHandler = new HttpHandlerConfig { UseProxy = false, Expect100Continue = true };
         var discovery = new ServiceDiscoveryConfig { Provider = "consul", Host = "consul.local", Port = 8500 };
