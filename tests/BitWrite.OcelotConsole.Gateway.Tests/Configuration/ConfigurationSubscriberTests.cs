@@ -807,7 +807,7 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
-    public async Task IncompatibleHistoricalReleaseIsRejectedAndThePreviousReleaseRemainsActive()
+    public async Task SnapshotWithActivePluginIsRejectedWithoutGatewayRuntimeSession()
     {
         StoredSnapshot("2", VersionedContent("v2"));
         await Subscriber.ReconcileAsync(CancellationToken.None);
@@ -833,33 +833,14 @@ public class ConfigurationSubscriberTests : IDisposable
                 activationResults.Add(value.ToString()!))
             .ReturnsAsync(1);
 
-        var catalog = RuntimePluginCatalog.Create(
-        [
-            new TestRuntimePlugin(new PluginManifest
-            {
-                ManifestVersion = "1.0",
-                Id = "plugin-a",
-                Name = "plugin-a",
-                Version = "2.0.0",
-                Publisher = "BitWrite Tests",
-                PackageDigest = "sha256:new",
-                Group = PluginGroup.ServiceRoute,
-                Compatibility = new PluginCompatibility
-                {
-                    MinimumBitWriteVersion = "1.0.0",
-                    SupportedTargetFrameworks = ["net10.0"],
-                    SupportedOcelotVersions = ["20.0.0"],
-                },
-            }),
-        ]);
-        var subscriber = CreateSubscriber(releaseVerifier: new GatewayReleaseVerifier(catalog));
+        var subscriber = CreateSubscriber();
 
         await subscriber.HandleAsync(Notification("3"), CancellationToken.None);
 
         _cache.Current.Should().BeSameAs(previous);
         File.ReadAllText(ConfigPath).Should().Contain("http://v2:5000");
         activationResults.Should().Contain(result =>
-            result.Contains("PLUGIN_VERSION_MISMATCH", StringComparison.Ordinal));
+            result.Contains("Plugin package preparation failed", StringComparison.Ordinal));
     }
 
     private static string VersionedContent(string host) =>
