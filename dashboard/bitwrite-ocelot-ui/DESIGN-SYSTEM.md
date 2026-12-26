@@ -25,7 +25,8 @@ These dimensions must remain visually distinct. A saved Draft is not live Gatewa
 
 The supplied Dashboard HTML is the primary reference for the overall visual language:
 
-- Light, calm, high-clarity workspace.
+- Light, calm, high-clarity workspace over a very pale blue canvas.
+- A subtle, evenly spaced square grid (fine horizontal and vertical lines) across the content workspace, visible behind page content but subdued enough not to compete with cards.
 - White surfaces with restrained pale-blue secondary surfaces.
 - Fine borders, subtle elevation and carefully controlled corner radii.
 - Clear typography and compact technical metadata.
@@ -82,21 +83,39 @@ The palette below is a proposed starting token set inspired by the light-blue/wh
 
 ### 4.1 Light theme
 
+The application canvas is pale blue rather than neutral white. The workspace uses a fine square grid texture made from low-contrast horizontal and vertical one-pixel lines. The grid is intentionally concentrated in the top portion of the workspace: it begins fading immediately, becomes very faint by roughly 15% of the workspace height, and is fully transparent by roughly 22%. In the Create Route reference, the grid should already be imperceptible around the Upstream card and must not remain visible through the lower form sections. Apply this short vertical fade to the grid layer only, never to content, cards or controls. Implement the fade on the grid layer itself (for example with a vertical CSS mask), never on the content, cards or controls. The grid belongs to the workspace background, not to cards or form controls; cards remain clean white surfaces. Keep the top bar opaque enough to read clearly above the grid. The sidebar is a deep navy surface, distinct from the lighter blue workspace.
+
 | Token | Value | Intended use |
 |---|---|---|
-| `--canvas` | `#F6F9FC` | Application background |
+| `--canvas` | `#F4F7FC` | Pale blue workspace canvas |
 | `--surface` | `#FFFFFF` | Cards, panels, menus and editor surfaces |
-| `--surface-subtle` | `#EEF5FA` | Quiet section backgrounds and selected neutral areas |
-| `--surface-hover` | `#F1F6FA` | Hovered rows and controls |
-| `--text-primary` | `#172B3A` | Main headings and body text |
-| `--text-secondary` | `#526879` | Supporting copy and metadata |
-| `--text-muted` | `#718596` | Timestamps, hints and tertiary labels |
-| `--border` | `#DCE6EE` | Default separators and component borders |
-| `--border-strong` | `#C7D6E2` | Emphasized boundaries |
-| `--accent` | `#287DB5` | Primary actions, links and selected navigation |
-| `--accent-hover` | `#216A9B` | Hovered primary actions |
-| `--accent-soft` | `#E7F2FA` | Selected/active background |
-| `--focus-ring` | `#4B9BD0` | Keyboard focus indicator |
+| `--surface-subtle` | `#EEF3FF` | Blue-tinted section and selected surfaces |
+| `--surface-hover` | `#EAF0FF` | Hovered rows and controls |
+| `--text-primary` | `#101D38` | Main headings and body text |
+| `--text-secondary` | `#4A5A75` | Supporting copy and metadata |
+| `--text-muted` | `#71809B` | Timestamps, hints and tertiary labels |
+| `--border` | `#DCE5F5` | Default separators and component borders |
+| `--border-strong` | `#C5D3EC` | Emphasized boundaries |
+| `--accent` | `#2563EB` | Cobalt primary actions, links and selected navigation |
+| `--accent-hover` | `#1D4ED8` | Hovered primary actions |
+| `--accent-soft` | `#E3ECFF` | Selected/active background |
+| `--focus-ring` | `#3B82F6` | Keyboard focus indicator |
+
+
+
+### 4.1.1 Create Route visual language — adopted refinements
+
+The Create Route reference uses a more expressive palette than the initial Dashboard foundation. Adopt these characteristics across the shared UI rather than limiting them to the Route editor:
+
+- Use **cobalt blue** as the unmistakable primary action and selection color, with a restrained blue gradient for primary actions only.
+- Give cards and major form sections stronger edge definition, a subtle blue-tinted elevation, and clean white content surfaces.
+- Use pale blue section headers and icon tiles to make groups recognizable without filling entire cards with saturated color.
+- Use distinct supporting accents where meaning benefits: violet for Plugin-related concepts, teal for runtime/observation concepts, and amber for attention or pending states. Semantic status colors remain governed by §4.2.
+- Make selected controls, active navigation, focus rings, and hover states visibly different from their resting state.
+- Preserve the workspace grid and short top fade. The grid must never show through white cards or lower form content.
+- Do not turn every component into a gradient. Saturated color belongs to primary actions, selected states, small icon tiles and meaningful status indicators; body text and large surfaces remain calm and readable.
+
+The revised visual system is a deliberate move away from the initial overly-neutral treatment while retaining the reference's technical clarity and operational restraint.
 
 ### 4.2 Semantic status colors
 
@@ -178,9 +197,9 @@ Shape and elevation:
 
 ### 7.1 Desktop layout
 
-- Fixed or sticky left sidebar, approximately 248–264 px wide.
+- Fixed or sticky **deep-navy** left sidebar, approximately 248–264 px wide. The content workspace remains pale blue with a subtle square grid texture.
 - Main workspace uses the remaining width and can scroll independently.
-- Top header spans the workspace and contains page context, Environment selection and global actions.
+- Top header spans the workspace and contains page context and global actions. Environment selection lives in Settings.
 - Main content maximum width should be generous enough for operational tables and split editors; avoid constraining the whole application to a narrow marketing-site column.
 - Keep a consistent page gutter of approximately 28–36 px on large screens.
 
@@ -198,14 +217,14 @@ Use grouped, collapsible navigation with concise labels and restrained icons. Re
 
 This is a navigation proposal, not permission to build unsupported pages. The final route inventory must be reconciled with the API matrix in FRONTEND-ARCHITECTURE.md. Do not create Environment CRUD: the current backend has an Environment request context, not an Environment management resource.
 
-Active navigation should use a pale-blue surface and a narrow accent indicator. Do not use large saturated blocks or oversized icon tiles.
+**The sidebar surface is deep navy**, as shown in the supplied Create Route reference. Keep the main workspace pale blue with the fine square grid visible in that reference; do not make the entire application dark. Sidebar navigation uses muted blue-gray labels and icons, a restrained lighter-blue hover surface, and a distinct medium-blue active surface with a narrow pale-blue accent indicator. Maintain readable high-contrast text and visible keyboard focus. Do not use large saturated blocks or oversized icon tiles.
 
 ### 7.3 Header
 
 The header should provide:
 
 - Breadcrumb or current page context.
-- Explicit Environment selector.
+- Environment selection is managed from the Settings page, not the global header.
 - Optional global search/command launcher only after its search scope is real.
 - User/account menu and session actions.
 - Contextual page actions may appear in the page header rather than being duplicated globally.
@@ -214,7 +233,7 @@ The selected Environment must be unmistakable. If no Environment is selected, sh
 
 ### 7.4 Responsive behavior
 
-- At tablet widths, collapse the sidebar into a drawer and preserve the Environment selector.
+- At tablet widths, collapse the sidebar into a drawer; Environment selection remains available from Settings.
 - At mobile widths, use a compact top bar and a navigation drawer.
 - Replace multi-column data tables with horizontally scrollable tables or purpose-built stacked rows; do not hide critical columns silently.
 - Stack Route editor and JSON preview vertically on narrow screens.
@@ -312,11 +331,12 @@ Environment is a request context, not a selectable Gateway Node. The selected En
 
 The backend requires the X-Environment request header for Environment-scoped work and does not currently expose an Environment-list endpoint. Therefore:
 
-- Do not hardcode Development, Staging and Production as if the backend supplied them.
-- Obtain allowed Environment names from explicit deployment/UI configuration or a future approved API.
+- The current product decision defines a fixed UI list: Development, Production, Staging, Uat and Test. These are UI configuration values, not data returned by the backend.
+- Do not add an Environment-list API or Environment CRUD for this selection.
 - Do not infer the Environment from ASPNETCORE_ENVIRONMENT.
+- Persist the selection in browser localStorage and restore it after refresh.
 - Keep Environment in query-cache keys so switching context cannot show cached data from the previous Environment.
-- Clear or invalidate Environment-scoped queries immediately on a switch.
+- Clear Environment-scoped queries immediately on a switch.
 - Do not silently fall back to a default if selection is missing.
 
 ### 9.2 Create Route
@@ -391,7 +411,7 @@ Avoid fake sample metrics in production UI. If prototype fixtures are used durin
 
 - [ ] Define light-theme tokens centrally as CSS variables.
 - [ ] Bundle Inter and JetBrains Mono locally or provide approved local font assets.
-- [ ] Build the shell, sidebar, header and Environment selector from shared components.
+- [x] Build the shell and sidebar; Environment selection is provided by the Settings page.
 - [ ] Establish typography, spacing, border, radius and elevation primitives.
 - [ ] Build button, input, select, checkbox, tabs, dialog, drawer, tooltip and badge primitives.
 - [ ] Build shared data-table, empty, loading, error, forbidden and stale states.

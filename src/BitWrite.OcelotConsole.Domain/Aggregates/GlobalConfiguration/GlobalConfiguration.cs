@@ -224,8 +224,10 @@ public class GlobalConfiguration
 
 public class RateLimitConfig
 {
-    public bool EnableRateLimiting { get; set; }
-    public string? HttpStatusCode { get; set; }
+    public bool DisableRateLimitHeaders { get; set; }
+    public string? QuotaExceededMessage { get; set; }
+    public int? HttpStatusCode { get; set; }
+    public string? ClientIdHeader { get; set; }
 }
 
 public class QoSConfig

@@ -115,6 +115,23 @@ public class GatewayRegistrarTests
     }
 
     [Fact]
+    public void MissingBootstrapSecret_IsRejectedInConstructor()
+    {
+        var settings = new Dictionary<string, string>
+        {
+            ["Gateway:GatewayId"] = TestGatewayId,
+            ["Gateway:ControlPlaneUrl"] = "http://plane.test",
+        };
+
+        var act = () => NewRegistrar(
+            includeBootstrapSecret: false,
+            settings: settings.Select(pair => (pair.Key, pair.Value)).ToArray());
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*BootstrapSecret*");
+    }
+
+    [Fact]
     public async Task ExistingGatewayWithADifferentLogicalId_IsRejected()
     {
         _controlPlane.RegisterExisting("Production", "0a1b2c3d-0000-4000-8000-000000000099");
@@ -251,16 +268,17 @@ public class GatewayRegistrarTests
     }
 
     [Fact]
-    public async Task BeatAsync_WithoutBootstrapSecret_FailsClosedBeforeServing()
+    public void Constructor_WithoutBootstrapSecret_FailsClosedBeforeServing()
     {
-        var registrar = NewRegistrar(
+        // BootstrapSecret validation now happens in the constructor (like
+        // GatewayId), so a node without it cannot be constructed at all.
+        var act = () => NewRegistrar(
             includeBootstrapSecret: false,
             settings: [("Gateway:ControlPlaneUrl", "http://plane.test")]);
 
-        var act = () => registrar.BeatAsync(CancellationToken.None);
-
-        await act.Should().ThrowAsync<InvalidOperationException>()
+        act.Should().Throw<InvalidOperationException>()
             .WithMessage("*BootstrapSecret*");
+
         _controlPlane.AcquiredNonces.Should().BeEmpty();
         _controlPlane.SessionReports.Should().BeEmpty();
         _controlPlane.Reports.Should().BeEmpty();

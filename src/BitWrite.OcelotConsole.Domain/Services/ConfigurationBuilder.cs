@@ -5,6 +5,7 @@ using BitWrite.OcelotConsole.Domain.Aggregates.SystemSettings;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.FeatureConfig;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using DomainRateLimitConfig = BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration.RateLimitConfig;
 using HttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 
 namespace BitWrite.OcelotConsole.Domain.Services;
@@ -79,7 +80,10 @@ public class ConfigurationBuilder
         OcelotVersion ocelotVersion,
         IReadOnlyDictionary<RouteId, ConfigurationContributions>? contributions)
     {
-        var routeContributions = contributions is not null &&
+        // Draft routes are validated before persistence and may not have an
+        // identity. They simply have no route-scoped contribution entry.
+        var routeContributions = route.Id is not null &&
+            contributions is not null &&
             contributions.TryGetValue(route.Id, out var resolvedContributions)
             ? resolvedContributions
             : null;
@@ -299,7 +303,25 @@ public class ConfigurationBuilder
         return new OcelotGlobalConfiguration
         {
             BaseUrl = globalContributions?.BaseUrl ?? globalConfig.BaseUrl ?? "http://localhost:5000",
-            RequestIdKey = globalContributions?.RequestIdKey ?? globalConfig.RequestIdKey ?? "X-Request-Id"
+            RequestIdKey = globalContributions?.RequestIdKey ?? globalConfig.RequestIdKey ?? "X-Request-Id",
+            DownstreamScheme = globalConfig.DownstreamScheme ?? "http",
+            RateLimitOptions = BuildGlobalRateLimitOptions(globalConfig.RateLimit)
+        };
+    }
+
+    private static OcelotGlobalRateLimitOptions? BuildGlobalRateLimitOptions(DomainRateLimitConfig? rateLimit)
+    {
+        if (rateLimit is null)
+        {
+            return null;
+        }
+
+        return new OcelotGlobalRateLimitOptions
+        {
+            DisableRateLimitHeaders = rateLimit.DisableRateLimitHeaders,
+            QuotaExceededMessage = rateLimit.QuotaExceededMessage,
+            HttpStatusCode = rateLimit.HttpStatusCode ?? 429,
+            ClientIdHeader = rateLimit.ClientIdHeader ?? "ClientId"
         };
     }
 }
@@ -346,6 +368,8 @@ public class GlobalConfiguration
 {
     public string? BaseUrl { get; init; }
     public string? RequestIdKey { get; init; }
+    public string? DownstreamScheme { get; init; }
+    public DomainRateLimitConfig? RateLimit { get; init; }
 }
 
 public class OcelotConfiguration
@@ -410,6 +434,16 @@ public class OcelotGlobalConfiguration
 {
     public string BaseUrl { get; init; } = "http://localhost:5000";
     public string RequestIdKey { get; init; } = "X-Request-Id";
+    public string DownstreamScheme { get; init; } = "http";
+    public OcelotGlobalRateLimitOptions? RateLimitOptions { get; init; }
+}
+
+public class OcelotGlobalRateLimitOptions
+{
+    public bool DisableRateLimitHeaders { get; init; }
+    public string? QuotaExceededMessage { get; init; }
+    public int HttpStatusCode { get; init; } = 429;
+    public string ClientIdHeader { get; init; } = "ClientId";
 }
 
 public class OcelotHostAndPort

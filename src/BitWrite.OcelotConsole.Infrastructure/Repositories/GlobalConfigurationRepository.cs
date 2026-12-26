@@ -139,62 +139,61 @@ public class RedisGlobalConfigurationRepository : RedisRepositoryBase, IGlobalCo
     }
 
     /// <summary>
-    /// Persisted shape for the rate-limit block.
-    ///
-    /// `httpStatusCode` is written as a number (429) by the version of this data
-    /// that already exists in Redis, but both the domain and the API contract
-    /// declare it as a string. The public contract is left alone here — changing
-    /// it would ripple into the SDK and the dashboard — so reading accepts either
-    /// form and writing emits a string, which normalises the stored value.
+    /// Persisted shape for the native Ocelot GlobalConfiguration RateLimitOptions.
+    /// The previous custom EnableRateLimiting flag was not a global Ocelot option
+    /// and is intentionally ignored when reading older Redis documents.
     /// </summary>
     private sealed class RateLimitDocument
     {
-        public bool EnableRateLimiting { get; set; }
+        public bool DisableRateLimitHeaders { get; set; }
+        public string? QuotaExceededMessage { get; set; }
 
-        [JsonConverter(typeof(StringOrNumberConverter))]
-        public string? HttpStatusCode { get; set; }
+        // Older Redis documents may contain this value as either a JSON number
+        // or a string. New writes always use the numeric Ocelot contract.
+        [JsonConverter(typeof(StringOrNumberIntConverter))]
+        public int? HttpStatusCode { get; set; }
+
+        public string? ClientIdHeader { get; set; }
 
         public static RateLimitDocument? FromDomain(RateLimitConfig? config) =>
             config is null
                 ? null
                 : new RateLimitDocument
                 {
-                    EnableRateLimiting = config.EnableRateLimiting,
+                    DisableRateLimitHeaders = config.DisableRateLimitHeaders,
+                    QuotaExceededMessage = config.QuotaExceededMessage,
                     HttpStatusCode = config.HttpStatusCode,
+                    ClientIdHeader = config.ClientIdHeader,
                 };
 
         public RateLimitConfig ToDomain() => new()
         {
-            EnableRateLimiting = EnableRateLimiting,
+            DisableRateLimitHeaders = DisableRateLimitHeaders,
+            QuotaExceededMessage = QuotaExceededMessage,
             HttpStatusCode = HttpStatusCode,
+            ClientIdHeader = ClientIdHeader,
         };
     }
 
     /// <summary>
-    /// Reads a string field that may be stored as either a JSON string or a JSON
-    /// number, and writes it back as a string.
+    /// Accepts the historical numeric-string representation and normalizes it
+    /// to the numeric value required by Ocelot's JSON configuration.
     /// </summary>
-    private sealed class StringOrNumberConverter : JsonConverter<string?>
+    private sealed class StringOrNumberIntConverter : JsonConverter<int?>
     {
-        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        public override int? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
             reader.TokenType switch
             {
-                JsonTokenType.String => reader.GetString(),
-                JsonTokenType.Number => reader.TryGetInt64(out var number)
-                    ? number.ToString()
-                    : reader.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture),
+                JsonTokenType.Number => reader.GetInt32(),
+                JsonTokenType.String when int.TryParse(reader.GetString(), out var value) => value,
                 JsonTokenType.Null => null,
-                _ => throw new JsonException($"Unexpected token {reader.TokenType} for a string value"),
+                _ => throw new JsonException($"Unexpected token {reader.TokenType} for an HTTP status code"),
             };
 
-        public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, int? value, JsonSerializerOptions options)
         {
-            if (value is null)
-            {
-                writer.WriteNullValue();
-                return;
-            }
-            writer.WriteStringValue(value);
+            if (value.HasValue) writer.WriteNumberValue(value.Value);
+            else writer.WriteNullValue();
         }
     }
 }

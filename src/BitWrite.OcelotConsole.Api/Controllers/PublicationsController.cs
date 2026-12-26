@@ -146,6 +146,29 @@ public class PublicationsController : BaseApiController
     {
         try
         {
+            var requestEnvironment = Request.Headers["X-Environment"].FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(requestEnvironment))
+            {
+                return Conflict(new
+                {
+                    error = "A publication has to name its environment, and the request has to name its own.",
+                    errorCode = "ENVIRONMENT_NOT_SELECTED",
+                    type = "Conflict",
+                    correlationId = CorrelationId,
+                });
+            }
+
+            if (!string.Equals(requestEnvironment.Trim(), request.Environment.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return Conflict(new
+                {
+                    error = $"Publication is for environment '{request.Environment}' but the request is for '{requestEnvironment}'. They have to be the same environment.",
+                    errorCode = "ENVIRONMENT_MISMATCH",
+                    type = "Conflict",
+                    correlationId = CorrelationId,
+                });
+            }
+
             var command = new AppPublication.CreatePublicationCommand(
                 request.SnapshotVersion,
                 request.InitiatedBy,

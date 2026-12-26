@@ -112,6 +112,89 @@ public class EnvironmentContextTests
     }
 
     [Fact]
+    public void AuthPathWithoutEnvironmentHeaderUsesConfiguredEnvironment()
+    {
+        // Authentication endpoints are environment-independent: login validates
+        // credentials and issues a token without addressing any environment's data,
+        // so it must not require X-Environment.
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(Configuration(("Environment", Configured)))
+            .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor
+            {
+                HttpContext = HttpRequest("/api/v1/auth/login", ("X-Environment", ""))
+            })
+            .BuildServiceProvider();
+
+        EnvironmentContextRegistration.From(services).Current.Value.Should().Be(Configured);
+    }
+
+    [Fact]
+    public void AuthPathWithoutEnvironmentHeaderUsesDevelopmentDefaultWhenNoneConfigured()
+    {
+        // When no environment is configured at all, auth paths still work by falling
+        // back to "development" — they do not address any environment's data.
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(Configuration())
+            .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor
+            {
+                HttpContext = HttpRequest("/api/v1/auth/login", ("X-Environment", ""))
+            })
+            .BuildServiceProvider();
+
+        EnvironmentContextRegistration.From(services).Current.Value.Should().Be("development");
+    }
+
+    [Fact]
+    public void AuthPathWithEnvironmentHeaderStillUsesThatHeader()
+    {
+        // When an auth request does name an environment, that name wins.
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(Configuration(("Environment", Configured)))
+            .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor
+            {
+                HttpContext = HttpRequest("/api/v1/auth/login", ("X-Environment", "staging"))
+            })
+            .BuildServiceProvider();
+
+        EnvironmentContextRegistration.From(services).Current.Value.Should().Be("staging");
+    }
+
+    [Fact]
+    public void NonAuthPathWithoutEnvironmentHeaderIsStillRejected()
+    {
+        // Only auth paths are exempt. A gateway request without X-Environment must
+        // still be rejected — environment isolation is not optional elsewhere.
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(Configuration(("Environment", Configured)))
+            .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = HttpRequest() })
+            .BuildServiceProvider();
+
+        var context = EnvironmentContextRegistration.From(services);
+
+        var act = () => _ = context.Current;
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("ENVIRONMENT_NOT_SELECTED");
+    }
+
+    [Fact]
+    public void AuthPathIncludesLogoutAndLogin()
+    {
+        // Both /api/v1/auth/login and /api/v1/auth/logout are auth paths.
+        foreach (var path in new[] { "/api/v1/auth/login", "/api/v1/auth/logout" })
+        {
+            var services = new ServiceCollection()
+                .AddSingleton<IConfiguration>(Configuration())
+                .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor
+                {
+                    HttpContext = HttpRequest(path, ("X-Environment", ""))
+                })
+                .BuildServiceProvider();
+
+            EnvironmentContextRegistration.From(services).Current.Value.Should().Be("development");
+        }
+    }
+
+    [Fact]
     public void ARequestTheRequestNamedWins()
     {
         // The request names an environment on every call and configuration is only for
@@ -127,7 +210,15 @@ public class EnvironmentContextTests
 
     private static HttpContext HttpRequest(params (string Name, string Value)[] headers)
     {
+        return HttpRequest(null, headers);
+    }
+
+    private static HttpContext HttpRequest(string? path, params (string Name, string Value)[] headers)
+    {
         var context = new DefaultHttpContext();
+
+        if (path is not null)
+            context.Request.Path = path;
 
         foreach (var (name, value) in headers)
             context.Request.Headers[name] = value;

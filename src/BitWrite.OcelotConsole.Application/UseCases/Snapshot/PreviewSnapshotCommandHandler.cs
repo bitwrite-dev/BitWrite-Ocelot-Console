@@ -264,7 +264,8 @@ public class PreviewSnapshotCommandHandler
         new()
         {
             BaseUrl = globalConfig.BaseUrl,
-            RequestIdKey = globalConfig.RequestIdKey
+            RequestIdKey = globalConfig.RequestIdKey,
+            RateLimit = globalConfig.RateLimit
         };
 
     private static IEnumerable<string> GetFeaturesFromRoute(DomainRoute route)

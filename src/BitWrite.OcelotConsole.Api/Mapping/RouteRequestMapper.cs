@@ -203,6 +203,9 @@ public static class RouteRequestMapper
         var headers = BuildTransformations(request.HeaderTransformations, "headerTransformations", HeaderTransform.Create, HeaderOptions.Create, mapping.Errors);
         var claims = BuildTransformations(request.ClaimTransformations, "claimTransformations", ClaimTransform.Create, ClaimOptions.Create, mapping.Errors);
         var query = BuildTransformations(request.QueryTransformations, "queryTransformations", QueryTransform.Create, QueryOptions.Create, mapping.Errors);
+        var downstreamMethod = BuildDownstreamMethod(request.DownstreamMethod, mapping.Errors);
+        var downstreamTemplate = BuildDownstreamTemplate(request.DownstreamPathTemplate, mapping.Errors);
+        var httpClientOptions = BuildHttpClientOptions(request.HttpClientOptions, mapping.Errors);
 
         if (authentication is not null) features.Add("authentication");
         if (authorization is not null) features.Add("authorization");
@@ -221,19 +224,39 @@ public static class RouteRequestMapper
 
         var configuration = new RouteConfiguration
         {
-            // A draft is not persisted; every downstream check reads the
-            // configuration rather than the id.
-            Id = default!,
+            // Validation builds the same route-scoped plugin contribution
+            // context as publication, so the draft needs a temporary identity.
+            // This ID is never persisted and is not used for conflict exclusion.
+            Id = RouteId.New(),
             Host = request.Host,
+            // Draft validation must carry the operator-facing Route key as well
+            // as the derived RouteKey used for conflict detection. Without this,
+            // RouteValidator sees FriendlyKey as null and reports a false
+            // ROUTE_KEY_REQUIRED error even when the request contains a key.
+            FriendlyKey = request.Key?.Trim(),
             Method = mapping.Value!.Method,
             UpstreamPath = mapping.Value.UpstreamPath,
             ServiceId = mapping.Value.ServiceId,
             DownstreamTargets = mapping.Value.DownstreamTargets,
             AuthenticationOptions = authentication,
+            AuthorizationOptions = authorization,
             RateLimitOptions = rateLimit,
             QoSOptions = qos,
             CacheOptions = cache,
             LoadBalancerOptions = loadBalancer,
+            HeaderOptions = headers,
+            ClaimOptions = claims,
+            QueryOptions = query,
+            DownstreamMethod = downstreamMethod,
+            DownstreamTemplate = downstreamTemplate,
+            DownstreamHttpVersion = request.DownstreamHttpVersion,
+            DownstreamHttpVersionPolicy = request.DownstreamHttpVersionPolicy,
+            DangerousAcceptAnyServerCertificateValidator = request.AcceptAnyServerCertificate,
+            DelegatingHandlers = request.DelegatingHandlers,
+            HttpClientOptions = httpClientOptions,
+            TimeoutSeconds = request.TimeoutSeconds,
+            Priority = request.Priority,
+            RouteIsCaseSensitive = request.RouteIsCaseSensitive,
             PluginBindings = BuildPluginBindings(request.PluginBindings, mapping.Errors)
         };
 

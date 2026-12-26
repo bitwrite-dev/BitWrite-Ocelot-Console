@@ -139,12 +139,12 @@ public record PermissionAddedToRole(RoleId RoleId, string Permission, string Upd
 public record PermissionRemovedFromRole(RoleId RoleId, string Permission, string UpdatedBy, string _CorrelationId) : DomainEvent;
 
 // LocalCredential events (§6)
-public record LocalCredentialCreated(UserId UserId, string CorrelationId) : DomainEvent;
-public record LocalCredentialChanged(UserId UserId, string ChangedBy, string CorrelationId) : DomainEvent;
+public record LocalCredentialCreated(UserId UserId, string _CorrelationId) : DomainEvent;
+public record LocalCredentialChanged(UserId UserId, string ChangedBy, string _CorrelationId) : DomainEvent;
 public record LocalCredentialAuthenticated(UserId UserId) : DomainEvent;
 public record LocalCredentialAuthenticationFailed(UserId UserId, int FailedAttempts) : DomainEvent;
-public record LocalCredentialLockedOut(UserId UserId, DateTimeOffset LockedOutUntil, string CorrelationId) : DomainEvent;
-public record LocalCredentialReset(UserId UserId, string ResetBy, string CorrelationId) : DomainEvent;
+public record LocalCredentialLockedOut(UserId UserId, DateTimeOffset LockedOutUntil, string _CorrelationId) : DomainEvent;
+public record LocalCredentialReset(UserId UserId, string ResetBy, string _CorrelationId) : DomainEvent;
 
 // Session events (§8)
 public record SessionCreated(SessionId SessionId, UserId UserId, DateTimeOffset CreatedAt) : DomainEvent;
@@ -152,7 +152,7 @@ public record SessionAuthenticated(SessionId SessionId, UserId UserId, string Re
 public record SessionRevoked(SessionId SessionId, UserId UserId, string Reason, string RevokedBy, DateTimeOffset RevokedAt) : DomainEvent;
 
 // RefreshToken events (§8)
-public record RefreshTokenCreated(RefreshTokenId TokenId, UserId UserId, DateTimeOffset ExpiresAt, string CorrelationId) : DomainEvent;
+public record RefreshTokenCreated(RefreshTokenId TokenId, UserId UserId, DateTimeOffset ExpiresAt, string _CorrelationId) : DomainEvent;
 public record RefreshTokenRevoked(RefreshTokenId TokenId, UserId UserId, string RevokedBy, string Reason) : DomainEvent;
 public record RefreshTokenRotated(RefreshTokenId TokenId, UserId UserId, string ReplacedByTokenId) : DomainEvent;
 

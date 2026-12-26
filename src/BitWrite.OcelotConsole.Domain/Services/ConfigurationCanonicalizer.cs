@@ -27,6 +27,16 @@ public class ConfigurationCanonicalizer
         sb.AppendLine("GLOBAL:");
         sb.AppendLine($"  BaseUrl: {configuration.GlobalConfiguration.BaseUrl ?? "http://localhost:5000"}");
         sb.AppendLine($"  RequestIdKey: {configuration.GlobalConfiguration.RequestIdKey ?? "X-Request-Id"}");
+        sb.AppendLine($"  DownstreamScheme: {configuration.GlobalConfiguration.DownstreamScheme}");
+
+        if (configuration.GlobalConfiguration.RateLimitOptions is { } globalRateLimit)
+        {
+            sb.AppendLine(
+                $"  RateLimitOptions: DisableRateLimitHeaders={globalRateLimit.DisableRateLimitHeaders}, " +
+                $"QuotaExceededMessage={globalRateLimit.QuotaExceededMessage}, " +
+                $"HttpStatusCode={globalRateLimit.HttpStatusCode}, " +
+                $"ClientIdHeader={globalRateLimit.ClientIdHeader}");
+        }
 
         // Canonicalize routes (sorted by upstream path for determinism)
         var sortedRoutes = configuration.Routes
@@ -53,7 +63,17 @@ public class ConfigurationCanonicalizer
             globalConfiguration = new
             {
                 baseUrl = configuration.GlobalConfiguration.BaseUrl ?? "http://localhost:5000",
-                requestIdKey = configuration.GlobalConfiguration.RequestIdKey ?? "X-Request-Id"
+                requestIdKey = configuration.GlobalConfiguration.RequestIdKey ?? "X-Request-Id",
+                downstreamScheme = configuration.GlobalConfiguration.DownstreamScheme,
+                rateLimitOptions = configuration.GlobalConfiguration.RateLimitOptions is { } globalRateLimit
+                    ? new
+                    {
+                        disableRateLimitHeaders = globalRateLimit.DisableRateLimitHeaders,
+                        quotaExceededMessage = globalRateLimit.QuotaExceededMessage,
+                        httpStatusCode = globalRateLimit.HttpStatusCode,
+                        clientIdHeader = globalRateLimit.ClientIdHeader
+                    }
+                    : null
             },
             routes = configuration.Routes
                 .OrderBy(r => r.UpstreamPathTemplate)

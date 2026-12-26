@@ -29,7 +29,7 @@ The backend controller and DTO source is authoritative for request and response 
 
 ### 2.1 Repository layout
 
-The new frontend directory is currently an empty placeholder containing only `.gitkeep`. The previous Dashboard lives in `dashboard/bitwrite-ocelot-ui-0/`.
+The new frontend is bootstrapped in `dashboard/bitwrite-ocelot-ui/`. The previous Dashboard lives in `dashboard/bitwrite-ocelot-ui-0/`.
 
 Target layout:
 
@@ -38,8 +38,8 @@ dashboard/
   bitwrite-ocelot-ui/                 # New application
     public/
     src/
-      app/
-      api/
+      app/                            # Providers and app composition
+      api/                            # HTTP client, errors and query keys
       components/
       features/
       hooks/
@@ -810,3 +810,23 @@ The audit used the following repository areas on `develop`:
 ---
 
 **Implementation rule:** Build the new Dashboard from these contracts and decisions. If a backend behavior is unclear, inspect its controller, DTO, handler and tests before designing the interaction. Do not preserve a legacy UI behavior merely because it exists in the old frontend.
+
+
+## 12. Foundation implementation status
+
+The frontend foundation and Environment selection slice are implemented in the new application:
+
+- `src/api/client.ts`: one JSON-aware HTTP boundary, base URL handling, optional Environment header, abort-signal support, empty/non-JSON response handling and normalized failures. Environment-scoped calls set `environmentScoped: true`; the client reads the active selection and adds `X-Environment`.
+- `src/api/errors.ts`: shared API error type with HTTP status, backend code, correlation ID, field errors and retryability.
+- `src/api/query-keys.ts`: stable Environment-scoped query-key helpers. Environment is part of every key produced by this factory.
+- `src/app/environment-storage.ts`: the fixed UI list (Development, Production, Staging, Uat, Test), validated localStorage persistence and the `bitwrite.activeEnvironment` key.
+- `src/app/environment-context.tsx`: application Environment state restored from localStorage. Environment changes remove cached data belonging to the previous Environment.
+- `src/features/settings/SettingsPage.tsx`: the single Environment selection UI. The global header does not contain an Environment selector.
+- `src/app/providers.tsx`: shared TanStack Query client and provider composition.
+- `src/main.tsx`: application providers are mounted once at the root.
+
+The API client deliberately does not persist or refresh tokens. Authentication remains gated on a reviewed browser token-storage/session design. Protected API resources should be added only after that decision; this foundation does not claim that authentication is complete.
+
+Environment-scoped requests must opt into Environment scoping. The shared client rejects a scoped request when no Environment is selected rather than sending an ambiguous request. The Gateway inventory page directs the operator to Settings when the selection is missing. No Environment is selected automatically.
+
+This slice connects the Gateway inventory API to the selected Environment and does not introduce sample operational data.

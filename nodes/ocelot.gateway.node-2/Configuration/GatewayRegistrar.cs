@@ -37,7 +37,7 @@ public sealed class GatewayRegistrar : BackgroundService
     private readonly PublishedEnvironment _environment;
     private readonly IConfiguration _configuration;
     private readonly ILogger<GatewayRegistrar> _logger;
-    private readonly string? _bootstrapSecret;
+    private readonly string _bootstrapSecret;
     private readonly string _gatewayId;
     private readonly string _nonce = Guid.NewGuid().ToString("N");
     private readonly IRuntimePluginInventoryCollector? _inventoryCollector;
@@ -59,12 +59,20 @@ public sealed class GatewayRegistrar : BackgroundService
         _environment = environment;
         _configuration = configuration;
         _logger = logger;
-        _bootstrapSecret = configuration["Gateway:BootstrapSecret"];
+        _bootstrapSecret = configuration["Gateway:BootstrapSecret"]
+            ?? throw new InvalidOperationException(
+                "Gateway:BootstrapSecret is required. A Gateway Node cannot serve or activate without a fenced session.");
         var configuredGatewayId = configuration["Gateway:GatewayId"];
         if (!Guid.TryParse(configuredGatewayId, out var gatewayGuid) || gatewayGuid == Guid.Empty)
         {
             throw new InvalidOperationException(
                 "Gateway:GatewayId must be the non-empty logical Gateway identity.");
+        }
+
+        if (string.IsNullOrWhiteSpace(_bootstrapSecret))
+        {
+            throw new InvalidOperationException(
+                "Gateway:BootstrapSecret is required. A Gateway Node cannot serve or activate without a fenced session.");
         }
 
         _gatewayId = gatewayGuid.ToString();
@@ -161,12 +169,6 @@ public sealed class GatewayRegistrar : BackgroundService
         var nodeName = NodeName();
 
         var gatewayId = await EnsureRegisteredAsync(nodeName, cancellationToken);
-
-        if (string.IsNullOrWhiteSpace(_bootstrapSecret))
-        {
-            throw new InvalidOperationException(
-                "Gateway:BootstrapSecret is required. A Gateway Node cannot serve or activate without a fenced session.");
-        }
 
         if (_session is null)
         {

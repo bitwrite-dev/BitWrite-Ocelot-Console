@@ -128,6 +128,82 @@ public class FreshInstallWalkthroughTests : IClassFixture<WebApplicationFactory<
         }
     }
 
+    [Fact]
+    public async Task LoginWithoutEnvironmentHeaderSucceedsWithConfiguredAdminCredentials()
+    {
+        // Login is environment-independent and must work without X-Environment.
+        // The initial admin is seeded from Iam:BootstrapInitialAdmin configuration.
+        // The seed code runs in Program.Main before app.Run(), which
+        // WebApplicationFactory does not call, so we seed the admin user directly
+        // via repositories for this test.
+        await SeedAdminUserForTestAsync();
+
+        var client = _factory.CreateClient();
+        // Deliberately no X-Environment header.
+
+        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            username = "admin",
+            password = "development-admin-password-do-not-use-in-production"
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonDocument>();
+        body!.RootElement.GetProperty("accessToken").ValueKind.Should().Be(JsonValueKind.String);
+    }
+
+    private async Task SeedAdminUserForTestAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var userRepo = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+        var credentialRepo = scope.ServiceProvider.GetRequiredService<ILocalCredentialRepository>();
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var roleRepo = scope.ServiceProvider.GetRequiredService<IRoleRepository>();
+
+        const string username = "admin";
+        const string password = "development-admin-password-do-not-use-in-production";
+
+        var user = await userRepo.GetByUsernameAsync(username);
+        UserId userId;
+
+        if (user is null)
+        {
+            var adminRoleId = await roleRepo.GetIdByNameAsync("admin");
+            RoleEntity adminRole;
+            if (adminRoleId is null)
+            {
+                adminRole = RoleEntity.Create(RoleId.New(), "admin", "Development administrator", "test");
+                await roleRepo.AddAsync(adminRole);
+                adminRoleId = adminRole.Id;
+            }
+            else
+            {
+                adminRole = await roleRepo.GetByIdAsync(adminRoleId)!;
+            }
+
+            userId = UserId.New();
+            user = UserEntity.CreateLocal(userId, username, null, null, "test");
+            await userRepo.AddAsync(user);
+            user.AssignRole(adminRoleId, "test");
+            await userRepo.UpdateAsync(user);
+        }
+        else
+        {
+            userId = user.Id;
+        }
+
+        // Always (re)set the credential so the configured password works, even if
+        // the user was previously seeded with a different password.
+        var hashedPassword = await passwordHasher.HashPasswordAsync(password);
+        var credential = LocalCredential.Create(
+            userId,
+            password,
+            PasswordHash.From(hashedPassword, "SHA-256", 1),
+            "test"
+        );
+        await credentialRepo.AddAsync(credential);
+    }
+
     private async Task SeedAuthorizationState(string roleName, params string[] permissions)
     {
         using var scope = _factory.Services.CreateScope();

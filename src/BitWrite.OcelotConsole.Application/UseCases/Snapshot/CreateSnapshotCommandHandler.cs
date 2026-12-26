@@ -383,7 +383,8 @@ public class CreateSnapshotCommandHandler
         return new DomainGlobalConfig
         {
             BaseUrl = globalConfig.BaseUrl,
-            RequestIdKey = globalConfig.RequestIdKey
+            RequestIdKey = globalConfig.RequestIdKey,
+            RateLimit = globalConfig.RateLimit
         };
     }
 
