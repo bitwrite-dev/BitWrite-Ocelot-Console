@@ -35,10 +35,10 @@ public static class PublisherPackageSignatureVerifier
                 SignaturePlacement.PrimarySignature,
                 fingerprint,
                 HashAlgorithmName.SHA256,
-                allowUntrustedRoot: string.Equals(
-                    fingerprint,
-                    OfficialPublisherTrust.Fingerprint,
-                    StringComparison.Ordinal))).ToArray();
+                // Trust is established by the explicitly pinned SHA-256 certificate
+                // fingerprint, not by a public CA chain. This also supports offline
+                // customer-approved publisher certificates.
+                allowUntrustedRoot: true)).ToArray();
         var trustedHashAlgorithms = fingerprints.Select(fingerprint =>
             new KeyValuePair<string, HashAlgorithmName>(fingerprint, HashAlgorithmName.SHA256)).ToArray();
         var providers = new ISignatureVerificationProvider[]
