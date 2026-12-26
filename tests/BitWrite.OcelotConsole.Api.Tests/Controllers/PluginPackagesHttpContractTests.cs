@@ -75,7 +75,8 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
                     download.StatusCode.Should().Be(HttpStatusCode.OK);
                     (await download.Content.ReadAsByteArrayAsync()).Should().Equal(packageBytes);
                     download.Headers.ETag!.Tag.Should().Be("\"sha256-" + digest + "\"");
-}
+                    }
+                }
             }
         }
         finally
