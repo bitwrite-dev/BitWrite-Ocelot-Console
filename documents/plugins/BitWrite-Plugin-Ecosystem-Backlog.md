@@ -119,6 +119,7 @@ Every task must preserve the following:
 | PE-EPIC-05 | Plugin-aware Snapshot, Publication & Gateway Release Activation | P0 | PE-05.01–PE-05.07 completed; PE-05.08 integration-test matrix in progress (#804). |
 | PE-EPIC-06 | Plugin Lifecycle, API & Dashboard Experience | P1 | Planned/unverified; must consume actual Plugin and Gateway state. |
 | PE-EPIC-07 | Security, Compatibility, Documentation & Release Readiness | P1 | Planned/unverified; release gate for the ecosystem. |
+| PE-EPIC-08 | Independent Plugin Package Installation & Runtime Loading | P0 | Newly scoped from the approved Version 1 package contract; delivers installation without Gateway Host rebuild. |
 
 ### 5.1 Dependency flow
 
@@ -1255,6 +1256,80 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 
 ---
 
+
+# EPIC PE-EPIC-08 — Independent Plugin Package Installation & Runtime Loading
+
+**Goal:** Import a signed NuGet Plugin package and activate it in an already deployed Gateway Host without a compile-time Plugin reference or Host rebuild.
+
+**Priority:** P0. This Epic closes the gap between the approved Plugin-first Architecture and the current compile-time-only Runtime catalog.
+
+**Architecture authority:** The canonical Plugin Ecosystem Architecture and the approved Version 1 contract in `plugin-package-resolution-and-runtime-loading-design.md`. Reuse Plugin identity, Plugin Lock, Snapshot/Publication, Request Gate, Runtime lifecycle, and Gateway inventory. Do not introduce Capability, a second activation path, an Agent/Sidecar, arbitrary DLL scanning, or speculative abstractions.
+
+## PE-08.01 — Import and store immutable Plugin packages in the Control Plane
+
+- **Type / Priority:** Feature / P0
+- **Dependencies:** PE-01.07, PE-06.02, PE-07.01.
+
+**Scope:** Add the minimum Control Plane package-import and internal-repository path. Accept a local `.nupkg`, inspect its archive and Version 1 metadata without executing code, validate package/Manifest identity and compatibility metadata, calculate SHA-256 over the complete package bytes, and persist immutable metadata and bytes using existing database/storage capabilities. Expose only authenticated operations needed to import/list and retrieve exact package content. Prevent removal while retained Snapshots/Publications reference a package.
+
+**Acceptance criteria:**
+
+- A valid package imports without contacting an external feed.
+- Invalid layout, identity/version mismatch, malformed metadata, and unsafe archive paths are rejected.
+- Exact original package bytes and SHA-256 are retained immutably.
+- Package metadata is queryable by Plugin ID, package version, and digest.
+- Retained Snapshot/Publication references cannot be broken by package deletion.
+- No separate mandatory repository service or public NuGet V3 feed is introduced.
+
+## PE-08.02 — Enforce Plugin publisher trust and package integrity
+
+- **Type / Priority:** Security / P0
+- **Dependencies:** PE-07.01, PE-08.01.
+
+**Scope:** Implement NuGet author-signature verification and publisher trust for imported and Gateway-retrieved packages. Pre-trust the BitWrite Official Publisher. Support the minimal explicit third-party certificate fingerprint review/approval and audit workflow. Keep signature verification separate from SHA-256 comparison. Gateway verification is mandatory and uses local trust material.
+
+**Acceptance criteria:**
+
+- Unsigned packages and packages signed by untrusted publishers cannot be imported for executable use or loaded.
+- Officially signed packages work without customer onboarding.
+- Third-party trust requires explicit administrator approval after fingerprint verification; certificate import alone does not grant trust.
+- Private signing keys are never accepted or stored.
+- Gateway independently verifies publisher signature/trust and exact Snapshot Plugin Lock digest before loading.
+- Trust changes and approvals are audited; failures are fail-closed with secret-free diagnostics.
+
+## PE-08.03 — Resolve, cache, verify, and load independent Plugin packages in Gateway Runtime
+
+- **Type / Priority:** Feature / P0
+- **Dependencies:** PE-03.07, PE-05.03, PE-05.05, PE-08.01, PE-08.02.
+
+**Scope:** Replace compile-time-only registration as the production installation path with exact Plugin Lock resolution. Retrieve or reuse verified cached bytes, validate compatibility and the approved `bitwrite/runtime.json` descriptor, load only its declared entry assembly/type through one isolated `AssemblyLoadContext` per Plugin package, share Host contracts from the Host context, and instantiate the declared `IRuntimePlugin` using its public parameterless constructor. Reuse existing lifecycle and extension registration contracts. No scanning, runtime NuGet restore, native dependencies, package-to-package private assembly sharing, or factory abstraction in Version 1.
+
+**Acceptance criteria:**
+
+- An independently built Plugin loads without a Gateway Host ProjectReference or rebuild.
+- Only Plugins in the selected Snapshot Plugin Lock are loaded; installed inactive packages remain unloaded.
+- Package bytes, signature/trust, descriptor, compatibility, and dependency closure are validated before executing Plugin code.
+- Private managed dependencies resolve from the package; Host-shared contracts preserve type identity.
+- Missing, corrupt, untrusted, or incompatible packages fail closed.
+- Gateway reports exact Plugin/package/digest and Publication/Snapshot observations.
+
+## PE-08.04 — Integrate package activation with the existing Release lifecycle and prove the vertical path
+
+- **Type / Priority:** Integration / Testing / P0
+- **Dependencies:** PE-05.05, PE-05.06, PE-05.07, PE-08.01–PE-08.03.
+
+**Scope:** Connect Plugin Lock resolution and Runtime loading to the existing single PE-05.05 activation path. Prepare and verify required packages before active-state switch where practical; preserve Last Known Good on failure; support startup/reconciliation and historical rollback through the same path. Prove the complete flow with one Official sample Plugin package and two Gateway Nodes.
+
+**Acceptance criteria:**
+
+- Import, registration, Activation, Snapshot, Publication, retrieval, verification, loading, and execution work end to end.
+- Gateway Host binary remains unchanged when the sample Plugin is added or updated.
+- Two Gateway Nodes converge to the same exact package version and digest.
+- Retrieval, signature/digest, compatibility, or initialization failure leaves Last Known Good active.
+- Rollback retrieves exact historical package bytes and uses the same activation path.
+- Ordinary activation does not require an unexpected Gateway restart; any proven exceptional restart is detectable before activation.
+- Unit, integration, and end-to-end tests cover success and required fail-closed cases.
+
 ## 6. Cross-Epic sequencing and readiness gates
 
 ### Gate 1 — Public contracts and configuration foundation
@@ -1296,6 +1371,7 @@ Artifact retrieval and verification should happen before the Gate closes wheneve
 - PE-05.03 precedes complete validation and activation. PE-05.05 precedes PE-05.06 because Reconciliation must consume the shared activation path; PE-05.06 precedes PE-05.07 so environment-wide rollback reuses the same publication/convergence semantics, targets an existing Publication, preserves the unique Snapshot-to-Publication association across retention, and distinguishes historical `CurrentVersion` from the Latest Publication.
 - PE-02.08 is the final legacy cleanup gate and may not absorb unfinished owner issue scope.
 - PE-07 release readiness depends on the end-to-end Plugin journey, not only unit tests.
+- PE-08 owns executable package import, trust/integrity enforcement, exact Gateway package resolution/loading, and integration with the existing PE-05.05 activation path. PE-07.01 defines trust policy; PE-08.02 implements it. PE-08.04 proves installation without a Gateway Host rebuild.
 
 ---
 
