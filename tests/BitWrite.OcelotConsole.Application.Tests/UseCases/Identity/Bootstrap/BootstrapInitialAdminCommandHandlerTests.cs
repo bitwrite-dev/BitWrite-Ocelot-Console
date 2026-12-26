@@ -270,7 +270,7 @@ public class BootstrapInitialAdminCommandHandlerGatewayPermissionTests
         var result = await sut.HandleAsync(new BootstrapInitialAdminCommand("bootstrap:test", "corr-1"));
 
         result.Completed.Should().BeTrue();
-        existingRole.Permissions.Should().Contain("perm.gateways.manage");
+        existingRole!.Permissions.Should().Contain("perm.gateways.manage");
         roles.Verify(r => r.UpdateAsync(existingRole, It.IsAny<CancellationToken>()), Times.Once);
     }
 

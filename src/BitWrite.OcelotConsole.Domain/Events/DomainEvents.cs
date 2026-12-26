@@ -139,7 +139,7 @@ public record PermissionAddedToRole(RoleId RoleId, string Permission, string Upd
 public record PermissionRemovedFromRole(RoleId RoleId, string Permission, string UpdatedBy, string _CorrelationId) : DomainEvent;
 
 // LocalCredential events (§6)
-public record LocalCredentialCreated(UserId UserId, string CorrelationId) : DomainEvent;
+public record LocalCredentialCreated(UserId UserId, string _CorrelationId) : DomainEvent;
 public record LocalCredentialChanged(UserId UserId, string ChangedBy, string CorrelationId) : DomainEvent;
 public record LocalCredentialAuthenticated(UserId UserId) : DomainEvent;
 public record LocalCredentialAuthenticationFailed(UserId UserId, int FailedAttempts) : DomainEvent;

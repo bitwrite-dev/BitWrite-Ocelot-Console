@@ -182,7 +182,7 @@ public class PluginEndToEndTests
 
     private static OcelotRouteConfiguration Build(
         ConfigurationPluginCatalog catalog,
-        string pluginConfiguration,
+        string? pluginConfiguration,
         string? routeOverride)
     {
         var route = new RouteConfiguration
