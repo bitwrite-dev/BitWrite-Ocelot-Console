@@ -665,10 +665,11 @@ public static class RuntimePipelineCompositionExtensions
             var execution = scope.Execution;
             if (execution is null)
             {
-                throw FailClosed(
-                    RuntimePluginDispatchException.RouteIdentityMissing,
-                    $"No active release execution is captured for this request at stage '{stage}'.",
-                    diagnostics);
+                // A Gateway without a current Publication may still serve its
+                // on-disk Ocelot configuration. The hooks are installed up
+                // front for future dynamic Plugins, but an empty runtime has
+                // no Plugin chain to dispatch and must continue to Ocelot.
+                return next();
             }
 
             var stageChains = execution.Chains.For(stage);
