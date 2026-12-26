@@ -183,11 +183,8 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
     {
         var assemblyPath = typeof(RateLimitingPlugin).Assembly.Location;
         var assemblyName = Path.GetFileName(assemblyPath);
-        var assemblyDirectory = Path.GetDirectoryName(assemblyPath)!;
-        var packageAssets = Directory.GetFiles(assemblyDirectory)
-            .Where(file => file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
-                           file.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
+        var depsPath = Path.Combine(AppContext.BaseDirectory, "BitWrite.OcelotConsole.Plugin.RateLimiting.deps.json");
+        var depsName = Path.GetFileName(depsPath);
 
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -221,10 +218,8 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
                   "entryType": "BitWrite.OcelotConsole.Plugin.RateLimiting.RateLimitingPlugin"
                 }
                 """);
-            foreach (var asset in packageAssets)
-            {
-                Add(archive, $"lib/net10.0/{Path.GetFileName(asset)}", File.ReadAllBytes(asset));
-            }
+            Add(archive, $"lib/net10.0/{assemblyName}", File.ReadAllBytes(assemblyPath));
+            Add(archive, $"lib/net10.0/{depsName}", File.ReadAllBytes(depsPath));
         }
 
         return stream.ToArray();
