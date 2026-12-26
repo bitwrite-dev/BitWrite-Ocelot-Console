@@ -92,7 +92,7 @@ public sealed class GatewayPluginPackageLoaderTests
                 "test.runtime-loader",
                 "1.0.0",
                 digest,
-                [Fingerprint(certificate)]);
+                [fingerprint]);
 
             try
             {
