@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 using System.Text;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
@@ -88,7 +89,7 @@ public sealed class GatewayPluginPackageVerifierTests
     {
         using var input = new MemoryStream(CreateUnsignedPackage());
         using var output = new MemoryStream();
-        using var request = new AuthorSignPackageRequest(certificate, HashAlgorithmName.SHA256)
+        using var request = new AuthorSignPackageRequest(certificate, CryptoHashAlgorithmName.SHA256)
         {
             AllowUntrustedRoot = true
         };
@@ -129,16 +130,19 @@ public sealed class GatewayPluginPackageVerifierTests
     {
         using var rsa = RSA.Create(2048);
         var request = new CertificateRequest(
-            "CN=Test Gateway Plugin Publisher, O=BitWrite Tests",
+            new X500DistinguishedName("CN=Test Gateway Plugin Publisher, O=BitWrite Tests"),
             rsa,
-            HashAlgorithmName.SHA256,
+            CryptoHashAlgorithmName.SHA256,
             RSASignaturePadding.Pkcs1);
         var usages = new OidCollection { new("1.3.6.1.5.5.7.3.3") };
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(usages, critical: true));
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        request.CertificateExtensions.Add(
+            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(30));
+        return request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-1),
+            DateTimeOffset.UtcNow.AddDays(30));
     }
 
     private static string Fingerprint(X509Certificate2 certificate) =>
