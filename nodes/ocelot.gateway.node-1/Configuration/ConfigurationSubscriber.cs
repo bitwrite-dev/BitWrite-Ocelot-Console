@@ -54,6 +54,9 @@ public sealed class ConfigurationSubscriber : BackgroundService
     private readonly IOcelotConfigurationActivation _ocelotActivation;
     private readonly IGatewayLifecycleGate _lifecycleGate;
     private readonly IServiceProvider _services;
+    private readonly GatewaySessionLease? _gatewaySessionLease;
+    private readonly IControlPlaneClient? _controlPlaneClient;
+    private readonly GatewayPluginPackageLoader? _packageLoader;
     private readonly TimeSpan _ocelotAckTimeout;
     private readonly TimeSpan _reconciliationInterval;
     private readonly SemaphoreSlim _activationLock = new(1, 1);
@@ -73,7 +76,10 @@ public sealed class ConfigurationSubscriber : BackgroundService
         RuntimeExtensionRegistry extensions,
         IOcelotConfigurationActivation ocelotActivation,
         IGatewayLifecycleGate lifecycleGate,
-        IServiceProvider services)
+        IServiceProvider services,
+        GatewaySessionLease? gatewaySessionLease = null,
+        IControlPlaneClient? controlPlaneClient = null,
+        GatewayPluginPackageLoader? packageLoader = null)
     {
         _subscriber = connectionMultiplexer.GetSubscriber();
         _database = connectionMultiplexer.GetDatabase();
@@ -90,6 +96,9 @@ public sealed class ConfigurationSubscriber : BackgroundService
         _ocelotActivation = ocelotActivation;
         _lifecycleGate = lifecycleGate;
         _services = services;
+        _gatewaySessionLease = gatewaySessionLease;
+        _controlPlaneClient = controlPlaneClient;
+        _packageLoader = packageLoader;
         _ocelotAckTimeout = TimeSpan.FromSeconds(
             configuration.GetValue("Gateway:Activation:OcelotAcknowledgementTimeoutSeconds", 15));
         _reconciliationInterval = TimeSpan.FromSeconds(
