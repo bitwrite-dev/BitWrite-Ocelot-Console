@@ -2,6 +2,7 @@ using System.Globalization;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
+using BitWrite.OcelotConsole.Infrastructure.Plugins.Trust;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,15 +24,18 @@ public sealed class GatewayPluginPackagesController : BaseApiController
     private readonly PluginPackageStore _packages;
     private readonly IGatewaySessionRepository _sessions;
     private readonly IEnvironmentContext _environment;
+    private readonly PluginPublisherTrustStore _publishers;
 
     public GatewayPluginPackagesController(
         PluginPackageStore packages,
         IGatewaySessionRepository sessions,
-        IEnvironmentContext environment)
+        IEnvironmentContext environment,
+        PluginPublisherTrustStore publishers)
     {
         _packages = packages;
         _sessions = sessions;
         _environment = environment;
+        _publishers = publishers;
     }
 
     /// <summary>
@@ -102,6 +106,34 @@ public sealed class GatewayPluginPackagesController : BaseApiController
         catch (InvalidDataException exception)
         {
             return Conflict(new { error = exception.Message, errorCode = "PLUGIN_PACKAGE_CONTENT_INVALID" });
+        }
+        catch (Exception exception)
+        {
+            return HandleError(exception);
+        }
+    }
+
+    /// <summary>
+    /// Returns the Control Plane's currently trusted publisher fingerprints to an active Gateway session.
+    /// </summary>
+    [HttpGet("trusted-publishers")]
+    public async Task<ActionResult<IReadOnlyList<string>>> GetTrustedPublisherFingerprints(
+        string gatewayId,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(gatewayId, out var gatewayGuid) || gatewayGuid == Guid.Empty)
+        {
+            return BadRequest(new { error = "A valid Gateway identity is required." });
+        }
+
+        if (!await IsActiveSessionAsync(GatewayId.From(gatewayGuid.ToString()), cancellationToken))
+        {
+            return Unauthorized(new { error = "An active Gateway Runtime Session is required." });
+        }
+
+        try
+        {
+            return Ok(await _publishers.GetTrustedFingerprintsAsync(cancellationToken));
         }
         catch (Exception exception)
         {
