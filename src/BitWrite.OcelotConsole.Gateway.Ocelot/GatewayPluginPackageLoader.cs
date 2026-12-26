@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml;
 using System.Xml.Linq;
+using System.Xml;
+using System.Xml.Linq;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 
@@ -301,6 +303,13 @@ public sealed class GatewayPluginPackageLoader
             await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
         }
 
+        var nuspecFiles = Directory.EnumerateFiles(extractionRoot, "*.nuspec", SearchOption.TopDirectoryOnly).ToArray();
+        if (nuspecFiles.Length != 1)
+        {
+            throw new InvalidDataException("Plugin package must contain exactly one NuGet nuspec file.");
+        }
+
+        var nuspec = await ReadNuspecAsync(nuspecFiles[0], cancellationToken).ConfigureAwait(false);
         var manifestPath = ResolvePackageFile(extractionRoot, ManifestPath);
         var runtimePath = ResolvePackageFile(extractionRoot, RuntimePath);
         if (!File.Exists(manifestPath) || !File.Exists(runtimePath))
@@ -317,9 +326,12 @@ public sealed class GatewayPluginPackageLoader
         var validation = PluginManifestValidator.Validate(manifest);
         if (!validation.IsValid ||
             !string.Equals(manifest.Id, expectedPluginId, StringComparison.Ordinal) ||
-            !string.Equals(manifest.Version, expectedVersion, StringComparison.Ordinal))
+            !string.Equals(manifest.Version, expectedVersion, StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(manifest.PackageId) ||
+            !string.Equals(manifest.PackageId, nuspec.PackageId, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(manifest.Version, nuspec.PackageVersion, StringComparison.Ordinal))
         {
-            throw new InvalidDataException("Plugin Manifest identity or version does not match the Snapshot Plugin Lock.");
+            throw new InvalidDataException("Plugin Manifest identity/version does not match the NuGet package and Snapshot Plugin Lock.");
         }
 
         await using var runtimeStream = File.OpenRead(runtimePath);
@@ -354,6 +366,33 @@ public sealed class GatewayPluginPackageLoader
         }
 
         return descriptor;
+    }
+
+    private static async Task<(string PackageId, string PackageVersion)> ReadNuspecAsync(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(path);
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            Async = true,
+            MaxCharactersInDocument = 1024 * 1024,
+        });
+        var document = await XDocument.LoadAsync(reader, LoadOptions.None, cancellationToken).ConfigureAwait(false);
+        var metadata = document.Root?.Elements()
+            .FirstOrDefault(element => element.Name.LocalName == "metadata");
+        var packageId = metadata?.Elements()
+            .FirstOrDefault(element => element.Name.LocalName == "id")?.Value.Trim();
+        var packageVersion = metadata?.Elements()
+            .FirstOrDefault(element => element.Name.LocalName == "version")?.Value.Trim();
+        if (string.IsNullOrWhiteSpace(packageId) || string.IsNullOrWhiteSpace(packageVersion))
+        {
+            throw new InvalidDataException("NuGet nuspec must declare package ID and version.");
+        }
+
+        return (packageId, packageVersion);
     }
 
     private static string NormalizeEntryPath(string path)
