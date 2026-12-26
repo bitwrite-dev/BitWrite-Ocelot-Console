@@ -140,11 +140,11 @@ public record PermissionRemovedFromRole(RoleId RoleId, string Permission, string
 
 // LocalCredential events (§6)
 public record LocalCredentialCreated(UserId UserId, string _CorrelationId) : DomainEvent;
-public record LocalCredentialChanged(UserId UserId, string ChangedBy, string CorrelationId) : DomainEvent;
+public record LocalCredentialChanged(UserId UserId, string ChangedBy, string _CorrelationId) : DomainEvent;
 public record LocalCredentialAuthenticated(UserId UserId) : DomainEvent;
 public record LocalCredentialAuthenticationFailed(UserId UserId, int FailedAttempts) : DomainEvent;
-public record LocalCredentialLockedOut(UserId UserId, DateTimeOffset LockedOutUntil, string CorrelationId) : DomainEvent;
-public record LocalCredentialReset(UserId UserId, string ResetBy, string CorrelationId) : DomainEvent;
+public record LocalCredentialLockedOut(UserId UserId, DateTimeOffset LockedOutUntil, string _CorrelationId) : DomainEvent;
+public record LocalCredentialReset(UserId UserId, string ResetBy, string _CorrelationId) : DomainEvent;
 
 // Session events (§8)
 public record SessionCreated(SessionId SessionId, UserId UserId, DateTimeOffset CreatedAt) : DomainEvent;
