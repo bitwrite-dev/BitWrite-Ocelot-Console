@@ -357,8 +357,8 @@ public sealed class ConfigurationSubscriber : BackgroundService
         var previousExecution = _releaseCache.Current;
         var previousRelease = previousExecution?.Release ?? _releaseHolder.Current;
 
-        // Prepare the complete candidate execution before the Gate closes:
-        // release + exact plan + its Gateway/Route dispatch chains.
+        // Resolve only the unique Plugin packages referenced by this exact
+        // Snapshot plan. Installed packages outside the Plugin Lock are ignored.
         var candidateRelease = ActiveGatewayRelease.Create(
             version,
             content,
@@ -366,9 +366,53 @@ public sealed class ConfigurationSubscriber : BackgroundService
             publication.Environment,
             publication.PublicationId,
             publication.SnapshotId);
-        var candidateExecution = new ActiveReleaseExecution(
-            candidateRelease,
-            new PluginDispatchChainFactory(_services, _extensions.Middleware).Create(candidateRelease));
+
+        IReadOnlyList<LoadedGatewayPlugin> loadedPackages = [];
+        RuntimePluginReleaseRuntime? candidateRuntime = null;
+        ActiveReleaseExecution candidateExecution;
+        try
+        {
+            loadedPackages = await LoadLockedPackagesAsync(verification.Plan, cancellationToken);
+
+            if (loadedPackages.Count > 0)
+            {
+                candidateRuntime = await RuntimePluginReleaseRuntime.PrepareAsync(
+                    candidateRelease,
+                    loadedPackages,
+                    _services,
+                    _extensions,
+                    cancellationToken);
+            }
+
+            var candidateExtensions = candidateRuntime?.Extensions.Middleware ?? _extensions.Middleware;
+            var candidateServices = candidateRuntime?.ServiceProvider ?? _services;
+            candidateExecution = new ActiveReleaseExecution(
+                candidateRelease,
+                new PluginDispatchChainFactory(candidateServices, candidateExtensions).Create(candidateRelease),
+                candidateRuntime);
+        }
+        catch (Exception exception)
+        {
+            if (candidateRuntime is not null)
+            {
+                await candidateRuntime.DisposeAsync();
+            }
+            else
+            {
+                await DisposeUnownedPackagesAsync(loadedPackages);
+            }
+
+            _logger.LogError(
+                exception,
+                "Snapshot {Version} Plugin packages could not be resolved and prepared; keeping the active Release.",
+                version);
+            await ReportActivationResultAsync(
+                publication,
+                false,
+                $"Snapshot {version} Plugin package preparation failed: {exception.GetType().Name}",
+                cancellationToken);
+            return;
+        }
 
         // The exact document the writer puts on disk is what Ocelot loads, so the
         // acknowledgement compares against that rather than the raw Snapshot.
@@ -561,6 +605,95 @@ public sealed class ConfigurationSubscriber : BackgroundService
                 $"Snapshot {version} activation failed ({failure}); previous release restored",
                 cancellationToken);
         }
+    }
+
+    private async Task<IReadOnlyList<LoadedGatewayPlugin>> LoadLockedPackagesAsync(
+        PluginExecutionPlan plan,
+        CancellationToken cancellationToken)
+    {
+        var entries = plan.GatewayPlugins
+            .Concat(plan.ServiceRoutePlans.Values.SelectMany(route => route.Plugins))
+            .GroupBy(entry => entry.PluginId.Value, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .OrderBy(entry => entry.PluginId.Value, StringComparer.Ordinal)
+            .ToArray();
+
+        if (entries.Length == 0)
+        {
+            return [];
+        }
+
+        var session = _gatewaySessionLease?.Current;
+        if (session is null || _controlPlaneClient is null || _packageLoader is null)
+        {
+            throw new InvalidOperationException(
+                "The Gateway has active Plugin packages in its Snapshot but no active Control Plane Runtime Session is available.");
+        }
+
+        var trustedPublishers = await _controlPlaneClient.GetTrustedPublisherFingerprintsAsync(
+            _environment.GatewayId,
+            session,
+            cancellationToken);
+
+        var loaded = new List<LoadedGatewayPlugin>(entries.Length);
+        try
+        {
+            foreach (var entry in entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var packageBytes = await _controlPlaneClient.DownloadPluginPackageAsync(
+                    _environment.GatewayId,
+                    entry.PluginId.Value,
+                    entry.PackageVersion.ToString(),
+                    entry.ContentDigest,
+                    session,
+                    cancellationToken);
+
+                await using var packageStream = new MemoryStream(packageBytes, writable: false);
+                var package = await _packageLoader.LoadAsync(
+                    packageStream,
+                    entry.PluginId.Value,
+                    entry.PackageVersion.ToString(),
+                    entry.ContentDigest,
+                    trustedPublishers,
+                    cancellationToken);
+                loaded.Add(package);
+            }
+
+            return Array.AsReadOnly(loaded.ToArray());
+        }
+        catch
+        {
+            await DisposeUnownedPackagesAsync(loaded);
+            throw;
+        }
+    }
+
+    private static async ValueTask DisposeUnownedPackagesAsync(
+        IReadOnlyList<LoadedGatewayPlugin> packages)
+    {
+        foreach (var package in packages.Reverse())
+        {
+            package.LoadContext.Unload();
+            try
+            {
+                if (Directory.Exists(package.ExtractionDirectory))
+                {
+                    Directory.Delete(package.ExtractionDirectory, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+                // A collectible context may still be awaiting the final GC.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Exact package bytes remain in the digest-addressed cache.
+            }
+        }
+
+        await ValueTask.CompletedTask;
     }
 
     /// <summary>
