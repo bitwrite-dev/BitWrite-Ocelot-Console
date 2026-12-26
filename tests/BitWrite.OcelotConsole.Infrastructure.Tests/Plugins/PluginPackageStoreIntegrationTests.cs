@@ -43,6 +43,10 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
         var loaded = await _store.GetAsync(_packageId, "1.0.0");
         var contentPath = await _store.GetContentPathAsync(_packageId, "1.0.0");
         var listed = await _store.ListAsync();
+        var byPluginId = await _store.ListAsync(_pluginId, null, null);
+        var byVersion = await _store.ListAsync(null, "1.0.0", null);
+        var byDigest = await _store.ListAsync(null, null, imported.ContentDigest);
+        var noMatch = await _store.ListAsync("plugin-does-not-exist", null, null);
 
         imported.ContentDigest.Should().Be(Digest(bytes));
         loaded.Should().NotBeNull();
@@ -51,6 +55,10 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
         contentPath.Should().NotBeNull();
         (await File.ReadAllBytesAsync(contentPath!)).Should().Equal(bytes);
         listed.Should().ContainSingle(x => x.PackageId == _packageId && x.PackageVersion == "1.0.0");
+        byPluginId.Should().ContainSingle(x => x.PluginId == _pluginId);
+        byVersion.Should().ContainSingle(x => x.PackageVersion == "1.0.0");
+        byDigest.Should().ContainSingle(x => x.ContentDigest == imported.ContentDigest);
+        noMatch.Should().BeEmpty();
 
         var duplicate = await _store.ImportAsync(new MemoryStream(bytes), "second-import");
         duplicate.ContentDigest.Should().Be(imported.ContentDigest);

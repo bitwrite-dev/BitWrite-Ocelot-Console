@@ -103,7 +103,14 @@ public sealed class PluginPackageStore
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
-    public async Task<IReadOnlyList<PluginPackageMetadata>> ListAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<PluginPackageMetadata>> ListAsync(CancellationToken cancellationToken = default) =>
+        ListAsync(null, null, null, cancellationToken);
+
+    public async Task<IReadOnlyList<PluginPackageMetadata>> ListAsync(
+        string? pluginId,
+        string? packageVersion,
+        string? digest,
+        CancellationToken cancellationToken = default)
     {
         var ids = await _database.SetMembersAsync(IndexKey);
         if (ids.Length == 0) return [];
@@ -116,7 +123,16 @@ public sealed class PluginPackageStore
             if (!value.IsNullOrEmpty && JsonSerializer.Deserialize<PluginPackageMetadata>(value.ToString(), JsonOptions) is { } item)
                 items.Add(item);
         }
-        return items.OrderBy(x => x.PackageId, StringComparer.OrdinalIgnoreCase)
+
+        IEnumerable<PluginPackageMetadata> filtered = items;
+        if (!string.IsNullOrWhiteSpace(pluginId))
+            filtered = filtered.Where(item => string.Equals(item.PluginId, pluginId, StringComparison.Ordinal));
+        if (!string.IsNullOrWhiteSpace(packageVersion))
+            filtered = filtered.Where(item => string.Equals(item.PackageVersion, packageVersion, StringComparison.Ordinal));
+        if (!string.IsNullOrWhiteSpace(digest))
+            filtered = filtered.Where(item => string.Equals(item.ContentDigest, digest, StringComparison.OrdinalIgnoreCase));
+
+        return filtered.OrderBy(x => x.PackageId, StringComparer.OrdinalIgnoreCase)
             .ThenBy(x => x.PackageVersion, StringComparer.Ordinal).ToArray();
     }
 

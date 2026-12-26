@@ -13,9 +13,13 @@ public sealed class PluginPackagesController : BaseApiController
     public PluginPackagesController(PluginPackageStore packages) => _packages = packages;
 
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<PluginPackageMetadata>>> List(CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<PluginPackageMetadata>>> List(
+        [FromQuery] string? pluginId,
+        [FromQuery] string? packageVersion,
+        [FromQuery] string? digest,
+        CancellationToken ct)
     {
-        try { return Ok(await _packages.ListAsync(ct)); }
+        try { return Ok(await _packages.ListAsync(pluginId, packageVersion, digest, ct)); }
         catch (Exception ex) { return HandleError(ex); }
     }
 

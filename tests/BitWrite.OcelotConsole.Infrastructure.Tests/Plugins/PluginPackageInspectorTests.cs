@@ -57,10 +57,30 @@ public sealed class PluginPackageInspectorTests
             .WithMessage("*runtime.json*");
     }
 
+    [Fact]
+    public async Task InspectAsync_RejectsMalformedArchive()
+    {
+        var act = () => _inspector.InspectAsync(new MemoryStream([1, 2, 3, 4]));
+
+        await act.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Fact]
+    public async Task InspectAsync_RejectsManifestPackageIdMismatch()
+    {
+        var bytes = CreatePackage(nuspecPackageId: "BitWrite.Plugin.Other");
+
+        var act = () => _inspector.InspectAsync(new MemoryStream(bytes));
+
+        await act.Should().ThrowAsync<InvalidDataException>()
+            .WithMessage("*package ID*");
+    }
+
     private static byte[] CreatePackage(
         string manifestVersion = "1.2.3",
         bool includeUnsafePath = false,
-        bool includeRuntime = true)
+        bool includeRuntime = true,
+        string? nuspecPackageId = null)
     {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -68,7 +88,7 @@ public sealed class PluginPackageInspectorTests
             Add(archive, "BitWrite.Plugin.Sample.nuspec",
                 """
                 <?xml version="1.0"?>
-                <package><metadata><id>BitWrite.Plugin.Sample</id><version>1.2.3</version></metadata></package>
+                <package><metadata><id>{nuspecPackageId ?? "BitWrite.Plugin.Sample"}</id><version>1.2.3</version></metadata></package>
                 """);
             Add(archive, "bitwrite/manifest.json",
                 $$"""
