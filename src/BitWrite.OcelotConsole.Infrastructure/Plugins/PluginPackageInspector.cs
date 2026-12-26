@@ -92,7 +92,7 @@ public sealed class PluginPackageInspector
             _ = RequireEntry(entries, Path.ChangeExtension(entryAssembly, ".deps.json"));
 
             if (string.IsNullOrWhiteSpace(runtime.EntryType) ||
-                runtime.EntryType.Contains(',', StringComparison.Ordinal))
+                runtime.EntryType.Contains(','))
                 throw new InvalidDataException("The runtime entryType must be a fully qualified type name without an assembly-qualified suffix.");
 
             return new InspectedPluginPackage(
@@ -138,8 +138,8 @@ public sealed class PluginPackageInspector
     private static string NormalizePackagePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path) ||
-            path.StartsWith('/', StringComparison.Ordinal) ||
-            path.Contains('\\', StringComparison.Ordinal) ||
+            path.StartsWith("/", StringComparison.Ordinal) ||
+            path.Contains('\\') ||
             Path.IsPathRooted(path))
             throw new InvalidDataException("The Plugin package contains an unsafe archive path.");
 
@@ -154,7 +154,7 @@ public sealed class PluginPackageInspector
         IReadOnlyDictionary<string, ZipArchiveEntry> entries,
         string path)
     {
-        if (!entries.TryGetValue(path, out var entry) || entry.FullName.EndsWith('/', StringComparison.Ordinal))
+        if (!entries.TryGetValue(path, out var entry) || entry.FullName.EndsWith("/", StringComparison.Ordinal))
             throw new InvalidDataException($"The Plugin package is missing required file '{path}'.");
         return entry;
     }
