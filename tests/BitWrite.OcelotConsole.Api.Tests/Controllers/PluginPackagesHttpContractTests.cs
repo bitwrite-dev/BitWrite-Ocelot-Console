@@ -183,8 +183,11 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
     {
         var assemblyPath = typeof(SampleRuntimePlugin).Assembly.Location;
         var assemblyName = Path.GetFileName(assemblyPath);
-        var depsPath = Path.Combine(AppContext.BaseDirectory, "ThirdParty.RuntimePlugin.deps.json");
-        var depsName = Path.GetFileName(depsPath);
+        var assemblyDirectory = Path.GetDirectoryName(assemblyPath)!;
+        var packageAssets = Directory.GetFiles(assemblyDirectory)
+            .Where(file => file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+                           file.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
 
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -218,8 +221,10 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
                   "entryType": "ThirdParty.RuntimePlugin.SampleRuntimePlugin"
                 }
                 """);
-            Add(archive, $"lib/net10.0/{assemblyName}", File.ReadAllBytes(assemblyPath));
-            Add(archive, $"lib/net10.0/{depsName}", File.ReadAllBytes(depsPath));
+            foreach (var asset in packageAssets)
+            {
+                Add(archive, $"lib/net10.0/{Path.GetFileName(asset)}", File.ReadAllBytes(asset));
+            }
         }
 
         return stream.ToArray();
