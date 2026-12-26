@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using BitWrite.OcelotConsole.Gateway.Ocelot;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
+using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
 using Xunit;
 
