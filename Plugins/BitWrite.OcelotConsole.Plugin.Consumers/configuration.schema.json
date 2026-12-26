@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Consumers Plugin configuration",
+  "type": "object",
+  "properties": {
+    "source": {"type":"string","enum":["Header","Claim"]},
+    "headerName": {"type":"string","minLength":1,"maxLength":256,"pattern":"^[!#$%&'*+.^_\\x60|~0-9A-Za-z-]+$"},
+    "claimType": {"type":"string","minLength":1,"maxLength":256}
+  },
+  "required":["source"],
+  "allOf":[
+    {"if":{"properties":{"source":{"const":"Header"}},"required":["source"]},"then":{"required":["headerName"],"not":{"required":["claimType"]}}},
+    {"if":{"properties":{"source":{"const":"Claim"}},"required":["source"]},"then":{"required":["claimType"],"not":{"required":["headerName"]}}}
+  ],
+  "additionalProperties":false
+}

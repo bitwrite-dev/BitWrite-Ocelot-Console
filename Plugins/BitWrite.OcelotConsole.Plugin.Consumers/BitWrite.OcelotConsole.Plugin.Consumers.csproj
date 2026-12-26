@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>BitWrite.OcelotConsole.Plugin.Consumers</RootNamespace>
+    <AssemblyName>BitWrite.OcelotConsole.Plugin.Consumers</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Abstractions\BitWrite.OcelotConsole.Gateway.Abstractions.csproj" />
+  </ItemGroup>
+</Project>
