@@ -19,11 +19,19 @@
 
 ## Third-party trust
 
-- Import public X.509 certificate only; reject private-key containers.
+- Import public X.509 certificate only; reject private-key containers and certificates without Code Signing EKU.
 - Import creates Pending state only. Explicit approval requires re-entering the exact reviewed SHA-256 fingerprint.
-- Withdrawal removes trust while retaining audit/history.
-- Import, approval, and withdrawal must be audited.
+- The Control Plane stores the DER certificate and metadata in Redis; private keys are never accepted.
+- Withdrawal changes the trust record to Withdrawn and retains audit/history.
+- Import, approval, and withdrawal are recorded through the existing AuditLog repository.
+- Only Approved, currently valid certificates are included in the trusted signer allow-list; Pending and Withdrawn certificates are excluded.
+
+## Gateway verification
+
+- The shared NuGet verifier accepts an explicit fingerprint allow-list and always includes the product-pinned Official Publisher.
+- Control Plane import uses the current approved publisher fingerprints.
+- Gateway-side trust material and verification wiring are still required; Control Plane verification must never be treated as sufficient evidence for Gateway execution.
 
 ## Scope
 
-No public NuGet feed, CA, online trust service, private-key storage, or alternate activation path. Gateway verification remains independent and mandatory.
+No public NuGet feed, CA, online trust service, private-key storage, or alternate activation path.
