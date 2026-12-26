@@ -1,6 +1,4 @@
-using System.Security.Cryptography;
 using NuGet.Common;
-using NuGetHashAlgorithmName = NuGet.Common.HashAlgorithmName;
 using NuGet.Packaging;
 using NuGet.Packaging.Signing;
 
@@ -33,7 +31,7 @@ public sealed class GatewayPluginPackageVerifier
         if (buffer.Length is 0 or > 100L * 1024 * 1024)
             throw new InvalidDataException("Plugin package must be between 1 byte and 100 MB.");
 
-        var actualDigest = Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
+        var actualDigest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(buffer.ToArray()));
         if (!string.Equals(actualDigest, expectedDigest, StringComparison.Ordinal))
             throw new InvalidDataException("Plugin package SHA-256 digest does not match the Snapshot Plugin Lock.");
 
@@ -50,10 +48,10 @@ public sealed class GatewayPluginPackageVerifier
                 VerificationTarget.Author,
                 SignaturePlacement.PrimarySignature,
                 fingerprint,
-                NuGetHashAlgorithmName.SHA256,
+                HashAlgorithmName.SHA256,
                 allowUntrustedRoot: true)).ToArray();
         var trustedHashAlgorithms = fingerprints.Select(fingerprint =>
-            new KeyValuePair<string, HashAlgorithmName>(fingerprint, NuGetHashAlgorithmName.SHA256)).ToArray();
+            new KeyValuePair<string, HashAlgorithmName>(fingerprint, HashAlgorithmName.SHA256)).ToArray();
         var providers = new ISignatureVerificationProvider[]
         {
             new IntegrityVerificationProvider(),
