@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
+using BitWrite.OcelotConsole.Infrastructure.Plugins.Trust;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -68,6 +69,8 @@ public sealed class PluginPackagesController : BaseApiController
         try
         {
             await using var stream = package.OpenReadStream();
+            await PublisherPackageSignatureVerifier.VerifyOfficialPublisherAsync(stream, ct);
+            stream.Position = 0;
             var actor = string.IsNullOrWhiteSpace(User.Identity?.Name) ? "authenticated-user" : User.Identity!.Name!;
             var item = await _packages.ImportAsync(stream, actor, ct);
             return CreatedAtAction(nameof(Get), new { packageId = item.PackageId, packageVersion = item.PackageVersion }, item);
