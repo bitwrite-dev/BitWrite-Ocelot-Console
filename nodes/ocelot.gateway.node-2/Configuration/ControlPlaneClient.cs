@@ -41,6 +41,16 @@ public interface IControlPlaneClient
         string bootstrapSecret,
         CancellationToken cancellationToken);
 
+    /// <summary>Downloads exact immutable Plugin package bytes using the active Gateway session.</summary>
+    Task<byte[]> DownloadPluginPackageAsync(
+        string gatewayId,
+        string pluginId,
+        string packageVersion,
+        string contentDigest,
+        GatewaySessionCredentials session,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Plugin package download is not implemented by this Control Plane client.");
+
     /// <summary>Reports status with session credentials.</summary>
     Task ReportSessionStatusAsync(
         string gatewayId,
@@ -204,6 +214,68 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
             root.GetProperty("sessionId").GetString()!,
             root.GetProperty("sessionToken").GetInt64(),
             root.GetProperty("registrationGeneration").GetInt64());
+    }
+
+    public async Task<byte[]> DownloadPluginPackageAsync(
+        string gatewayId,
+        string pluginId,
+        string packageVersion,
+        string contentDigest,
+        GatewaySessionCredentials session,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gatewayId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(contentDigest);
+        ArgumentNullException.ThrowIfNull(session);
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"api/v1/gateways/{Uri.EscapeDataString(gatewayId)}/plugin-packages/" +
+            $"{Uri.EscapeDataString(pluginId)}/{Uri.EscapeDataString(packageVersion)}/" +
+            Uri.EscapeDataString(contentDigest));
+        request.Headers.Add("X-Environment", _environment.KeySegment);
+        request.Headers.Add("X-Gateway-Session-Id", session.SessionId);
+        request.Headers.Add("X-Gateway-Session-Token", session.SessionToken.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        request.Headers.Add("X-Gateway-Registration-Generation", session.RegistrationGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        using var response = await _http.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        if (response.Content.Headers.ContentLength is > 100L * 1024 * 1024)
+        {
+            throw new InvalidDataException("Plugin package exceeds the 100 MB download limit.");
+        }
+
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        while (true)
+        {
+            var read = await source.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            if (buffer.Length + read > 100L * 1024 * 1024)
+            {
+                throw new InvalidDataException("Plugin package exceeds the 100 MB download limit.");
+            }
+
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (buffer.Length == 0)
+        {
+            throw new InvalidDataException("Control Plane returned an empty Plugin package.");
+        }
+
+        return buffer.ToArray();
     }
 
     public async Task ReportSessionStatusAsync(
