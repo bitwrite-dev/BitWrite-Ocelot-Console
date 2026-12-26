@@ -57,6 +57,14 @@ public sealed class RuntimePluginReleaseRuntime : IAsyncDisposable
     /// <summary>The immutable packages loaded for this Release.</summary>
     public IReadOnlyList<LoadedGatewayPlugin> Packages => _packages;
 
+    /// <summary>Gets the observed lifecycle state of each Plugin in this Release.</summary>
+    public IReadOnlyList<RuntimePluginLifecycleState> GetLifecycleSnapshot() =>
+        _lifecycle.GetLifecycleSnapshot();
+
+    /// <summary>Creates a request-style scope for inventory and other host-owned operations.</summary>
+    public RuntimePluginServiceScope CreateServiceScope(IServiceProvider hostServices) =>
+        _serviceProvider.CreateRequestScope(hostServices);
+
     /// <summary>
     /// Creates the candidate runtime and runs every Plugin's configuration phase.
     /// No Plugin outside the Release Plugin Lock is admitted.
@@ -76,10 +84,11 @@ public sealed class RuntimePluginReleaseRuntime : IAsyncDisposable
         ValidatePackageSet(release.PluginExecutionPlan, packages);
 
         var catalog = RuntimePluginCatalog.Create(packages.Select(package => package.Plugin));
+        // ConfigureAsync runs once per Plugin for a Release. Gateway Plugin
+        // settings are Environment-wide; ServiceRoute settings may differ by
+        // Route and are supplied later through RuntimePluginExecutionContext.
         var pluginConfigurations = release.PluginExecutionPlan.GatewayPlugins
-            .Concat(release.PluginExecutionPlan.ServiceRoutePlans.Values.SelectMany(route => route.Plugins))
-            .GroupBy(entry => entry.PluginId.Value, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().Configuration, StringComparer.Ordinal);
+            .ToDictionary(entry => entry.PluginId.Value, entry => entry.Configuration, StringComparer.Ordinal);
         var diagnostics = new RuntimeDiagnostics();
         var serviceRegistry = new RuntimeServiceRegistry();
         var extensions = CopyHostExtensions(hostExtensions);
