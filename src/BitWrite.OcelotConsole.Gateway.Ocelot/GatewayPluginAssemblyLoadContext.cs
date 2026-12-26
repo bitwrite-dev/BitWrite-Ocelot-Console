@@ -17,13 +17,12 @@ public sealed class GatewayPluginAssemblyLoadContext : AssemblyLoadContext
 {
     private static readonly string[] SharedAssemblyPrefixes =
     [
-        "BitWrite.OcelotConsole.Plugin.Abstractions",
-        "BitWrite.OcelotConsole.Gateway.Abstractions",
+        "BitWrite.OcelotConsole.Plugin.Abstractions.",
+        "BitWrite.OcelotConsole.Gateway.Abstractions.",
         "Ocelot",
         "Microsoft.AspNetCore.",
         "Microsoft.Extensions.",
         "System.",
-        "System",
         "netstandard",
         "mscorlib",
     ];
