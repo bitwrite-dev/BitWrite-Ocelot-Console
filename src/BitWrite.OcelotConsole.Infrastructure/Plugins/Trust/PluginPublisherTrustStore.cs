@@ -168,6 +168,21 @@ public sealed class PluginPublisherTrustStore
         return withdrawn;
     }
 
+    public async Task<IReadOnlyList<string>> GetTrustedFingerprintsAsync(CancellationToken cancellationToken = default)
+    {
+        var fingerprints = new List<string> { OfficialPublisherTrust.Fingerprint };
+        foreach (var item in await ListAsync(cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.Equals(item.Status, "Approved", StringComparison.Ordinal) &&
+                item.NotAfterUtc > DateTime.UtcNow &&
+                item.NotBeforeUtc <= DateTime.UtcNow)
+                fingerprints.Add(item.Fingerprint);
+        }
+
+        return fingerprints.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
     public async Task<IReadOnlyList<X509Certificate2>> GetTrustedCertificatesAsync(CancellationToken cancellationToken = default)
     {
         var certificates = new List<X509Certificate2> { OfficialPublisherTrust.LoadCertificate() };
