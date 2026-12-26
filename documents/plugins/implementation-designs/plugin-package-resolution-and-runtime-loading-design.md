@@ -1,16 +1,55 @@
 # Plugin Package Resolution and Runtime Loading — Design Investigation
 
-**Status:** Investigation only. No package format, repository product, trust policy, or assembly-loading strategy is approved here.
+**Status:** Investigation with user-approved architectural decisions recorded below. Detailed package layout, APIs, cryptographic implementation, storage technology, and Runtime loading mechanics remain open.
 
 **Authorities:** `BitWrite-Plugin-Ecosystem-Architecture-EN.md` is the architectural authority; `BitWrite-Plugin-Ecosystem-Backlog.md` owns delivery planning. This document does not override either.
 
-## 1. Purpose
+## 1. User-approved architectural decisions
+
+The following decisions were confirmed by the product owner on 2026-12-26. They constrain the detailed design but do not prematurely select implementation libraries or APIs.
+
+### 1.1 Package format
+
+- Executable Runtime Plugin packages use the NuGet `.nupkg` format.
+- This selects the package/archive format; it does not yet require nuget.org or a complete public NuGet V3 feed implementation.
+- The package layout, Runtime entry point, dependency declaration, and compatibility contract remain to be designed.
+
+### 1.2 Internal repository and offline operation
+
+- BitWrite Control Plane owns and exposes the product's internal Plugin Repository / package-import capability. Customers must not be required to operate an external NuGet server.
+- Administrators can import a local `.nupkg` through the Control Plane UI and API. The Control Plane validates and records the package before making it available to Gateway Nodes.
+- The internal repository stores immutable package versions and serves exact package content to Gateway Nodes through an authenticated internal distribution interface.
+- Package metadata belongs in the Control Plane's persistent data store; package bytes belong in internal object storage, with local filesystem storage permitted for simpler deployments. The concrete storage implementation remains open.
+- Gateway Nodes in production must be able to obtain all required packages without Internet access. Importing packages into the Control Plane is the supported offline ingress path.
+- External NuGet feeds may be added later as import sources. External packages must be imported into the internal repository before they become available to offline Gateway Nodes; direct runtime dependence on public feeds is not part of this decision.
+- Repository protocol compatibility (including whether to expose NuGet V3 endpoints) remains an implementation/design question, not an implied requirement.
+
+### 1.3 Publisher trust and package verification
+
+- Every executable Plugin package must have a valid NuGet author signature from a publisher trusted by the Control Plane. Unsigned packages and packages signed by unknown/untrusted publishers are rejected for executable use.
+- BitWrite Official Publisher is pre-trusted as part of the product's trust configuration. Customers must not have to manually onboard or approve the official publisher.
+- The product vendor controls the Official Publisher signing identity and protects its private signing key outside the product runtime and source repository. Only public certificate/trust material is distributed to customer installations.
+- Third-party publishers are not trusted by default. A customer administrator may explicitly onboard one by importing its public code-signing certificate, reviewing its identity and SHA-256 certificate fingerprint, verifying that fingerprint through an independent publisher-controlled channel, and explicitly approving it. The approval and subsequent trust changes must be audited.
+- Importing a certificate is not itself approval. Private keys must never be uploaded to or stored by the Control Plane.
+- Trust material must support certificate rotation and revocation/withdrawal. The exact policy for certificate chains, timestamp validation, revocation checking in offline environments, and trust-bundle updates remains open.
+- Package digest verification and publisher-signature verification are separate mandatory checks: the digest binds the package bytes to the exact Plugin Lock entry; the author signature establishes that a trusted publisher signed those bytes. Neither check replaces the other.
+- Control Plane import validation is not a substitute for Gateway-side verification. A Gateway must verify the exact package bytes and publisher trust before loading executable code.
+
+### 1.4 Activation and process restart
+
+- The preferred behavior is in-process package activation/replacement without restarting the Gateway process.
+- Restart must not be the default installation or update mechanism. The detailed design must first investigate a safe staged-load and atomic-switch approach integrated with the existing PE-05.05 Request Gate and Release activation path.
+- No unconditional hot-unload guarantee is approved. If a concrete Runtime, native dependency, or lifecycle limitation makes in-process replacement unsafe or impossible, the design must identify that limitation and its scope explicitly.
+- Any exceptional restart requirement must be detectable and communicated before activation; it must not trigger an unexpected Gateway restart. Failed preparation/activation must preserve the Last Known-Good active Release.
+- Startup recovery remains supported and must use the same activation/reconciliation path; this does not imply restarting a running Gateway for ordinary Plugin updates.
+
+## 2. Purpose
 
 The approved architecture requires independently installable Plugin packages. Installing or updating one must not require rebuilding/re-releasing the Gateway Host. At startup or Snapshot application, the Gateway must retrieve the exact packages required by the selected Release, verify them, load compatible implementations, register their services, and compose their Runtime contributions.
 
 The current Runtime catalog is based on explicit compile-time `IRuntimePlugin` registrations. `AddBitWritePlugin<TPlugin>()` is useful for the existing Runtime foundation and tests, but it does not satisfy independent package installation. The Consumers PR must therefore not wire its implementation into Gateway Node startup.
 
-## 2. Architectural constraints
+## 3. Architectural constraints
 
 - Plugin remains the only independently managed, configured, activated, validated, snapshotted, and executed unit. Do not introduce Capability or a secondary installable entity.
 - Runtime execution remains in-process. No mandatory Agent or Sidecar.
@@ -23,7 +62,7 @@ The current Runtime catalog is based on explicit compile-time `IRuntimePlugin` r
 - Startup and Snapshot application are valid loading/recomposition boundaries. In-process hot reload is not a requirement.
 - Preserve the existing PE-05.05 Request Gate and atomic Release activation path; do not create a second activation pipeline.
 
-## 3. Current implementation baseline
+## 4. Current implementation baseline
 
 ### Existing foundations
 
@@ -42,7 +81,7 @@ The inspected compile-time catalog and Host registration path do not provide a t
 
 **Important distinction:** Manifest metadata is not proof of package presence. A Plugin Lock digest is desired identity, not proof that bytes were retrieved or verified. A matching digest proves byte equality with the expected digest; it does not independently establish publisher trust.
 
-## 4. Target responsibility flow
+## 5. Target responsibility flow
 
 ```mermaid
 flowchart TD
@@ -76,11 +115,10 @@ Resolves only packages required by the selected Release; obtains them from an ex
 
 The Snapshot stores package references and exact digests, not binaries. Publication selects desired state; it does not itself install or activate packages. Startup recovery, Pub/Sub, and periodic Reconciliation must resolve the same `CurrentVersion` and share the existing activation path. Rollback must be able to retrieve the exact historical package bytes.
 
-## 5. Open design questions — do not silently decide
+## 6. Remaining open design questions — do not silently decide
 
-### 5.1 Package format and entry point
+### 6.1 Package layout and entry point
 
-- NuGet package or another immutable archive?
 - File layout for Manifest, schema, runtime assemblies, dependencies, and resources?
 - Stable entry-point/factory contract to instantiate a Plugin without a compile-time Host reference?
 - How does package identity map to existing Plugin ID/version/digest fields?
@@ -88,7 +126,7 @@ The Snapshot stores package references and exact digests, not binaries. Publicat
 
 The public SDK NuGet packages are not automatically the same thing as the executable Runtime Plugin package format.
 
-### 5.2 Repository and distribution
+### 6.2 Repository and distribution implementation
 
 - Immutable publication and retrieval contract.
 - Gateway authentication/authorization to package sources.
@@ -96,28 +134,32 @@ The public SDK NuGet packages are not automatically the same thing as the execut
 - Retry, timeout, offline behavior, cache location, content addressing, atomic writes, and corruption recovery.
 - Retention/deletion constraints from Drafts, Snapshots, and Rollback Publications.
 - Direct Repository retrieval versus a separate distribution/cache layer.
+- Whether the internal package API should implement NuGet V3 protocol compatibility or a BitWrite-specific authenticated distribution API.
 
-No vendor, hosting product, protocol, or topology is selected here.
+The product-owned internal repository is approved; its protocol, API, and topology are not.
 
-### 5.3 Trust, integrity, and provenance
+### 6.3 Trust, integrity, and provenance implementation
 
 - Exact package digest algorithm and verification over complete package bytes.
 - Publisher identity and trust policy.
-- Whether signatures are required; signing identity, trust roots, rotation, and revocation.
+- Exact signing identity and certificate-chain policy; certificate rotation and revocation handling.
+- Offline timestamp/revocation policy and secure distribution of updated trust material.
+- Third-party publisher onboarding, review, approval, suspension, and audit workflow details.
 - Binding signature metadata to the exact package digest.
 - Whether Control Plane validation is additional to mandatory Gateway-side verification.
 - Audit events and secret-free diagnostics for publication, retrieval, verification, and rejection.
 
 A digest and a publisher signature answer different questions; neither should be silently substituted for the other.
 
-### 5.4 Runtime loading and dependencies
+### 6.4 Runtime loading and dependencies
 
 - Whether `AssemblyLoadContext` and `AssemblyDependencyResolver` fit the selected package format.
 - Which BitWrite contract and framework assemblies are shared with the Host.
 - Dependency conflict/isolation or rejection policy.
 - Duplicate Plugin identity and incompatible SDK/Host/Ocelot handling.
 - Integration with existing Runtime lifecycle and extension registries.
-- Whether unloading is needed; do not promise reliable unload/hot reload without evidence.
+- Feasibility and lifecycle requirements for staged in-process replacement and unloading; do not promise reliable unload/hot reload without evidence.
+- Exact conditions, if any, that require a planned Gateway process restart.
 - Failure cleanup and Last Known-Good restoration.
 
 Loading is not sandboxing. Plugin code remains trusted in-process code.
@@ -132,7 +174,7 @@ Loading is not sandboxing. Plugin code remains trusted in-process code.
 - One shared path for startup, notification, and periodic Reconciliation.
 - Ensuring inactive installed packages remain unloaded.
 
-## 6. Proposed delivery sequence
+## 7. Proposed delivery sequence
 
 | Stage | Deliverable | Exit condition |
 |---|---|---|
@@ -154,18 +196,18 @@ Loading is not sandboxing. Plugin code remains trusted in-process code.
 6. Resolve, retrieve, verify, load, initialize, and activate the package against the published plan.
 7. Report exact Publication/Snapshot, package identity/digest, and Runtime state.
 8. A second Gateway converges to the same version and digest.
-9. Negative tests reject modified bytes, incompatible metadata, untrusted publisher (if signatures are adopted), and unavailable required packages without partial activation.
+9. Negative tests reject modified bytes, invalid signatures, unknown/untrusted publishers, incompatible metadata, and unavailable required packages without partial activation.
 10. Rollback retrieves and activates the exact historical package.
 
 The Gateway Host binary hash must remain unchanged before and after the install.
 
-## 7. Prohibited shortcuts
+## 8. Prohibited shortcuts
 
 This design does not authorize directory scanning, arbitrary DLL loading, hard-coded per-Plugin Gateway registrations as the long-term installation mechanism, new Gateway Node ProjectReferences to individual Plugins, treating `AddBitWritePlugin<TPlugin>()` as independent installation, loading before verification, claiming `AssemblyLoadContext` is a sandbox, mandatory Agent/Sidecar, hot reload as a prerequisite, or a parallel activation pipeline.
 
 Do not change Plugin scope, Activation hierarchy, Snapshot semantics, Publication identity, or Gateway Node desired-state rules as part of this work.
 
-## 8. Consumers Plugin sample disposition
+## 9. Consumers Plugin sample disposition
 
 Consumers remains a source-level Gateway Plugin sample, not an installable/deployable package. Until the package contract and Runtime loading pipeline exist:
 
@@ -174,13 +216,13 @@ Consumers remains a source-level Gateway Plugin sample, not an installable/deplo
 - Do not advertise package installation or Snapshot activation as working.
 - Retain its identity, Gateway group, configuration behavior, and tests as sample implementation material, subject to later validation against the final SDK/loading contract.
 
-## 9. Required design review outputs
+## 10. Required design review outputs
 
-Before implementation, explicitly decide or defer: package format/layout; Manifest entry point; package version/compatibility; trusted repository/distribution; Gateway authentication; digest/signature policy; cache/retention; Runtime loading/dependency conflict strategy; Host-shared assembly policy; lifecycle failure/recovery; Snapshot Plugin Lock and PE-05.05 integration; and security/compatibility/end-to-end test gates.
+Before implementation, complete or explicitly defer: Manifest/package layout and entry point; package version/compatibility; internal repository APIs and Gateway authentication; object/local storage and retention; certificate lifecycle and offline trust policy; cache behavior; Runtime loading/dependency conflict strategy; Host-shared assembly policy; safe in-process replacement and exceptional restart criteria; lifecycle failure/recovery; Snapshot Plugin Lock and PE-05.05 integration; and security/compatibility/end-to-end test gates.
 
 Unresolved items remain open. Implementation must not invent a local workaround and present it as an approved architecture decision.
 
-## 10. Source references
+## 11. Source references
 
 - `documents/plugins/BitWrite-Plugin-Ecosystem-Architecture-EN.md` — §§2.1–2.3, 3.1, 6–9, 10, 12–14.
 - `documents/plugins/BitWrite-Plugin-Ecosystem-Backlog.md` — invariants; PE-01 public SDK packaging; PE-03.03 compile-time Runtime catalog; PE-05.01 Plugin Lock; PE-05.03 Snapshot composition; PE-05.05 Gateway retrieval/verification/activation; PE-05.06 Reconciliation; PE-05.08 integration matrix.
