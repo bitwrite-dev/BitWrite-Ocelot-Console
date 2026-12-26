@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using NuGet.Common;
+using NuGetHashAlgorithmName = NuGet.Common.HashAlgorithmName;
 using NuGet.Packaging;
 using NuGet.Packaging.Signing;
 
@@ -49,10 +50,10 @@ public sealed class GatewayPluginPackageVerifier
                 VerificationTarget.Author,
                 SignaturePlacement.PrimarySignature,
                 fingerprint,
-                HashAlgorithmName.SHA256,
+                NuGetHashAlgorithmName.SHA256,
                 allowUntrustedRoot: true)).ToArray();
         var trustedHashAlgorithms = fingerprints.Select(fingerprint =>
-            new KeyValuePair<string, HashAlgorithmName>(fingerprint, HashAlgorithmName.SHA256)).ToArray();
+            new KeyValuePair<string, HashAlgorithmName>(fingerprint, NuGetHashAlgorithmName.SHA256)).ToArray();
         var providers = new ISignatureVerificationProvider[]
         {
             new IntegrityVerificationProvider(),
