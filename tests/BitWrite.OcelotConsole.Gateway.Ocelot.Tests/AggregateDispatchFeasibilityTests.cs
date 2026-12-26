@@ -17,7 +17,6 @@ using Ocelot.Middleware;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
-#pragma warning disable ASPDEPR008, ASPDEPR004
 
 /// <summary>
 /// PE-04.06 Task 1 - Aggregate Dispatch Feasibility Proof.
