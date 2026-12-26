@@ -52,11 +52,31 @@ public sealed class RequestGateMiddleware
                 return;
             }
 
-            // Exactly once per request; a second assignment throws and the
-            // lease is still released by the using block.
-            context.RequestServices.GetRequiredService<RequestReleaseScope>().Assign(execution);
+            // Runtime Plugin Scoped services are resolved from this release's
+            // provider while host request services remain the fallback.
+            // One overlay scope is shared by all Plugin stages for this request.
+            var hostRequestServices = context.RequestServices;
+            var pluginScope = execution.Runtime?.ServiceProvider.CreateRequestScope(hostRequestServices);
+            if (pluginScope is not null)
+            {
+                context.RequestServices = pluginScope.ServiceProvider;
+            }
 
-            await _next(context);
+            try
+            {
+                // Exactly once per request; a second assignment throws and the
+                // lease is still released by the using block.
+                context.RequestServices.GetRequiredService<RequestReleaseScope>().Assign(execution);
+                await _next(context);
+            }
+            finally
+            {
+                context.RequestServices = hostRequestServices;
+                if (pluginScope is not null)
+                {
+                    await pluginScope.DisposeAsync().ConfigureAwait(false);
+                }
+            }
         }
     }
 
