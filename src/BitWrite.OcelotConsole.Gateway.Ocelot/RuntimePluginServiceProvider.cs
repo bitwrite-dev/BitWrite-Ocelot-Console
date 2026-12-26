@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot;
