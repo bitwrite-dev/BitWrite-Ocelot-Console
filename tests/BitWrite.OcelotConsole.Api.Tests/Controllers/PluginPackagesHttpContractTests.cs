@@ -20,6 +20,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using Xunit;
+using ThirdParty.RuntimePlugin;
 using RoleEntity = BitWrite.OcelotConsole.Domain.Aggregates.Role.Role;
 using UserEntity = BitWrite.OcelotConsole.Domain.Aggregates.User.User;
 
@@ -75,7 +76,6 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
                     download.StatusCode.Should().Be(HttpStatusCode.OK);
                     (await download.Content.ReadAsByteArrayAsync()).Should().Equal(packageBytes);
                     download.Headers.ETag!.Tag.Should().Be("\"sha256-" + digest + "\"");
-                    }
                 }
             }
         }
@@ -181,6 +181,11 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
 
     private static byte[] CreatePackage(string packageId, string pluginId)
     {
+        var assemblyPath = typeof(SampleRuntimePlugin).Assembly.Location;
+        var assemblyName = Path.GetFileName(assemblyPath);
+        var depsPath = Path.Combine(AppContext.BaseDirectory, "ThirdParty.RuntimePlugin.deps.json");
+        var depsName = Path.GetFileName(depsPath);
+
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -193,9 +198,9 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
                   "id": "{{pluginId}}",
                   "name": "HTTP Package Test",
                   "version": "1.2.3",
-                  "publisher": "BitWrite",
+                  "publisher": "Example",
                   "packageId": "{{packageId}}",
-                  "group": "Gateway",
+                  "group": "ServiceRoute",
                   "compatibility": {
                     "minimumBitWriteVersion": "1.0.0",
                     "supportedTargetFrameworks": ["net10.0"],
@@ -204,17 +209,17 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
                 }
                 """);
             Add(archive, "bitwrite/runtime.json",
-                """
+                $$"""
                 {
                   "schemaVersion": "1.0",
                   "runtimeContractVersion": "1.0",
                   "targetFramework": "net10.0",
-                  "entryAssembly": "lib/net10.0/Sample.dll",
-                  "entryType": "Sample.SamplePlugin"
+                  "entryAssembly": "lib/net10.0/{{assemblyName}}",
+                  "entryType": "ThirdParty.RuntimePlugin.SampleRuntimePlugin"
                 }
                 """);
-            Add(archive, "lib/net10.0/Sample.dll", "not executed");
-            Add(archive, "lib/net10.0/Sample.deps.json", "{}");
+            Add(archive, $"lib/net10.0/{assemblyName}", File.ReadAllBytes(assemblyPath));
+            Add(archive, $"lib/net10.0/{depsName}", File.ReadAllBytes(depsPath));
         }
 
         return stream.ToArray();
@@ -224,6 +229,12 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
     {
         using var writer = new StreamWriter(archive.CreateEntry(path).Open(), Encoding.UTF8);
         writer.Write(content);
+    }
+
+    private static void Add(ZipArchive archive, string path, byte[] content)
+    {
+        using var entry = archive.CreateEntry(path).Open();
+        entry.Write(content);
     }
 
     private sealed class TestAuthOptions : AuthenticationSchemeOptions

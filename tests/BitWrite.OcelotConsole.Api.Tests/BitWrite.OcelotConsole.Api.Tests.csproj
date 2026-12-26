@@ -33,6 +33,13 @@
   <ItemGroup>
     <!-- The API layer owns the request contracts, so its tests live here. -->
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Api\BitWrite.OcelotConsole.Api.csproj" />
+    <ProjectReference Include="..\..\samples\ThirdParty.RuntimePlugin\ThirdParty.RuntimePlugin.csproj" />
   </ItemGroup>
+
+  <Target Name="CopyRuntimePluginDepsFile" AfterTargets="Build">
+    <Copy
+      SourceFiles="$(MSBuildThisFileDirectory)..\..\samples\ThirdParty.RuntimePlugin\bin\$(Configuration)\net10.0\ThirdParty.RuntimePlugin.deps.json"
+      DestinationFolder="$(OutDir)" />
+  </Target>
 
 </Project>
