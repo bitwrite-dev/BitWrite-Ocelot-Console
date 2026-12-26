@@ -35,6 +35,11 @@ public static class GatewayNodeStartup
 
         services.AddSingleton<ReleaseDispatchCache>();
         services.AddSingleton<IOcelotConfigurationActivation, OcelotConfigurationActivation>();
+        services.AddSingleton<GatewayPluginPackageVerifier>();
+        services.AddSingleton(serviceProvider => new GatewayPluginPackageLoader(
+            context.Configuration["Gateway:PluginPackageCachePath"] ??
+            Path.Combine(Path.GetTempPath(), "bitwrite-plugin-packages"),
+            serviceProvider.GetRequiredService<GatewayPluginPackageVerifier>()));
 
         services.AddBitWriteGateway(context.Configuration);
         services.AddSingleton(new GatewayIdentity(
@@ -94,7 +99,10 @@ public static class GatewayNodeStartup
             serviceProvider.GetRequiredService<RuntimeExtensionRegistry>(),
             serviceProvider.GetRequiredService<IOcelotConfigurationActivation>(),
             serviceProvider.GetRequiredService<IGatewayLifecycleGate>(),
-            serviceProvider));
+            serviceProvider,
+            serviceProvider.GetRequiredService<GatewaySessionLease>(),
+            serviceProvider.GetRequiredService<IControlPlaneClient>(),
+            serviceProvider.GetRequiredService<GatewayPluginPackageLoader>()));
 
         services.AddHttpClient();
         services.AddSingleton<IControlPlaneClient>(provider =>

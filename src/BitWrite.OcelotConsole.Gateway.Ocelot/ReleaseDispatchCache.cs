@@ -73,7 +73,8 @@ public sealed class ReleaseDispatchChains
 /// </summary>
 public sealed record ActiveReleaseExecution(
     ActiveGatewayRelease Release,
-    ReleaseDispatchChains Chains);
+    ReleaseDispatchChains Chains,
+    RuntimePluginReleaseRuntime? Runtime = null);
 
 /// <summary>
 /// Owns the active and Last Known-Good release executions.
@@ -117,6 +118,17 @@ public sealed class ReleaseDispatchCache
         }
 
         return previous;
+    }
+
+    /// <summary>
+    /// Restores a specific execution and the Last Known-Good pointer captured before a candidate transaction.
+    /// </summary>
+    public void RestoreExecution(
+        ActiveReleaseExecution? execution,
+        ActiveReleaseExecution? lastKnownGood)
+    {
+        Interlocked.Exchange(ref _current, execution);
+        Volatile.Write(ref _lastKnownGood, lastKnownGood);
     }
 
     /// <summary>

@@ -149,10 +149,11 @@ public static class RuntimePipelineCompositionExtensions
         // The ASP.NET pipeline is composed once and stays stable across Release
         // activations. No Plugin Execution Plan is read here: every stage hook
         // dispatches from the release captured for the request at admission.
-        foreach (var stage in registrations
-                     .Select(registration => registration.Stage)
-                     .Distinct()
-                     .OrderBy(stage => stage))
+        // Install every supported Ocelot hook at Host startup, even when no
+        // Plugin currently contributes middleware to that stage. Later
+        // Snapshot Releases can then activate independently packaged Plugins
+        // without rebuilding the Gateway Host pipeline.
+        foreach (var stage in SupportedStages())
         {
             AssignStageHook(
                 configuration,
@@ -160,6 +161,14 @@ public static class RuntimePipelineCompositionExtensions
                 BuildReleaseScopedStageHook(stage, diagnostics));
         }
     }
+
+    private static IReadOnlyList<GatewayPipelineStage> SupportedStages() =>
+    [
+        GatewayPipelineStage.PreErrorResponder,
+        GatewayPipelineStage.PreAuthentication,
+        GatewayPipelineStage.PreAuthorization,
+        GatewayPipelineStage.PreQueryStringBuilder,
+    ];
 
     /// <summary>
     /// Determines whether the host adapter composes the given pipeline stage.
@@ -656,10 +665,11 @@ public static class RuntimePipelineCompositionExtensions
             var execution = scope.Execution;
             if (execution is null)
             {
-                throw FailClosed(
-                    RuntimePluginDispatchException.RouteIdentityMissing,
-                    $"No active release execution is captured for this request at stage '{stage}'.",
-                    diagnostics);
+                // A Gateway without a current Publication may still serve its
+                // on-disk Ocelot configuration. The hooks are installed up
+                // front for future dynamic Plugins, but an empty runtime has
+                // no Plugin chain to dispatch and must continue to Ocelot.
+                return next();
             }
 
             var stageChains = execution.Chains.For(stage);

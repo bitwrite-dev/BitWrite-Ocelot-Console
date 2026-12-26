@@ -49,6 +49,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _healthTimeout;
     private readonly IActiveGatewayReleaseProvider? _activeRelease;
+    private readonly ReleaseDispatchCache? _releaseCache;
 
     /// <summary>
     /// Initializes a collector with framework defaults.
@@ -62,7 +63,8 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
         RuntimePluginLifecycle lifecycle,
         GatewayIdentity gateway,
         IServiceProvider services)
-        : this(catalog, lifecycle, gateway, services, TimeProvider.System, DefaultHealthTimeout)
+        : this(catalog, lifecycle, gateway, services, TimeProvider.System, DefaultHealthTimeout,
+            services?.GetService<ReleaseDispatchCache>())
     {
     }
 
@@ -84,6 +86,22 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
         IServiceProvider services,
         TimeProvider timeProvider,
         TimeSpan healthTimeout)
+        : this(catalog, lifecycle, gateway, services, timeProvider, healthTimeout,
+            services?.GetService<ReleaseDispatchCache>())
+    {
+    }
+
+    /// <summary>
+    /// Initializes a collector with the Release cache used by the Gateway activation path.
+    /// </summary>
+    public RuntimePluginInventoryCollector(
+        IRuntimePluginCatalog catalog,
+        RuntimePluginLifecycle lifecycle,
+        GatewayIdentity gateway,
+        IServiceProvider services,
+        TimeProvider timeProvider,
+        TimeSpan healthTimeout,
+        ReleaseDispatchCache? releaseCache)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(lifecycle);
@@ -105,6 +123,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
         _timeProvider = timeProvider;
         _healthTimeout = healthTimeout;
         _activeRelease = services.GetService<IActiveGatewayReleaseProvider>();
+        _releaseCache = releaseCache;
     }
 
     /// <inheritdoc />
@@ -113,10 +132,18 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
     {
         var collectedAt = _timeProvider.GetUtcNow();
         var diagnostics = new List<PluginDiagnostic>();
+        RuntimePluginServiceScope? healthScope = null;
 
         try
         {
-            var observations = _lifecycle.GetLifecycleSnapshot()
+            var activeExecution = _releaseCache?.Current;
+            var runtime = activeExecution?.Runtime;
+            var catalog = runtime?.Catalog ?? _catalog;
+            var lifecycleSnapshot = runtime?.GetLifecycleSnapshot() ?? _lifecycle.GetLifecycleSnapshot();
+            healthScope = runtime?.CreateServiceScope(_services);
+            var healthServices = healthScope?.ServiceProvider ?? _services;
+
+            var observations = lifecycleSnapshot
                 .GroupBy(static state => state.PluginId.Value, StringComparer.Ordinal)
                 .ToDictionary(
                     group => group.Key,
@@ -124,13 +151,13 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                     StringComparer.Ordinal);
 
             var plugins = new List<RuntimePluginInventoryEntry>();
-            var activeRelease = _activeRelease?.Current;
+            var activeRelease = activeExecution?.Release ?? _activeRelease?.Current;
             var hasExactActiveIdentity = activeRelease is not null &&
                 !string.IsNullOrWhiteSpace(activeRelease.EnvironmentId) &&
                 !string.IsNullOrWhiteSpace(activeRelease.PublicationId) &&
                 !string.IsNullOrWhiteSpace(activeRelease.SnapshotId);
 
-            foreach (var manifest in _catalog.Manifests.OrderBy(
+            foreach (var manifest in catalog.Manifests.OrderBy(
                          item => item.Id, StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -158,7 +185,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
 
                 var health = RuntimeHealthStatus.Unknown;
 
-                if (!_catalog.TryGetPlugin(pluginId, out var plugin))
+                if (!catalog.TryGetPlugin(pluginId, out var plugin))
                 {
                     pluginDiagnostics.Add(new PluginDiagnostic(
                         PluginDiagnosticCodes.MissingRuntimePluginImplementation,
@@ -177,6 +204,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                             pluginId,
                             plugin,
                             pluginDiagnostics,
+                            healthServices,
                             cancellationToken)
                         .ConfigureAwait(false);
 
@@ -191,7 +219,9 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
 
                 pluginDiagnostics.AddRange(state.Diagnostics);
 
-                _catalog.TryGetPackage(pluginId, out var package);
+                catalog.TryGetPackage(pluginId, out var package);
+                var loadedPackage = runtime?.Packages.FirstOrDefault(item =>
+                    string.Equals(item.Manifest.Id, pluginId.Value, StringComparison.Ordinal));
 
                 var active = RuntimeActiveState.Unknown;
                 var activeRouteKeys = new List<string>();
@@ -221,11 +251,15 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                     SemanticVersion.Parse(manifest.Version!),
                     package?.PackageId,
                     package?.Version,
-                    package?.PackageDigest,
-                    string.IsNullOrWhiteSpace(package?.PackageDigest)
-                        ? RuntimePackageDigestEvidence.None
-                        : RuntimePackageDigestEvidence.Declared,
-                    RuntimeInstallationEvidence.Unknown,
+                    loadedPackage?.ContentDigest ?? package?.PackageDigest,
+                    loadedPackage is not null
+                        ? RuntimePackageDigestEvidence.Verified
+                        : string.IsNullOrWhiteSpace(package?.PackageDigest)
+                            ? RuntimePackageDigestEvidence.None
+                            : RuntimePackageDigestEvidence.Declared,
+                    loadedPackage is not null
+                        ? RuntimeInstallationEvidence.HostDeclared
+                        : RuntimeInstallationEvidence.Unknown,
                     RuntimeRegistrationState.Registered,
                     RuntimeCompatibilityState.NotEvaluated,
                     initialization,
@@ -277,6 +311,13 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
                         path: "Gateway:Inventory"),
                 ]);
         }
+        finally
+        {
+            if (healthScope is not null)
+            {
+                await healthScope.DisposeAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     private static RuntimeInitializationState MapInitialization(
@@ -311,6 +352,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
         PluginId pluginId,
         IRuntimePlugin plugin,
         List<PluginDiagnostic> diagnostics,
+        IServiceProvider services,
         CancellationToken cancellationToken)
     {
         if (plugin is not IRuntimeHealthContributor contributor)
@@ -325,7 +367,7 @@ internal sealed class RuntimePluginInventoryCollector : IRuntimePluginInventoryC
         {
             var report = await contributor
                 .GetHealthAsync(
-                    new RuntimeHealthContext(_gateway, pluginId, _services),
+                    new RuntimeHealthContext(_gateway, pluginId, services),
                     timeout.Token)
                 .ConfigureAwait(false);
 
