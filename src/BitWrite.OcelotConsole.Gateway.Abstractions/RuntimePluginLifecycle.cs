@@ -52,6 +52,7 @@ public sealed class RuntimePluginLifecycle
     private readonly RuntimeExtensionRegistry _extensions;
     private readonly IServiceProvider _serviceProvider;
     private readonly IPluginExecutionPlanProvider? _planProvider;
+    private readonly IReadOnlyDictionary<string, RuntimeConfiguration> _pluginConfigurations;
     private readonly object _gate = new();
 
     private LifecycleState _state = LifecycleState.Created;
@@ -82,7 +83,8 @@ public sealed class RuntimePluginLifecycle
         RuntimeServiceRegistry services,
         RuntimeExtensionRegistry extensions,
         IServiceProvider serviceProvider,
-        IPluginExecutionPlanProvider? planProvider = null)
+        IPluginExecutionPlanProvider? planProvider = null,
+        IReadOnlyDictionary<string, RuntimeConfiguration>? pluginConfigurations = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -100,6 +102,7 @@ public sealed class RuntimePluginLifecycle
         _extensions = extensions;
         _serviceProvider = serviceProvider;
         _planProvider = planProvider;
+        _pluginConfigurations = pluginConfigurations ?? new Dictionary<string, RuntimeConfiguration>(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -184,7 +187,7 @@ public sealed class RuntimePluginLifecycle
                 var context = new RuntimePluginRegistrationContext(
                     _gateway,
                     entry.PluginId,
-                    _configuration,
+                    ConfigurationFor(entry.PluginId),
                     _catalog,
                     _diagnostics,
                     new RuntimePluginServiceRegistry(_services, entry.PluginId),
@@ -552,11 +555,16 @@ public sealed class RuntimePluginLifecycle
             plugin.Manifest.Id is not null && active.Contains(plugin.Manifest.Id));
     }
 
+    private RuntimeConfiguration ConfigurationFor(PluginId pluginId) =>
+        _pluginConfigurations.TryGetValue(pluginId.Value, out var configuration)
+            ? configuration
+            : _configuration;
+
     private RuntimeLifecycleContext CreateLifecycleContext(LifecycleEntry entry) =>
         new(
             _gateway,
             entry.PluginId,
-            _configuration,
+            ConfigurationFor(entry.PluginId),
             _catalog,
             _diagnostics,
             _serviceProvider);
