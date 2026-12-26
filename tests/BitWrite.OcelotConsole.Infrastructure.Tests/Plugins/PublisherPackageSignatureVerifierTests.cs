@@ -2,10 +2,10 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 using BitWrite.OcelotConsole.Infrastructure.Plugins.Trust;
 using NuGet.Common;
 using NuGet.Packaging.Signing;
+using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 
@@ -38,8 +38,8 @@ public sealed class PublisherPackageSignatureVerifierTests
     public async Task VerifyAsync_AcceptsPackageSignedByExplicitlyTrustedThirdParty()
     {
         using var certificate = CreatePublisherCertificate();
-        var package = await CreateSignedPackageAsync(certificate);
         var fingerprint = Fingerprint(certificate);
+        var package = await CreateSignedPackageAsync(certificate);
 
         await PublisherPackageSignatureVerifier.VerifyAsync(
             new MemoryStream(package),
@@ -58,7 +58,7 @@ public sealed class PublisherPackageSignatureVerifierTests
             [Fingerprint(unrelatedTrustedPublisher)]);
 
         await act.Should().ThrowAsync<InvalidDataException>()
-            .WithMessage("*not trusted*");
+            .WithMessage("*trusted publisher*");
     }
 
     internal static async Task<byte[]> CreateSignedPackageAsync(X509Certificate2 certificate)
