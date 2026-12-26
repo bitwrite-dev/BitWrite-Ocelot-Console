@@ -113,7 +113,7 @@ public sealed class PluginPackageStore
         foreach (var value in values)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!value.IsNullOrEmpty && JsonSerializer.Deserialize<PluginPackageMetadata>(value!, JsonOptions) is { } item)
+            if (!value.IsNullOrEmpty && JsonSerializer.Deserialize<PluginPackageMetadata>(value.ToString(), JsonOptions) is { } item)
                 items.Add(item);
         }
         return items.OrderBy(x => x.PackageId, StringComparer.OrdinalIgnoreCase)
@@ -126,7 +126,7 @@ public sealed class PluginPackageStore
         ArgumentException.ThrowIfNullOrWhiteSpace(packageVersion);
         cancellationToken.ThrowIfCancellationRequested();
         var value = await _database.StringGetAsync(MetadataKey(packageId, packageVersion));
-        return value.IsNullOrEmpty ? null : JsonSerializer.Deserialize<PluginPackageMetadata>(value!, JsonOptions);
+        return value.IsNullOrEmpty ? null : JsonSerializer.Deserialize<PluginPackageMetadata>(value.ToString(), JsonOptions);
     }
 
     public async Task<string?> GetContentPathAsync(string packageId, string packageVersion, CancellationToken cancellationToken = default)
