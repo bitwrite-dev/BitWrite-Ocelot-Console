@@ -332,6 +332,8 @@ public sealed class GatewayPluginPackageLoader
             throw new InvalidDataException("Plugin Manifest identity/version does not match the NuGet package and Snapshot Plugin Lock.");
         }
 
+        ValidateHostCompatibility(manifest);
+
         await using var runtimeStream = File.OpenRead(runtimePath);
         var descriptor = await JsonSerializer.DeserializeAsync<PluginRuntimeDescriptor>(
             runtimeStream,
@@ -364,6 +366,45 @@ public sealed class GatewayPluginPackageLoader
         }
 
         return descriptor;
+    }
+
+    private static void ValidateHostCompatibility(PluginManifest manifest)
+    {
+        var compatibility = manifest.Compatibility
+            ?? throw new InvalidDataException("Plugin Manifest is missing its compatibility declaration.");
+
+        if (compatibility.SupportedTargetFrameworks is null ||
+            !compatibility.SupportedTargetFrameworks.Contains("net10.0", StringComparer.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                "Plugin does not declare support for the Gateway target framework net10.0.");
+        }
+
+        var hostAssemblyVersion = typeof(GatewayPluginPackageLoader).Assembly.GetName().Version
+            ?? throw new InvalidOperationException("The Gateway host assembly version is unavailable.");
+        var hostVersion = SemanticVersion.Parse(
+            $"{hostAssemblyVersion.Major}.{hostAssemblyVersion.Minor}.{Math.Max(hostAssemblyVersion.Build, 0)}");
+        if (!SemanticVersion.TryParse(compatibility.MinimumBitWriteVersion, out var minimumHostVersion) ||
+            hostVersion.CompareTo(minimumHostVersion) < 0)
+        {
+            throw new InvalidDataException(
+                $"Plugin requires BitWrite version '{compatibility.MinimumBitWriteVersion}', " +
+                $"but this Gateway host is version '{hostVersion}'.");
+        }
+
+        var ocelotReference = typeof(GatewayPluginPackageLoader).Assembly
+            .GetReferencedAssemblies()
+            .FirstOrDefault(reference => string.Equals(reference.Name, "Ocelot", StringComparison.Ordinal));
+        var ocelotAssemblyVersion = ocelotReference?.Version
+            ?? throw new InvalidOperationException("The Gateway host Ocelot assembly version is unavailable.");
+        var hostOcelotVersion =
+            $"{ocelotAssemblyVersion.Major}.{ocelotAssemblyVersion.Minor}.{Math.Max(ocelotAssemblyVersion.Build, 0)}";
+        if (compatibility.SupportedOcelotVersions is null ||
+            !compatibility.SupportedOcelotVersions.Contains(hostOcelotVersion, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                $"Plugin does not declare support for the Gateway Ocelot version '{hostOcelotVersion}'.");
+        }
     }
 
     private static async Task<(string PackageId, string PackageVersion)> ReadNuspecAsync(
