@@ -12,7 +12,6 @@ using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
-#pragma warning disable ASPDEPR008, ASPDEPR004
 
 /// <summary>
 /// Proves the real Runtime Plugin lifecycle path: a Plugin registered through
