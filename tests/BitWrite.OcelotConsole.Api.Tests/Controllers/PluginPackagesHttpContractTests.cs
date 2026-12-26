@@ -20,7 +20,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using Xunit;
-using ThirdParty.RuntimePlugin;
+using BitWrite.OcelotConsole.Plugin.RateLimiting;
 using RoleEntity = BitWrite.OcelotConsole.Domain.Aggregates.Role.Role;
 using UserEntity = BitWrite.OcelotConsole.Domain.Aggregates.User.User;
 
@@ -181,7 +181,7 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
 
     private static byte[] CreatePackage(string packageId, string pluginId)
     {
-        var assemblyPath = typeof(SampleRuntimePlugin).Assembly.Location;
+        var assemblyPath = typeof(RateLimitingPlugin).Assembly.Location;
         var assemblyName = Path.GetFileName(assemblyPath);
         var assemblyDirectory = Path.GetDirectoryName(assemblyPath)!;
         var packageAssets = Directory.GetFiles(assemblyDirectory)
@@ -201,7 +201,7 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
                   "id": "{{pluginId}}",
                   "name": "HTTP Package Test",
                   "version": "1.2.3",
-                  "publisher": "Example",
+                  "publisher": "BitWrite",
                   "packageId": "{{packageId}}",
                   "group": "ServiceRoute",
                   "compatibility": {
@@ -218,7 +218,7 @@ public sealed class PluginPackagesHttpContractTests : IClassFixture<WebApplicati
                   "runtimeContractVersion": "1.0",
                   "targetFramework": "net10.0",
                   "entryAssembly": "lib/net10.0/{{assemblyName}}",
-                  "entryType": "ThirdParty.RuntimePlugin.SampleRuntimePlugin"
+                  "entryType": "BitWrite.OcelotConsole.Plugin.RateLimiting.RateLimitingPlugin"
                 }
                 """);
             foreach (var asset in packageAssets)

@@ -33,12 +33,12 @@
   <ItemGroup>
     <!-- The API layer owns the request contracts, so its tests live here. -->
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Api\BitWrite.OcelotConsole.Api.csproj" />
-    <ProjectReference Include="..\..\samples\ThirdParty.RuntimePlugin\ThirdParty.RuntimePlugin.csproj" />
+    <ProjectReference Include="..\..\Plugins\BitWrite.OcelotConsole.Plugin.RateLimiting\BitWrite.OcelotConsole.Plugin.RateLimiting.csproj" />
   </ItemGroup>
 
   <Target Name="CopyRuntimePluginDepsFile" AfterTargets="Build">
     <Copy
-      SourceFiles="$(MSBuildThisFileDirectory)..\..\samples\ThirdParty.RuntimePlugin\bin\$(Configuration)\net10.0\ThirdParty.RuntimePlugin.deps.json"
+      SourceFiles="$(MSBuildThisFileDirectory)..\..\Plugins\BitWrite.OcelotConsole.Plugin.RateLimiting\bin\$(Configuration)\net10.0\BitWrite.OcelotConsole.Plugin.RateLimiting.deps.json"
       DestinationFolder="$(OutDir)" />
   </Target>
 
