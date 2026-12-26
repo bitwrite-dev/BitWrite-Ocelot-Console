@@ -149,10 +149,11 @@ public static class RuntimePipelineCompositionExtensions
         // The ASP.NET pipeline is composed once and stays stable across Release
         // activations. No Plugin Execution Plan is read here: every stage hook
         // dispatches from the release captured for the request at admission.
-        foreach (var stage in registrations
-                     .Select(registration => registration.Stage)
-                     .Distinct()
-                     .OrderBy(stage => stage))
+        // Install every supported Ocelot hook at Host startup, even when no
+        // Plugin currently contributes middleware to that stage. Later
+        // Snapshot Releases can then activate independently packaged Plugins
+        // without rebuilding the Gateway Host pipeline.
+        foreach (var stage in SupportedStages())
         {
             AssignStageHook(
                 configuration,
