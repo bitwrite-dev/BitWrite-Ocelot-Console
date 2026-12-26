@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Xml;
 using System.Xml.Linq;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
@@ -21,6 +22,7 @@ public sealed class PluginPackageInspector
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() },
     };
 
     public async Task<InspectedPluginPackage> InspectAsync(
@@ -32,9 +34,18 @@ public sealed class PluginPackageInspector
             throw new InvalidDataException("The Plugin package stream is not readable.");
 
         await using var buffer = new MemoryStream();
-        await packageStream.CopyToAsync(buffer, cancellationToken);
-        if (buffer.Length is 0 or > MaximumPackageBytes)
-            throw new InvalidDataException($"The Plugin package must be between 1 byte and {MaximumPackageBytes} bytes.");
+        var chunk = new byte[81920];
+        while (true)
+        {
+            var read = await packageStream.ReadAsync(chunk, cancellationToken);
+            if (read == 0)
+                break;
+            if (buffer.Length + read > MaximumPackageBytes)
+                throw new InvalidDataException($"The Plugin package cannot exceed {MaximumPackageBytes} bytes.");
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+        }
+        if (buffer.Length == 0)
+            throw new InvalidDataException("The Plugin package is empty.");
 
         var bytes = buffer.ToArray();
         var digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -143,8 +154,12 @@ public sealed class PluginPackageInspector
             Path.IsPathRooted(path))
             throw new InvalidDataException("The Plugin package contains an unsafe archive path.");
 
-        var segments = path.Split('/');
-        if (segments.Any(segment => segment is "." or ".." || segment.Length == 0))
+        var normalizedPath = path.EndsWith("/", StringComparison.Ordinal)
+            ? path[..^1]
+            : path;
+        var segments = normalizedPath.Split('/');
+        if (segments.Length == 0 ||
+            segments.Any(segment => segment is "." or ".." || segment.Length == 0 || segment.Contains(':')))
             throw new InvalidDataException("The Plugin package contains an unsafe archive path.");
 
         return string.Join('/', segments);
