@@ -6,13 +6,14 @@ namespace BitWrite.OcelotConsole.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/plugin-packages")]
-[Authorize(Policy = "perm:plugins.read")]
+[Authorize]
 public sealed class PluginPackagesController : BaseApiController
 {
     private readonly PluginPackageStore _packages;
     public PluginPackagesController(PluginPackageStore packages) => _packages = packages;
 
     [HttpGet]
+    [Authorize(Policy = "perm:plugins.read")]
     public async Task<ActionResult<IReadOnlyList<PluginPackageMetadata>>> List(
         [FromQuery] string? pluginId,
         [FromQuery] string? packageVersion,
@@ -24,6 +25,7 @@ public sealed class PluginPackagesController : BaseApiController
     }
 
     [HttpGet("{packageId}/{packageVersion}")]
+    [Authorize(Policy = "perm:plugins.read")]
     public async Task<ActionResult<PluginPackageMetadata>> Get(string packageId, string packageVersion, CancellationToken ct)
     {
         try
@@ -35,6 +37,7 @@ public sealed class PluginPackagesController : BaseApiController
     }
 
     [HttpGet("{packageId}/{packageVersion}/content")]
+    [Authorize(Policy = "perm:plugins.read")]
     public async Task<IActionResult> Download(string packageId, string packageVersion, CancellationToken ct)
     {
         try
@@ -43,7 +46,7 @@ public sealed class PluginPackagesController : BaseApiController
             if (item is null) return NotFound();
             var path = await _packages.GetContentPathAsync(packageId, packageVersion, ct);
             if (path is null) return NotFound();
-            Response.Headers.ETag = $"\"sha256-{item.ContentDigest}\"";
+            Response.Headers.ETag = "\"sha256-" + item.ContentDigest + "\"";
             return PhysicalFile(path, "application/octet-stream", $"{item.PackageId}.{item.PackageVersion}.nupkg");
         }
         catch (Exception ex) { return HandleError(ex); }
