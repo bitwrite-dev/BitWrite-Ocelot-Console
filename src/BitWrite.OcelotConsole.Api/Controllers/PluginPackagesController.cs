@@ -75,7 +75,7 @@ public sealed class PluginPackagesController : BaseApiController
             var item = await _packages.ImportAsync(stream, actor, ct);
             return CreatedAtAction(nameof(Get), new { packageId = item.PackageId, packageVersion = item.PackageVersion }, item);
         }
-        catch (InvalidDataException ex) { return BadRequest(new { error = ex.Message, errorCode = "PLUGIN_PACKAGE_INVALID" }); }
+        catch (InvalidDataException ex) { return BadRequest(new { error = ex.Message, errorCode = "PLUGIN_PACKAGE_SIGNATURE_INVALID" }); }
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message, errorCode = "PLUGIN_PACKAGE_CONFLICT" }); }
         catch (Exception ex) { return HandleError(ex); }
     }
