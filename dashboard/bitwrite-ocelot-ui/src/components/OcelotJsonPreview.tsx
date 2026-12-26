@@ -2,13 +2,13 @@ import type { ReactNode } from 'react'
 
 function jsonLineTokens(line: string) {
   const tokens: { text: string; kind: 'key' | 'string' | 'number' | 'literal' | null }[] = []
-  const pattern = /"(?:\\.|[^"\\])*"(?=\\s*:)|"(?:\\.|[^"\\])*"|\\b(?:true|false|null)\\b|-?\\d+(?:\\.\\d+)?/g
+  const pattern = /"(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\\b(?:true|false|null)\b|-?\d+(?:\.\d+)?/g
   let cursor = 0
   for (const match of line.matchAll(pattern)) {
     const index = match.index ?? 0
     if (index > cursor) tokens.push({ text: line.slice(cursor, index), kind: null })
     const value = match[0]
-    const isKey = value.startsWith('"') && /^\\s*:/.test(line.slice(index + value.length))
+    const isKey = value.startsWith('"') && /^\s*:/.test(line.slice(index + value.length))
     const kind = isKey ? 'key' : value.startsWith('"') ? 'string' : /^(true|false|null)$/.test(value) ? 'literal' : 'number'
     tokens.push({ text: value, kind })
     cursor = index + value.length

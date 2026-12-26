@@ -97,6 +97,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
   function set<K extends keyof RouteWriteRequest>(key: K, value: RouteWriteRequest[K]) {
     setForm(current => ({ ...current, [key]: value }))
     setValidationResult(null)
+    setLocalError(null)
   }
 
   function toggleMethod(method: string) {
@@ -385,7 +386,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
               <span>DRAFT PREVIEW</span>
               <span>ocelot.json</span>
             </div>
-            <pre>{JSON.stringify(ocelotRoutePreview, null, 2).split('\\n').map((line, lineIndex) => (
+            <pre>{JSON.stringify(ocelotRoutePreview, null, 2).split('\n').map((line, lineIndex) => (
               <span className="route-editor-code-line" key={lineIndex}>
                 {jsonLineTokens(line).map((token, tokenIndex) => (
                   <span className={token.kind ? `route-editor-json-${token.kind}` : undefined} key={tokenIndex}>{token.text}</span>

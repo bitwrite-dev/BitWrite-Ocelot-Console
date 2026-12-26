@@ -1748,7 +1748,7 @@ body { background: var(--canvas); color: var(--text-primary); }
 .snapshot-card-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;color:#4476b8}
 .snapshot-card-heading h2,.snapshot-card-heading h3{margin:4px 0 0;color:#1a304f;font-size:14px;font-weight:750}
 .snapshot-card-heading p{margin:4px 0 0;color:#7a8aa2;font-size:10px}
-.eyebrow{color:#6d87aa;font:700 9px ui-monospace,monospace;letter-spacing:.12em}
+.snapshot-page .eyebrow,.snapshot-create-page .eyebrow,.snapshot-drawer .eyebrow{color:#6d87aa;font:700 9px ui-monospace,monospace;letter-spacing:.12em}
 .snapshot-composition-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:4px 0 14px}
 .snapshot-composition-grid>div{display:flex;flex-direction:column;gap:4px;padding:11px;border-radius:9px;background:#f3f7fd}
 .snapshot-composition-grid strong{color:#1c4f94;font-size:20px}.snapshot-composition-grid span{color:#8291a7;font-size:9px}
