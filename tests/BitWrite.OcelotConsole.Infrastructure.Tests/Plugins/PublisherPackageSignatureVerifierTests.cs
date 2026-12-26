@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using BitWrite.OcelotConsole.Infrastructure.Plugins.Trust;
 
@@ -10,7 +11,13 @@ public sealed class PublisherPackageSignatureVerifierTests
     public void OfficialPublisherCertificate_HasExpectedPinnedFingerprint()
     {
         using var certificate = OfficialPublisherTrust.LoadCertificate();
-        certificate.Subject.Should().Be("CN=BitWrite Official Publisher, O=BitWrite");
+
+        certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: false)
+            .Should().Be("BitWrite Official Publisher");
+        certificate.Subject.Should().Contain("CN=BitWrite Official Publisher");
+        certificate.Subject.Should().Contain("O=BitWrite");
+        Convert.ToHexString(SHA256.HashData(certificate.RawData))
+            .Should().Be(OfficialPublisherTrust.Fingerprint);
     }
 
     [Fact]
