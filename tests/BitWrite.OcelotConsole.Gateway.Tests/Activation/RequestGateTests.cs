@@ -12,7 +12,6 @@ using ocelot.gateway.node1.Activation;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Tests.Activation;
-#pragma warning disable ASPDEPR008, ASPDEPR004 // Obsolete IWebHost/WebHostBuilder APIs needed for TestServer infrastructure; .NET 10 migration tracked separately
 
 /// <summary>
 /// PE-05.05: admission, bounded waiting, drain, and the request-processing
