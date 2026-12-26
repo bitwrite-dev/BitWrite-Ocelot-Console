@@ -173,27 +173,25 @@ public sealed class PluginDispatchChainFactory
                     : null)));
         }
 
-        // Conventional ASP.NET Core middleware is instantiated when its branch
-        // is built. Build that branch against the admitted request's provider so
-        // Plugin Scoped services resolve from the Release-scoped request overlay.
-        return context =>
+        // Build each Release chain once. ASP.NET Core resolves middleware
+        // InvokeAsync parameters from HttpContext.RequestServices for each
+        // request, so Plugin Scoped services come from the RequestGate overlay
+        // without rebuilding the middleware pipeline on every request.
+        var branch = new ApplicationBuilder(_services);
+        foreach (var (registration, executionContext) in registrations)
         {
-            var branch = new ApplicationBuilder(context.RequestServices);
-            foreach (var (registration, executionContext) in registrations)
+            if (executionContext is null)
             {
-                if (executionContext is null)
-                {
-                    branch.UseMiddleware(registration.MiddlewareType);
-                }
-                else
-                {
-                    branch.UseMiddleware(registration.MiddlewareType, executionContext);
-                }
+                branch.UseMiddleware(registration.MiddlewareType);
             }
+            else
+            {
+                branch.UseMiddleware(registration.MiddlewareType, executionContext);
+            }
+        }
 
-            branch.Run(terminal);
-            return branch.Build()(context);
-        };
+        branch.Run(terminal);
+        return branch.Build();
     }
 
     private static IReadOnlyList<GatewayPipelineStage> SupportedStages() =>
