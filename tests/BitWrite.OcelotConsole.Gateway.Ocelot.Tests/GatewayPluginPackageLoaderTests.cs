@@ -68,6 +68,7 @@ public sealed class GatewayPluginPackageLoaderTests
     public async Task LoadCachedAsync_ReverifiesAndLoadsExactCachedPackage()
     {
         using var certificate = CreatePublisherCertificate();
+        var fingerprint = Fingerprint(certificate);
         var packageBytes = await CreateSignedPluginPackageAsync(certificate);
         var digest = Convert.ToHexString(SHA256.HashData(packageBytes));
         var cacheRoot = Path.Combine(Path.GetTempPath(), $"bitwrite-plugin-loader-{Guid.NewGuid():N}");
@@ -82,7 +83,7 @@ public sealed class GatewayPluginPackageLoaderTests
                     "test.runtime-loader",
                     "1.0.0",
                     digest,
-                    [Fingerprint(certificate)]);
+                    [fingerprint]);
                 first.LoadContext.Unload();
                 Directory.Delete(first.ExtractionDirectory, recursive: true);
             }
