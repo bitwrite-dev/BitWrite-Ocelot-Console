@@ -11,7 +11,13 @@ namespace BitWrite.OcelotConsole.Api.Controllers;
 public sealed class PluginPackagesController : BaseApiController
 {
     private readonly PluginPackageStore _packages;
-    public PluginPackagesController(PluginPackageStore packages) => _packages = packages;
+    private readonly PluginPublisherTrustStore _publishers;
+
+    public PluginPackagesController(PluginPackageStore packages, PluginPublisherTrustStore publishers)
+    {
+        _packages = packages;
+        _publishers = publishers;
+    }
 
     [HttpGet]
     [Authorize(Policy = "perm:plugins.read")]
@@ -69,7 +75,8 @@ public sealed class PluginPackagesController : BaseApiController
         try
         {
             await using var stream = package.OpenReadStream();
-            await PublisherPackageSignatureVerifier.VerifyOfficialPublisherAsync(stream, ct);
+            var trustedFingerprints = await _publishers.GetTrustedFingerprintsAsync(ct);
+            await PublisherPackageSignatureVerifier.VerifyAsync(stream, trustedFingerprints, ct);
             stream.Position = 0;
             var actor = string.IsNullOrWhiteSpace(User.Identity?.Name) ? "authenticated-user" : User.Identity!.Name!;
             var item = await _packages.ImportAsync(stream, actor, ct);
