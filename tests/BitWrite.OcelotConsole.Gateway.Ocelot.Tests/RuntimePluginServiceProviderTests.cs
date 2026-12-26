@@ -86,9 +86,9 @@ public sealed class RuntimePluginServiceProviderTests
             .WithMessage("*cannot be resolved from the Runtime root provider*");
     }
 
-    private sealed class ScopedPluginService;
+    private sealed class ScopedPluginService { }
 
-    private sealed class SingletonPluginService;
+    private sealed class SingletonPluginService { }
 
-    private sealed class HostService;
+    private sealed class HostService { }
 }
