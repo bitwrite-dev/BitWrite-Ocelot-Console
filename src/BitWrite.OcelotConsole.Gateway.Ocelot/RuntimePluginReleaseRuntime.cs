@@ -76,6 +76,10 @@ public sealed class RuntimePluginReleaseRuntime : IAsyncDisposable
         ValidatePackageSet(release.PluginExecutionPlan, packages);
 
         var catalog = RuntimePluginCatalog.Create(packages.Select(package => package.Plugin));
+        var pluginConfigurations = release.PluginExecutionPlan.GatewayPlugins
+            .Concat(release.PluginExecutionPlan.ServiceRoutePlans.Values.SelectMany(route => route.Plugins))
+            .GroupBy(entry => entry.PluginId.Value, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Configuration, StringComparer.Ordinal);
         var diagnostics = new RuntimeDiagnostics();
         var serviceRegistry = new RuntimeServiceRegistry();
         var extensions = CopyHostExtensions(hostExtensions);
@@ -89,7 +93,8 @@ public sealed class RuntimePluginReleaseRuntime : IAsyncDisposable
             serviceRegistry,
             extensions,
             serviceProvider,
-            new ReleasePlanProvider(release.PluginExecutionPlan));
+            new ReleasePlanProvider(release.PluginExecutionPlan),
+            pluginConfigurations);
 
         var runtime = new RuntimePluginReleaseRuntime(
             Array.AsReadOnly(packages.ToArray()),
