@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Xml;
+using System.Xml.Linq;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 
@@ -332,7 +334,7 @@ public sealed class GatewayPluginPackageLoader
             !string.Equals(descriptor.TargetFramework, "net10.0", StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(descriptor.EntryAssembly) ||
             string.IsNullOrWhiteSpace(descriptor.EntryType) ||
-            descriptor.EntryType.Contains(',', StringComparison.Ordinal))
+            descriptor.EntryType.Contains(','))
         {
             throw new InvalidDataException("Plugin Runtime descriptor is unsupported or incomplete.");
         }
@@ -364,11 +366,12 @@ public sealed class GatewayPluginPackageLoader
             throw new InvalidDataException("Plugin package contains an unsafe path.");
         }
 
-        var segments = path.Split('/');
-        if (segments.Any(segment =>
+        var normalized = path.EndsWith("/", StringComparison.Ordinal) ? path[..^1] : path;
+        var segments = normalized.Split('/');
+        if (segments.Length == 0 || segments.Any(segment =>
                 segment.Length == 0 ||
                 segment is "." or ".." ||
-                segment.Contains(':', StringComparison.Ordinal)))
+                segment.Contains(':')))
         {
             throw new InvalidDataException("Plugin package contains an unsafe path.");
         }
