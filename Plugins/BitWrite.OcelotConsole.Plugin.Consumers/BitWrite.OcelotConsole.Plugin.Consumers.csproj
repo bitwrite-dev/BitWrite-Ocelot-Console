@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>BitWrite.OcelotConsole.Plugin.Consumers</RootNamespace>
+    <AssemblyName>BitWrite.OcelotConsole.Plugin.Consumers</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackageId>BitWrite.OcelotConsole.Plugin.Consumers</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>BitWrite</Authors>
+    <Description>Official Gateway Runtime Plugin for resolving request Consumer identity.</Description>
+    <PackageTags>bitwrite;ocelot;plugin;consumers;gateway;runtime</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Abstractions\BitWrite.OcelotConsole.Gateway.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="manifest.json" Pack="true" PackagePath="\" />
+    <None Update="configuration.schema.json" Pack="true" PackagePath="\" />
+    <None Update="configuration.default.json" Pack="true" PackagePath="\" />
+    <None Update="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
+using BitWrite.OcelotConsole.Plugin.Consumers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -37,6 +38,7 @@ public static class GatewayNodeStartup
         services.AddSingleton<IOcelotConfigurationActivation, OcelotConfigurationActivation>();
 
         services.AddBitWriteGateway(context.Configuration);
+        services.AddBitWritePlugin<ConsumersPlugin>();
         services.AddSingleton(new GatewayIdentity(
             published.GatewayId,
             published.Configured));
