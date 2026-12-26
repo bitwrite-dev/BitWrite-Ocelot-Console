@@ -24,20 +24,20 @@ namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
 public sealed class RuntimePipelineCompositionTests
 {
     [Fact]
-    public void ComposeRuntimePipeline_EmptyRegistry_LeavesAllHooksUnset()
+    public void ComposeRuntimePipeline_EmptyRegistry_InstallsAllHooksForFutureRuntimePlugins()
     {
         var host = CreateUnitHost();
 
         var configuration = Compose(host);
 
-        configuration.PreErrorResponderMiddleware.Should().BeNull();
-        configuration.PreAuthenticationMiddleware.Should().BeNull();
-        configuration.PreAuthorizationMiddleware.Should().BeNull();
-        configuration.PreQueryStringBuilderMiddleware.Should().BeNull();
+        configuration.PreErrorResponderMiddleware.Should().NotBeNull();
+        configuration.PreAuthenticationMiddleware.Should().NotBeNull();
+        configuration.PreAuthorizationMiddleware.Should().NotBeNull();
+        configuration.PreQueryStringBuilderMiddleware.Should().NotBeNull();
     }
 
     [Fact]
-    public void ComposeRuntimePipeline_AssignsStageToMatchingOcelotHookOnly()
+    public void ComposeRuntimePipeline_AssignsEveryOcelotHookWhenOneStageHasMiddleware()
     {
         var host = CreateUnitHost();
         host.Registry.AddMiddleware(new RuntimeMiddlewareRegistration(
@@ -47,9 +47,9 @@ public sealed class RuntimePipelineCompositionTests
         var configuration = Compose(host);
 
         configuration.PreAuthenticationMiddleware.Should().NotBeNull();
-        configuration.PreErrorResponderMiddleware.Should().BeNull();
-        configuration.PreAuthorizationMiddleware.Should().BeNull();
-        configuration.PreQueryStringBuilderMiddleware.Should().BeNull();
+        configuration.PreErrorResponderMiddleware.Should().NotBeNull();
+        configuration.PreAuthorizationMiddleware.Should().NotBeNull();
+        configuration.PreQueryStringBuilderMiddleware.Should().NotBeNull();
     }
 
     [Fact]
