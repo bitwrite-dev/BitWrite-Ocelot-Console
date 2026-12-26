@@ -114,77 +114,12 @@ public sealed class GatewayPluginPackageLoader
                 }
             }
 
-            var extractionRoot = Path.Combine(_cacheRoot, "expanded", digest, Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(extractionRoot);
-            try
-            {
-                var descriptor = await ExtractAndValidateAsync(
-                    packagePath,
-                    extractionRoot,
-                    pluginId,
-                    packageVersion,
-                    cancellationToken).ConfigureAwait(false);
-
-                var entryPath = ResolvePackageFile(extractionRoot, descriptor.EntryAssembly!);
-                var loadContext = new GatewayPluginAssemblyLoadContext(entryPath);
-                try
-                {
-                    var assembly = loadContext.LoadFromAssemblyPath(entryPath);
-                    var entryType = assembly.GetType(descriptor.EntryType!, throwOnError: true, ignoreCase: false)!;
-                    if (!typeof(IRuntimePlugin).IsAssignableFrom(entryType) || entryType.IsAbstract || entryType.IsInterface)
-                    {
-                        throw new InvalidDataException(
-                            $"Declared Plugin entry type '{descriptor.EntryType}' does not implement IRuntimePlugin.");
-                    }
-
-                    var constructor = entryType.GetConstructor(
-                        BindingFlags.Public | BindingFlags.Instance,
-                        binder: null,
-                        Type.EmptyTypes,
-                        modifiers: null);
-                    if (constructor is null)
-                    {
-                        throw new InvalidDataException(
-                            $"Declared Plugin entry type '{descriptor.EntryType}' must have a public parameterless constructor.");
-                    }
-
-                    var instance = constructor.Invoke(null) as IRuntimePlugin
-                        ?? throw new InvalidDataException("The declared Plugin entry point did not create an IRuntimePlugin instance.");
-
-                    var runtimeManifest = instance.Manifest;
-                    var validation = PluginManifestValidator.Validate(runtimeManifest);
-                    if (!validation.IsValid ||
-                        !string.Equals(runtimeManifest.Id, pluginId, StringComparison.Ordinal) ||
-                        !string.Equals(runtimeManifest.Version, packageVersion, StringComparison.Ordinal))
-                    {
-                        throw new InvalidDataException(
-                            "The loaded Plugin Manifest does not match the validated Plugin Lock identity.");
-                    }
-
-                    return new LoadedGatewayPlugin(
-                        instance,
-                        runtimeManifest,
-                        digest,
-                        loadContext,
-                        extractionRoot);
-                }
-                catch
-                {
-                    loadContext.Unload();
-                    throw;
-                }
-            }
-            catch
-            {
-                // Keep extracted content only after a successful load. The caller
-                // owns the returned load context and extraction directory.
-                if (Directory.Exists(extractionRoot))
-                {
-                    Directory.Delete(extractionRoot, recursive: true);
-                }
-
-                throw;
-            }
+            return await LoadVerifiedPackagePathAsync(
+                packagePath,
+                pluginId,
+                packageVersion,
+                digest,
+                cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -192,6 +127,127 @@ public sealed class GatewayPluginPackageLoader
             {
                 File.Delete(temporaryPackage);
             }
+        }
+    }
+
+    /// <summary>
+    /// Loads a previously cached package after rechecking its exact digest and trusted author signature.
+    /// </summary>
+    public async Task<LoadedGatewayPlugin> LoadCachedAsync(
+        string pluginId,
+        string packageVersion,
+        string contentDigest,
+        IEnumerable<string> approvedPublisherFingerprints,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageVersion);
+        ArgumentNullException.ThrowIfNull(approvedPublisherFingerprints);
+
+        var digest = NormalizeDigest(contentDigest);
+        var packagePath = Path.Combine(_cacheRoot, "packages", digest[..2], $"{digest}.nupkg");
+        if (!File.Exists(packagePath))
+        {
+            throw new FileNotFoundException(
+                "The exact Plugin package is not present in the Gateway's verified package cache.",
+                packagePath);
+        }
+
+        await VerifyCachedBytesAsync(packagePath, digest, cancellationToken).ConfigureAwait(false);
+        await using (var verificationStream = File.OpenRead(packagePath))
+        {
+            await _verifier.VerifyAsync(
+                verificationStream,
+                digest,
+                approvedPublisherFingerprints,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return await LoadVerifiedPackagePathAsync(
+            packagePath,
+            pluginId,
+            packageVersion,
+            digest,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<LoadedGatewayPlugin> LoadVerifiedPackagePathAsync(
+        string packagePath,
+        string pluginId,
+        string packageVersion,
+        string digest,
+        CancellationToken cancellationToken)
+    {
+        var extractionRoot = Path.Combine(_cacheRoot, "expanded", digest, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(extractionRoot);
+        try
+        {
+            var descriptor = await ExtractAndValidateAsync(
+                packagePath,
+                extractionRoot,
+                pluginId,
+                packageVersion,
+                cancellationToken).ConfigureAwait(false);
+
+            var entryPath = ResolvePackageFile(extractionRoot, descriptor.EntryAssembly!);
+            var loadContext = new GatewayPluginAssemblyLoadContext(entryPath);
+            try
+            {
+                var assembly = loadContext.LoadFromAssemblyPath(entryPath);
+                var entryType = assembly.GetType(descriptor.EntryType!, throwOnError: true, ignoreCase: false)!;
+                if (!typeof(IRuntimePlugin).IsAssignableFrom(entryType) || entryType.IsAbstract || entryType.IsInterface)
+                {
+                    throw new InvalidDataException(
+                        $"Declared Plugin entry type '{descriptor.EntryType}' does not implement IRuntimePlugin.");
+                }
+
+                var constructor = entryType.GetConstructor(
+                    BindingFlags.Public | BindingFlags.Instance,
+                    binder: null,
+                    Type.EmptyTypes,
+                    modifiers: null);
+                if (constructor is null)
+                {
+                    throw new InvalidDataException(
+                        $"Declared Plugin entry type '{descriptor.EntryType}' must have a public parameterless constructor.");
+                }
+
+                var instance = constructor.Invoke(null) as IRuntimePlugin
+                    ?? throw new InvalidDataException("The declared Plugin entry point did not create an IRuntimePlugin instance.");
+
+                var runtimeManifest = instance.Manifest;
+                var validation = PluginManifestValidator.Validate(runtimeManifest);
+                if (!validation.IsValid ||
+                    !string.Equals(runtimeManifest.Id, pluginId, StringComparison.Ordinal) ||
+                    !string.Equals(runtimeManifest.Version, packageVersion, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        "The loaded Plugin Manifest does not match the validated Plugin Lock identity.");
+                }
+
+                return new LoadedGatewayPlugin(
+                    instance,
+                    runtimeManifest,
+                    digest,
+                    loadContext,
+                    extractionRoot);
+            }
+            catch
+            {
+                loadContext.Unload();
+                throw;
+            }
+        }
+        catch
+        {
+            // Keep extracted content only after a successful load. The caller
+            // owns the returned load context and extraction directory.
+            if (Directory.Exists(extractionRoot))
+            {
+                Directory.Delete(extractionRoot, recursive: true);
+            }
+
+            throw;
         }
     }
 
