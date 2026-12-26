@@ -86,9 +86,9 @@ public sealed class PluginPackageInspectorTests
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             Add(archive, "BitWrite.Plugin.Sample.nuspec",
-                """
+                $"""
                 <?xml version="1.0"?>
-                <package><metadata><id>{nuspecPackageId ?? "BitWrite.Plugin.Sample"}</id><version>1.2.3</version></metadata></package>
+                <package><metadata><id>{{nuspecPackageId ?? "BitWrite.Plugin.Sample"}}</id><version>1.2.3</version></metadata></package>
                 """);
             Add(archive, "bitwrite/manifest.json",
                 $$"""
