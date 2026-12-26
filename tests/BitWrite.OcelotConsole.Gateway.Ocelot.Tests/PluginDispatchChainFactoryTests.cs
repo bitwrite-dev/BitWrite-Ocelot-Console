@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot.Tests;
-#pragma warning disable ASPDEPR008, ASPDEPR004
 
 /// <summary>
 /// PE-05.05 G1: chains are composed per exact release and never shared across
