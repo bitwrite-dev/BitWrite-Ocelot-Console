@@ -1,4 +1,5 @@
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
+using BitWrite.OcelotConsole.Infrastructure.Plugins.Trust;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,7 +11,13 @@ namespace BitWrite.OcelotConsole.Api.Controllers;
 public sealed class PluginPackagesController : BaseApiController
 {
     private readonly PluginPackageStore _packages;
-    public PluginPackagesController(PluginPackageStore packages) => _packages = packages;
+    private readonly PluginPublisherTrustStore _publishers;
+
+    public PluginPackagesController(PluginPackageStore packages, PluginPublisherTrustStore publishers)
+    {
+        _packages = packages;
+        _publishers = publishers;
+    }
 
     [HttpGet]
     [Authorize(Policy = "perm:plugins.read")]
@@ -68,11 +75,14 @@ public sealed class PluginPackagesController : BaseApiController
         try
         {
             await using var stream = package.OpenReadStream();
+            var trustedFingerprints = await _publishers.GetTrustedFingerprintsAsync(ct);
+            await PublisherPackageSignatureVerifier.VerifyAsync(stream, trustedFingerprints, ct);
+            stream.Position = 0;
             var actor = string.IsNullOrWhiteSpace(User.Identity?.Name) ? "authenticated-user" : User.Identity!.Name!;
             var item = await _packages.ImportAsync(stream, actor, ct);
             return CreatedAtAction(nameof(Get), new { packageId = item.PackageId, packageVersion = item.PackageVersion }, item);
         }
-        catch (InvalidDataException ex) { return BadRequest(new { error = ex.Message, errorCode = "PLUGIN_PACKAGE_INVALID" }); }
+        catch (InvalidDataException ex) { return BadRequest(new { error = ex.Message, errorCode = "PLUGIN_PACKAGE_SIGNATURE_INVALID" }); }
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message, errorCode = "PLUGIN_PACKAGE_CONFLICT" }); }
         catch (Exception ex) { return HandleError(ex); }
     }
