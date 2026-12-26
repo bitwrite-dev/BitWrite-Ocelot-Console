@@ -45,7 +45,6 @@ public sealed class ConfigurationSubscriber : BackgroundService
     private readonly PublishedEnvironment _environment;
     private readonly ILogger<ConfigurationSubscriber> _logger;
     private readonly string _nodeName;
-    private readonly GatewayReleaseVerifier _releaseVerifier;
     private readonly ActiveGatewayReleaseHolder _releaseHolder;
     private readonly RequestGate _gate;
     private readonly TimeSpan _drainTimeout;
@@ -87,7 +86,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
         _environment = environment;
         _logger = logger;
         _nodeName = configuration["Gateway:NodeName"] ?? "unknown";
-        _releaseVerifier = releaseVerifier;
+        ArgumentNullException.ThrowIfNull(releaseVerifier);
         _releaseHolder = releaseHolder;
         _gate = gateOptions.Gate;
         _drainTimeout = gateOptions.DrainTimeout;
@@ -331,7 +330,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return;
         }
 
-        var verification = _releaseVerifier.Verify(artifacts);
+        var verification = GatewayReleaseVerifier.VerifyArtifacts(artifacts);
         if (!verification.IsValid || verification.Plan is null)
         {
             _logger.LogError(
@@ -797,6 +796,7 @@ public sealed class ConfigurationSubscriber : BackgroundService
     /// </summary>
     private async Task<bool> RestoreAsync(
         ActiveReleaseExecution? previousExecution,
+        ActiveReleaseExecution? previousLastKnownGood,
         ActiveGatewayRelease? previousRelease,
         string? previousFile,
         CancellationToken cancellationToken)
@@ -823,15 +823,14 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return false;
         }
 
-        if (previousExecution is not null)
+        // Restore the exact previous active execution and its prior
+        // Last Known-Good pointer. Do not promote the previous LKG to a new
+        // LKG as a side effect of rollback.
+        _releaseCache.RestoreExecution(previousExecution, previousLastKnownGood);
+        if (!ReferenceEquals(_releaseCache.Current, previousExecution) ||
+            !ReferenceEquals(_releaseCache.LastKnownGood, previousLastKnownGood))
         {
-            // The exact immutable execution, never one rebuilt from the current
-            // Catalog or from a freshly generated plan.
-            _releaseCache.Activate(previousExecution);
-            if (!Equals(_releaseCache.Current, previousExecution))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (release is not null && !Equals(_releaseHolder.Current, release))
