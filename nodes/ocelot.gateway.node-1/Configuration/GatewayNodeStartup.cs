@@ -38,7 +38,7 @@ public static class GatewayNodeStartup
         services.AddSingleton<GatewayPluginPackageVerifier>();
         services.AddSingleton(serviceProvider => new GatewayPluginPackageLoader(
             context.Configuration["Gateway:PluginPackageCachePath"] ??
-            Path.Combine(AppContext.BaseDirectory, "App_Data", "plugin-packages"),
+            Path.Combine(Path.GetTempPath(), "bitwrite-plugin-packages"),
             serviceProvider.GetRequiredService<GatewayPluginPackageVerifier>()));
 
         services.AddBitWriteGateway(context.Configuration);
