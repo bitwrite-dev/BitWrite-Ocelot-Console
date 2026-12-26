@@ -51,6 +51,13 @@ public interface IControlPlaneClient
         CancellationToken cancellationToken) =>
         throw new NotSupportedException("Plugin package download is not implemented by this Control Plane client.");
 
+    /// <summary>Gets trusted publisher fingerprints for the active Gateway session.</summary>
+    Task<IReadOnlyList<string>> GetTrustedPublisherFingerprintsAsync(
+        string gatewayId,
+        GatewaySessionCredentials session,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Trusted publisher retrieval is not implemented by this Control Plane client.");
+
     /// <summary>Reports status with session credentials.</summary>
     Task ReportSessionStatusAsync(
         string gatewayId,
@@ -276,6 +283,32 @@ public sealed class HttpControlPlaneClient : IControlPlaneClient
         }
 
         return buffer.ToArray();
+    }
+
+    public async Task<IReadOnlyList<string>> GetTrustedPublisherFingerprintsAsync(
+        string gatewayId,
+        GatewaySessionCredentials session,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gatewayId);
+        ArgumentNullException.ThrowIfNull(session);
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"api/v1/gateways/{Uri.EscapeDataString(gatewayId)}/plugin-packages/trusted-publishers");
+        request.Headers.Add("X-Environment", _environment.KeySegment);
+        request.Headers.Add("X-Gateway-Session-Id", session.SessionId);
+        request.Headers.Add("X-Gateway-Session-Token", session.SessionToken.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        request.Headers.Add("X-Gateway-Registration-Generation", session.RegistrationGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        using var response = await _http.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<string[]>(
+            cancellationToken: cancellationToken).ConfigureAwait(false) ?? [];
     }
 
     public async Task ReportSessionStatusAsync(
