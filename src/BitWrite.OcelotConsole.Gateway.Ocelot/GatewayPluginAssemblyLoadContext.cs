@@ -15,10 +15,14 @@ namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 /// </remarks>
 public sealed class GatewayPluginAssemblyLoadContext : AssemblyLoadContext
 {
+    private static readonly string[] SharedAssemblyNames =
+    [
+        "BitWrite.OcelotConsole.Plugin.Abstractions",
+        "BitWrite.OcelotConsole.Gateway.Abstractions",
+    ];
+
     private static readonly string[] SharedAssemblyPrefixes =
     [
-        "BitWrite.OcelotConsole.Plugin.Abstractions.",
-        "BitWrite.OcelotConsole.Gateway.Abstractions.",
         "Ocelot",
         "Microsoft.AspNetCore.",
         "Microsoft.Extensions.",
@@ -80,7 +84,6 @@ public sealed class GatewayPluginAssemblyLoadContext : AssemblyLoadContext
     }
 
     private static bool IsHostSharedAssembly(string assemblyName) =>
-        SharedAssemblyPrefixes.Any(prefix =>
-            assemblyName.Equals(prefix, StringComparison.Ordinal) ||
-            assemblyName.StartsWith(prefix, StringComparison.Ordinal));
+        SharedAssemblyNames.Contains(assemblyName, StringComparer.Ordinal) ||
+        SharedAssemblyPrefixes.Any(prefix => assemblyName.StartsWith(prefix, StringComparison.Ordinal));
 }
