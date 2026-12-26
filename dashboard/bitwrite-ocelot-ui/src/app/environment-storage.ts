@@ -11,16 +11,28 @@ export function isEnvironmentName(value: unknown): value is EnvironmentName {
 export function readStoredEnvironment(): EnvironmentName | null {
   if (typeof window === 'undefined') return null
 
-  const stored = window.localStorage.getItem(ENVIRONMENT_STORAGE_KEY)
-  if (isEnvironmentName(stored)) return stored
+  try {
+    const stored = window.localStorage.getItem(ENVIRONMENT_STORAGE_KEY)
+    if (isEnvironmentName(stored)) return stored
+  } catch {
+    /* Storage disabled/blocked; caller must handle null return. */
+  }
 
-  if (stored !== null) window.localStorage.removeItem(ENVIRONMENT_STORAGE_KEY)
+  if (stored !== null) try {
+    window.localStorage.removeItem(ENVIRONMENT_STORAGE_KEY)
+  } catch {
+    /* Ignored. */
+  }
   return null
 }
 
 export function writeStoredEnvironment(value: EnvironmentName | null): void {
   if (typeof window === 'undefined') return
 
-  if (value) window.localStorage.setItem(ENVIRONMENT_STORAGE_KEY, value)
-  else window.localStorage.removeItem(ENVIRONMENT_STORAGE_KEY)
+  try {
+    if (value) window.localStorage.setItem(ENVIRONMENT_STORAGE_KEY, value)
+    else window.localStorage.removeItem(ENVIRONMENT_STORAGE_KEY)
+  } catch {
+    /* Storage disabled/blocked; app continues with no persisted environment. */
+  }
 }

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   authExpiredEventName, clearAuthSession, loginWithCredentials, logoutAuthSession,
   readAuthUser, refreshAuthSession,
@@ -16,12 +17,14 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [user, setUser] = useState<AuthUser | null>(null)
 
   useEffect(() => {
     let active = true
     const onExpired = () => {
+      queryClient.clear()
       clearAuthSession()
       if (active) { setUser(null); setStatus('unauthenticated') }
     }
@@ -43,10 +46,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
   const logout = useCallback(async () => {
     try { await logoutAuthSession() } finally {
+      queryClient.clear()
       setUser(null)
       setStatus('unauthenticated')
     }
-  }, [])
+  }, [queryClient])
 
   return <AuthContext.Provider value={{ status, user, login, logout }}>{children}</AuthContext.Provider>
 }

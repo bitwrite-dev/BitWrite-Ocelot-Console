@@ -23,11 +23,21 @@ export function EnvironmentProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    const handleStorageEvent = (event: StorageEvent) => {
+      if (event.key === ENVIRONMENT_STORAGE_KEY) {
+        const newEnvironment = readStoredEnvironment()
+        if (newEnvironment && newEnvironment !== environment) {
+          setEnvironmentState(newEnvironment)
+        }
+      }
+    }
+    window.addEventListener('storage', handleStorageEvent)
     if (previousEnvironment.current !== environment) {
       const previous = previousEnvironment.current
       if (previous) queryClient.removeQueries({ queryKey: ['environment', previous] })
       previousEnvironment.current = environment
     }
+    return () => window.removeEventListener('storage', handleStorageEvent)
   }, [environment, queryClient])
 
   return (

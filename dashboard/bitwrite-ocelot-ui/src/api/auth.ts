@@ -90,7 +90,7 @@ export function refreshAuthSession(): Promise<boolean> {
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
       })
-      if (!response.ok) { clearAuthSession(); return false }
+      if (!response.ok) { return false }
       const result = await response.json() as RefreshResponse
       if (!result.accessToken || !result.refreshToken) { clearAuthSession(); return false }
       storeTokens(result.accessToken, result.refreshToken)
