@@ -15,7 +15,7 @@ public static class OfficialPublisherTrust
             ?? throw new InvalidOperationException("The BitWrite Official Publisher certificate resource is missing.");
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);
-        var certificate = new X509Certificate2(buffer.ToArray());
+        var certificate = X509CertificateLoader.LoadCertificate(buffer.ToArray());
         var fingerprint = Convert.ToHexString(SHA256.HashData(certificate.RawData));
         if (!string.Equals(fingerprint, Fingerprint, StringComparison.Ordinal))
         {

@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+using NuGet.Common;
 using NuGet.Packaging;
 using NuGet.Packaging.Signing;
 
