@@ -31,7 +31,6 @@
     <PackageReference Include="StackExchange.Redis" Version="2.7.33" />
     <!-- BitWrite Ocelot 20.0.0 Gateway integration package. -->
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Ocelot\BitWrite.OcelotConsole.Gateway.Ocelot.csproj" />
-    <ProjectReference Include="..\..\Plugins\BitWrite.OcelotConsole.Plugin.Consumers\BitWrite.OcelotConsole.Plugin.Consumers.csproj" />
   </ItemGroup>
 
   <ItemGroup>

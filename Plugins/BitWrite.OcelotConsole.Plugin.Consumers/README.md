@@ -59,20 +59,17 @@ public async Task InvokeAsync(HttpContext context)
 }
 ```
 
-The context is stored on the current branch's HttpContext, not in a singleton, AsyncLocal, or shared scoped service. The Consumers middleware is registered at PreAuthorization, so it runs after Ocelot authentication and before authorization.
+The context is stored on the current branch's HttpContext, not in a singleton, AsyncLocal, or shared scoped service. The middleware is intended for the PreAuthorization stage, subject to the final Runtime loading and pipeline-composition contract.
 
-## Installation
+## Installation status
 
-Reference the package from the customer-owned Gateway host and register it explicitly:
+This project is an implementation sample of a Gateway Plugin, not yet an installable/deployable package.
 
-```csharp
-services.AddBitWritePlugin<ConsumersPlugin>();
-```
+The approved architecture requires independent Package Resolution and Runtime Loading. The physical package format, entry-point contract, trusted distribution source, package verification, and loading strategy remain under design. Do not add a ProjectReference to a Gateway Node or register this Plugin through `AddBitWritePlugin<TPlugin>()`.
 
-The Plugin is a Gateway Plugin. It is configured and activated only through the Environment-wide Gateway Plugin settings. It is not Service- or Route-configurable.
-
-## Compatibility
+## Compatibility target
 
 - .NET: net10.0
 - Ocelot: 20.0.0
-- BitWrite Plugin SDK: 1.0.0
+
+These are the current implementation targets, not a finalized package compatibility contract.

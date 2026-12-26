@@ -5,7 +5,6 @@
   "version": "1.0.0",
   "description": "Resolves a stable Consumer identity from a request header or authenticated claim.",
   "publisher": "BitWrite",
-  "packageId": "BitWrite.OcelotConsole.Plugin.Consumers",
   "group": "Gateway",
   "compatibility": {
     "minimumBitWriteVersion": "1.0.0",

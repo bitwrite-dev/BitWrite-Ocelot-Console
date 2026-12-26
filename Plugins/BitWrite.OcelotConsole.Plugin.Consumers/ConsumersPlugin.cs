@@ -18,7 +18,6 @@ public sealed class ConsumersPlugin : IRuntimePlugin
         Version = "1.0.0",
         Description = "Resolves a stable Consumer identity from a request header or authenticated claim.",
         Publisher = "BitWrite",
-        PackageId = "BitWrite.OcelotConsole.Plugin.Consumers",
         Group = PluginGroup.Gateway,
         Compatibility = new PluginCompatibility
         {
