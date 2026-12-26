@@ -85,6 +85,20 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
                 ConnectionMultiplexer.Connect(builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379"));
 
+            // PE-08.01: package bytes are stored locally by content digest;
+            // Redis stores immutable metadata and the package-version index.
+            builder.Services.AddSingleton<PluginPackageInspector>();
+            var packageStorageSetting = builder.Configuration["PluginPackages:StoragePath"];
+            var packageStorageRoot = string.IsNullOrWhiteSpace(packageStorageSetting)
+                ? Path.Combine(builder.Environment.ContentRootPath, "App_Data", "plugin-packages")
+                : Path.IsPathRooted(packageStorageSetting)
+                    ? packageStorageSetting
+                    : Path.Combine(builder.Environment.ContentRootPath, packageStorageSetting);
+            builder.Services.AddSingleton(sp => new PluginPackageStore(
+                sp.GetRequiredService<IConnectionMultiplexer>(),
+                packageStorageRoot,
+                sp.GetRequiredService<PluginPackageInspector>()));
+
             var pluginOptions = builder.Configuration
                 .GetSection(ConfigurationPluginOptions.SectionName)
                 .Get<ConfigurationPluginOptions>() ?? new ConfigurationPluginOptions();
