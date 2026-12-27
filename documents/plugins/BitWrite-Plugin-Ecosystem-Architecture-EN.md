@@ -368,16 +368,16 @@ resolution and Configuration resolution are independent operations.
 
 ### 5.1 Activation Scope Hierarchy
 
-The activation model has four scopes: `Global`, `Gateway`, `Service`, and
-`Route`. The applicable hierarchy depends on the Plugin group:
+The activation scopes are `Gateway`, `Service`, and `Route`. The applicable
+hierarchy depends on the Plugin group:
 
-- **Gateway Plugins:** `Global → Gateway`.
-- **ServiceRoute Plugins:** `Global → Gateway → Service → Route`.
+- **Gateway Plugins:** `Gateway` only.
+- **ServiceRoute Plugins:** `Gateway → Service → Route`.
 
-`Global` is the root activation scope. `Gateway` is the Gateway-level Activation scope for the Environment-wide
-Gateway desired state; it is not an individual Gateway Node identity.
-Every independently provisioned Node has its own Gateway aggregate/GatewayId,
-but Nodes do not have independent desired Activation overrides.
+`Gateway` is the root activation scope and represents the Environment-wide
+desired Gateway state; it is not an individual Gateway Node identity. Every
+independently provisioned Node has its own Gateway aggregate/GatewayId, but
+all Nodes in the Environment consume the same desired Activation state.
 
 The activation state at a scope is one of:
 
@@ -387,19 +387,19 @@ the nearest applicable parent decision.
 - `Disabled`: the Plugin is disabled at this scope.
 
 The nearest explicit state in the applicable hierarchy wins. At the root
-`Global` scope there is no parent, so `Inherit` is invalid. If no explicit
-Global activation exists, the effective state is Disabled; installation
-alone never activates a Plugin. A narrower scope can explicitly enable a
-Plugin disabled at an ancestor scope.
+`Gateway` scope there is no parent, so `Inherit` is invalid. If no
+Gateway activation binding exists, the effective state is Disabled;
+installation alone never activates a Plugin. A narrower Service or Route
+scope can explicitly enable a Plugin disabled at an ancestor scope.
 
-A Gateway Plugin may have activation bindings only at Global and
-Gateway. A ServiceRoute Plugin may have activation bindings at Global,
-Gateway, Service, and Route. Bindings at unsupported scopes are invalid.
+A Gateway Plugin may have activation bindings only at Gateway. A
+ServiceRoute Plugin may have activation bindings at Gateway, Service, and
+Route. Bindings at unsupported scopes are invalid.
 
-**Terminology boundary:** `Global` is a BitWrite Plugin activation scope.
-It is not Ocelot's `GlobalConfiguration` contribution target. The latter
-is an Ocelot configuration concept and must not be treated as an
-activation scope.
+**Terminology boundary:** `Gateway` is the BitWrite Plugin activation root.
+It is not an individual Gateway Node identity and is not Ocelot's
+`GlobalConfiguration` contribution target. Ocelot Global Configuration
+remains a separate configuration concept, not an Activation scope.
 
 ### 5.2 Service and Route Relationship
 
@@ -453,8 +453,8 @@ from the activation hierarchy.
 ### 5.5 Gateway Plugins
 
 Gateway Plugins are configured only in the Environment-wide Gateway
-settings source. Their Activation follows `Global → Gateway` and is
-identical for all Nodes in the Environment; they never participate in
+settings source. Their Activation is defined only at the Gateway root and
+is identical for all Nodes in the Environment; they never participate in
 Service or Route inheritance.
 
 ------------------------------------------------------------------------
@@ -1377,11 +1377,11 @@ baseline for subsequent design work.
 
   Service/Route Plugin configuration  Service or Route settings
 
-  Gateway activation hierarchy        `Global → Gateway`; nearest
-                                      explicit state wins
+  Gateway activation                  Gateway root; no explicit binding
+                                      defaults to Disabled
 
-  ServiceRoute activation hierarchy   `Global → Gateway → Service →
-                                      Route`; nearest explicit state wins
+  ServiceRoute activation hierarchy   `Gateway → Service → Route`;
+                                      nearest explicit state wins
 
   ServiceRoute Configuration          Route inherits Service Configuration
                                       when no Route Configuration exists
@@ -1613,8 +1613,8 @@ entries fail validation; known inactive entries are filtered out; each
 required Manifest fact has exactly one eligible active provider in the
 same individual Execution Plan, with missing or multiple providers
 failing validation and the provider ordered before its consumer;
-activation hierarchies are `Global → Gateway` and
-`Global → Gateway → Service → Route`; Route identity is the existing
+activation scopes are Gateway-only for Gateway Plugins and
+`Gateway → Service → Route` for ServiceRoute Plugins; Route identity is the existing
 `Route.Key`; and the immutable versioned plan contract is owned by
 `Gateway.Abstractions`.
 
