@@ -313,7 +313,19 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
 
         unsigned.Position = 0;
         using var signed = new MemoryStream();
-        using var request = new AuthorSignPackageRequest(certificate, NuGet.Common.HashAlgorithmName.SHA256)
+        // The NuGet signing request takes ownership of its certificate.
+        // Use a private-key clone for each package so signing the historical
+        // package does not invalidate the certificate used for the next one.
+        var signingCertificateData = certificate.Export(X509ContentType.Pfx);
+        using var signingCertificate = X509CertificateLoader.LoadPkcs12(
+            signingCertificateData,
+            password: null,
+            keyStorageFlags: X509KeyStorageFlags.EphemeralKeySet);
+        CryptographicOperations.ZeroMemory(signingCertificateData);
+
+        using var request = new AuthorSignPackageRequest(
+            signingCertificate,
+            NuGet.Common.HashAlgorithmName.SHA256)
         {
             AllowUntrustedRoot = true,
         };
