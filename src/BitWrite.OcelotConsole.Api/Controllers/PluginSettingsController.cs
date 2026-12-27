@@ -22,6 +22,42 @@ public sealed class PluginSettingsController : BaseApiController
         _commands = commands;
     }
 
+    [HttpGet("configuration-schema/{pluginId}")]
+    [Authorize(Policy = "perm:plugins.read")]
+    public async Task<ActionResult<PluginConfigurationSchemaResponse>> GetConfigurationSchema(
+        string pluginId,
+        [FromQuery] string scope,
+        [FromServices] GetPluginConfigurationSchemaQueryHandler schemaQuery,
+        CancellationToken cancellationToken)
+    {
+        if (!Enum.TryParse<BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope>(
+                scope,
+                ignoreCase: true,
+                out var parsedScope) ||
+            !Enum.IsDefined(parsedScope) ||
+            parsedScope == BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope.Unspecified)
+        {
+            return BadRequest(new
+            {
+                correlationId = CorrelationId,
+                error = "A supported configuration scope is required.",
+                type = "Validation",
+                errorCode = "PLUGIN_CONFIGURATION_SCOPE_INVALID",
+            });
+        }
+
+        try
+        {
+            return HandleResult(await schemaQuery.HandleAsync(
+                new GetPluginConfigurationSchemaQuery(pluginId, parsedScope),
+                cancellationToken));
+        }
+        catch (Exception exception)
+        {
+            return HandleError(exception);
+        }
+    }
+
     [HttpGet]
     [Authorize(Policy = "perm:plugins.read")]
     public async Task<ActionResult<PluginSettingsResponse>> Get(CancellationToken cancellationToken)
