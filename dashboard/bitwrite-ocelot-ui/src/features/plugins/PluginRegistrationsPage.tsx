@@ -12,7 +12,7 @@ import {
   registerPlugin, replacePluginRegistration, unregisterPlugin,
   type PluginCatalogEntry, type PluginPackageMetadata, type PluginRegistration,
 } from '../../api/plugins'
-import { PluginConfigurationEditor } from './PluginConfigurationEditor'
+import { PluginConfigurationEditor, isGatewayPluginGroup } from './PluginConfigurationEditor'
 
 type RegistrationGroupFilter = 'All' | 'Gateway' | 'ServiceRoute'
 
@@ -354,7 +354,7 @@ function RegistrationCard({ item, configurationEntry, configuration, revision, c
   const groupIcon = group === 'Gateway' ? <Network size={18}/> : group === 'ServiceRoute' ? <Boxes size={18}/> : <Package size={18}/>
   const availability = catalogAvailabilityLabel(item.catalogAvailability)
   const [configurationExpanded, setConfigurationExpanded] = useState(false)
-  const canConfigure = group === 'Gateway' && Boolean(configurationEntry)
+  const canConfigure = isGatewayPluginGroup(manifest.group) && Boolean(configurationEntry)
 
   return <article className={`registration-plugin-card registration-plugin-card--registered registration-plugin-card--${group === 'Gateway' ? 'gateway' : 'service'}`}>
     <div className="registration-plugin-card-topline"/>
