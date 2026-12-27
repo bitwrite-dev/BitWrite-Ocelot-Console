@@ -61,7 +61,7 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
   const [message, setMessage] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  useEffect(() => setJson(configuration || '{}'), [configuration])
+  useEffect(() => setJson(configuration || schemaQuery.data?.defaultConfiguration || '{}'), [configuration, schemaQuery.data?.defaultConfiguration])
 
   const schemaResult = schemaQuery.data
   const parsedSchema = useMemo(() => {
