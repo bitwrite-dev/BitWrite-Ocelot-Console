@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { readStoredEnvironment, writeStoredEnvironment } from './environment-storage'
+import { ENVIRONMENT_STORAGE_KEY, readStoredEnvironment, writeStoredEnvironment } from './environment-storage'
 import type { EnvironmentName } from './environment-storage'
 
 interface EnvironmentContextValue {

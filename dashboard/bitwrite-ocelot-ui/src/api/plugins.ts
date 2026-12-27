@@ -87,11 +87,11 @@ export function getPluginCatalog(
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   if (state) params.set('state', state)
   if (registered !== undefined) params.set('registered', String(registered))
-  return apiRequest<PluginCatalogResponse>(`/api/v1/plugin-catalog?${params.toString()}`, { signal })
+  return apiRequest<PluginCatalogResponse>(`/api/v1/plugin-catalog?${params.toString()}`, { signal, environmentScoped: true })
 }
 
 export function getPluginPackages(signal?: AbortSignal) {
-  return apiRequest<PluginPackageMetadata[]>('/api/v1/plugin-packages', { signal })
+  return apiRequest<PluginPackageMetadata[]>('/api/v1/plugin-packages', { signal, environmentScoped: true })
 }
 
 export function importPluginPackage(file: File) {
@@ -100,6 +100,7 @@ export function importPluginPackage(file: File) {
   return apiRequest<PluginPackageMetadata>('/api/v1/plugin-packages', {
     method: 'POST',
     body: form,
+    environmentScoped: true,
   })
 }
 
@@ -212,4 +213,56 @@ export function saveGatewayPluginConfiguration(
       body: JSON.stringify({ configuration }),
     },
   )
+}
+
+
+export interface PluginRegistration {
+  pluginId: string
+  registrationIncarnation: number
+  registrationRevision: number
+  manifest: PluginManifest
+  registeredAt: string
+  updatedAt: string
+  catalogAvailability: string
+  deprecated: boolean
+}
+
+export interface PluginRegistrationList {
+  plugins: PluginRegistration[]
+  totalCount: number
+  page: number
+  pageSize: number
+}
+
+export function getPluginRegistrations(page = 1, pageSize = 50, signal?: AbortSignal) {
+  return apiRequest<PluginRegistrationList>(
+    `/api/v1/plugin-registrations?page=${page}&pageSize=${pageSize}`,
+    { signal, environmentScoped: true },
+  )
+}
+
+export function registerPlugin(pluginId: string, environment: string | null) {
+  return apiRequest<PluginRegistration>('/api/v1/plugin-registrations', {
+    method: 'POST',
+    body: JSON.stringify({ pluginId }),
+    environmentScoped: true,
+    environment,
+  })
+}
+
+export function replacePluginRegistration(registration: PluginRegistration) {
+  return apiRequest<PluginRegistration>(`/api/v1/plugin-registrations/${encodeURIComponent(registration.pluginId)}`, {
+    method: 'PUT',
+    headers: { 'If-Match': `"inc-${registration.registrationIncarnation}:rev-${registration.registrationRevision}"` },
+    body: JSON.stringify({ pluginId: registration.pluginId }),
+    environmentScoped: true,
+  })
+}
+
+export function unregisterPlugin(registration: PluginRegistration) {
+  return apiRequest<void>(`/api/v1/plugin-registrations/${encodeURIComponent(registration.pluginId)}`, {
+    method: 'DELETE',
+    headers: { 'If-Match': `"inc-${registration.registrationIncarnation}:rev-${registration.registrationRevision}"` },
+    environmentScoped: true,
+  })
 }
