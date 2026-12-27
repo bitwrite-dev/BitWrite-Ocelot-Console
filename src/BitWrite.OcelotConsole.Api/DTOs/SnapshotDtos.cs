@@ -75,8 +75,6 @@ public record SnapshotValidationResultResponse(
     string? Message
 );
 
-public record PreviewSnapshotRequest(string? InitiatedBy = null);
-
 /// <summary>
 /// The artifacts a snapshot would contain, resolved and validated but not stored.
 /// </summary>
