@@ -42,10 +42,16 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
     {
         using var publisher = CreatePublisherCertificate();
         var publisherFingerprint = Fingerprint(publisher);
-        var historicalPackageVersion = "1.0.0-preview.1";
-        var currentPackageVersion = "1.0.0-preview.2";
-        var historicalPackageBytes = await CreateSignedPackageAsync(publisher, historicalPackageVersion);
-        var currentPackageBytes = await CreateSignedPackageAsync(publisher, currentPackageVersion);
+        var historicalPackageVersion = PackageVersion;
+        var currentPackageVersion = PackageVersion;
+        var historicalPackageBytes = await CreateSignedPackageAsync(
+            publisher,
+            historicalPackageVersion,
+            "Historical package content for the rollback proof.");
+        var currentPackageBytes = await CreateSignedPackageAsync(
+            publisher,
+            currentPackageVersion,
+            "Current package content before rollback.");
         var historicalDigest = Convert.ToHexString(SHA256.HashData(historicalPackageBytes)).ToLowerInvariant();
         var currentDigest = Convert.ToHexString(SHA256.HashData(currentPackageBytes)).ToLowerInvariant();
         var historicalPublicationId = Guid.NewGuid().ToString();
@@ -256,7 +262,8 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
 
     private static async Task<byte[]> CreateSignedPackageAsync(
         X509Certificate2 certificate,
-        string packageVersion = PackageVersion)
+        string packageVersion = PackageVersion,
+        string packageDescription = "Gateway subscriber package lifecycle integration test")
     {
         var assemblyPath = Assembly.GetExecutingAssembly().Location;
         var assemblyName = Path.GetFileName(assemblyPath);
@@ -287,7 +294,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                     <id>{PackageId}</id>
                     <version>{packageVersion}</version>
                     <authors>BitWrite Tests</authors>
-                    <description>Gateway subscriber package lifecycle integration test</description>
+                    <description>{packageDescription}</description>
                   </metadata>
                 </package>
                 """);
