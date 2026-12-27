@@ -190,12 +190,12 @@ export function getPluginConfigurationSchema(
   const query = new URLSearchParams({ scope })
   return apiRequest<PluginConfigurationSchema>(
     `/api/v1/plugin-settings/configuration-schema/${encodeURIComponent(pluginId)}?${query.toString()}`,
-    { signal },
+    { signal, environmentScoped: true },
   )
 }
 
 export function getPluginSettings(signal?: AbortSignal) {
-  return apiRequest<PluginSettings>('/api/v1/plugin-settings', { signal })
+  return apiRequest<PluginSettings>('/api/v1/plugin-settings', { signal, environmentScoped: true })
 }
 
 export function saveGatewayPluginConfiguration(
@@ -207,6 +207,7 @@ export function saveGatewayPluginConfiguration(
     `/api/v1/plugin-settings/configuration/gateway/${encodeURIComponent(pluginId)}`,
     {
       method: 'PUT',
+      environmentScoped: true,
       headers: { 'If-Match': `"rev-${revision}"` },
       body: JSON.stringify({ configuration }),
     },
