@@ -451,7 +451,8 @@ public class SnapshotCompositionWorkflowTests
             Schema(ConfigurationScope.Service),
             Schema(ConfigurationScope.Gateway),
             [],
-            []);
+            [],
+            ["20.0.0"]);
 
     private static ConfigurationSchema Schema(ConfigurationScope scope) => new()
     {
