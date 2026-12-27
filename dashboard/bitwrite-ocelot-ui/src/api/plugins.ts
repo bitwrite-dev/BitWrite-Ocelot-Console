@@ -213,3 +213,51 @@ export function saveGatewayPluginConfiguration(
     },
   )
 }
+
+
+export interface PluginRegistration {
+  pluginId: string
+  registrationIncarnation: number
+  registrationRevision: number
+  manifest: PluginManifest
+  registeredAt: string
+  updatedAt: string
+  catalogAvailability: string
+  deprecated: boolean
+}
+
+export interface PluginRegistrationList {
+  plugins: PluginRegistration[]
+  totalCount: number
+  page: number
+  pageSize: number
+}
+
+export function getPluginRegistrations(page = 1, pageSize = 50, signal?: AbortSignal) {
+  return apiRequest<PluginRegistrationList>(
+    `/api/v1/plugin-registrations?page=${page}&pageSize=${pageSize}`,
+    { signal },
+  )
+}
+
+export function registerPlugin(pluginId: string) {
+  return apiRequest<PluginRegistration>('/api/v1/plugin-registrations', {
+    method: 'POST',
+    body: JSON.stringify({ pluginId }),
+  })
+}
+
+export function replacePluginRegistration(registration: PluginRegistration) {
+  return apiRequest<PluginRegistration>(`/api/v1/plugin-registrations/${encodeURIComponent(registration.pluginId)}`, {
+    method: 'PUT',
+    headers: { 'If-Match': `"inc-${registration.registrationIncarnation}:rev-${registration.registrationRevision}"` },
+    body: JSON.stringify({ pluginId: registration.pluginId }),
+  })
+}
+
+export function unregisterPlugin(registration: PluginRegistration) {
+  return apiRequest<void>(`/api/v1/plugin-registrations/${encodeURIComponent(registration.pluginId)}`, {
+    method: 'DELETE',
+    headers: { 'If-Match': `"inc-${registration.registrationIncarnation}:rev-${registration.registrationRevision}"` },
+  })
+}
