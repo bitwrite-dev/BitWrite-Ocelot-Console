@@ -1,6 +1,7 @@
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
 using BitWrite.OcelotConsole.Plugin.Configuration;
