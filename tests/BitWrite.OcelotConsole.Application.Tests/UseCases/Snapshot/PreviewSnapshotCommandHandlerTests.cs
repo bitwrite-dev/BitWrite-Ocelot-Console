@@ -275,6 +275,31 @@ public class PreviewSnapshotCommandHandlerTests
     }
 
     [Fact]
+    public async Task KeepsGeneratedArtifactsButBlocksCreationWhenPluginAwareValidationFails()
+    {
+        var harness = new Harness();
+        var handler = BuildHandler(harness);
+        harness.SnapshotValidator
+            .Setup(validator => validator.ValidateForSealing(
+                It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>?>()))
+            .Returns(new SnapshotValidationOutcome(
+                false,
+                [new SnapshotValidationDiagnostic("TEST_VALIDATION", "Plugin configuration is invalid.")]));
+
+        var preview = await handler.HandleAsync();
+
+        preview.IsValid.Should().BeFalse();
+        preview.Artifacts.Should().NotBeNull(
+            "the exact generated files remain useful when validation explains why they cannot be sealed");
+        preview.ValidationResults.Should().Contain(result =>
+            result.Rule == "PluginSnapshot" &&
+            !result.IsValid &&
+            result.Message!.Contains("TEST_VALIDATION"));
+    }
+
+    [Fact]
     public async Task ReportsTheVersionItWouldTakeWithoutSpendingIt()
     {
         var harness = new Harness();
