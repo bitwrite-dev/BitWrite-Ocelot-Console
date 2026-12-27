@@ -548,7 +548,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
     private sealed class AcknowledgingOcelotActivation : IOcelotConfigurationActivation
     {
         public Task<bool> WaitForActiveConfigurationAsync(
-            Ocelot.Configuration.File.FileConfiguration expected,
+            global::Ocelot.Configuration.File.FileConfiguration expected,
             TimeSpan timeout,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
