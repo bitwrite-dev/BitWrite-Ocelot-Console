@@ -60,77 +60,77 @@ public sealed class PluginReleaseLifecycleHttpTests :
 
         using var client = CreateAuthenticatedClient(userId, roleName, environment);
         using var publisher = CreatePublisherCertificate();
+        var publisherCertificateBytes = publisher.Export(X509ContentType.Cert);
+        var fingerprint = Fingerprint(publisherCertificateBytes);
         var packageBytes = await CreateSignedPackageAsync(publisher, pluginId, packageId, packageVersion);
-        var fingerprint = Fingerprint(publisher);
 
         using (var certificateForm = new MultipartFormDataContent())
-            {
-                var certificateContent = new ByteArrayContent(publisher.Export(X509ContentType.Cert));
-                certificateContent.Headers.ContentType = new MediaTypeHeaderValue("application/x-x509-ca-cert");
-                certificateForm.Add(certificateContent, "certificate", "test-publisher.cer");
+        {
+            var certificateContent = new ByteArrayContent(publisherCertificateBytes);
+            certificateContent.Headers.ContentType = new MediaTypeHeaderValue("application/x-x509-ca-cert");
+            certificateForm.Add(certificateContent, "certificate", "test-publisher.cer");
 
-                using var importedPublisher = await client.PostAsync(
-                    "/api/v1/plugin-publishers",
-                    certificateForm);
-                importedPublisher.StatusCode.Should().Be(HttpStatusCode.OK);
-            }
+            using var importedPublisher = await client.PostAsync(
+                "/api/v1/plugin-publishers",
+                certificateForm);
+            importedPublisher.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
 
-            using (var approved = await client.PostAsJsonAsync(
-                $"/api/v1/plugin-publishers/{fingerprint}/approve",
-                new { confirmedFingerprint = fingerprint }))
-            {
-                approved.StatusCode.Should().Be(HttpStatusCode.OK);
-            }
+        using (var approved = await client.PostAsJsonAsync(
+            $"/api/v1/plugin-publishers/{fingerprint}/approve",
+            new { confirmedFingerprint = fingerprint }))
+        {
+            approved.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
 
         using (var packageForm = new MultipartFormDataContent())
-            {
-                var packageContent = new ByteArrayContent(packageBytes);
-                packageContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-                packageForm.Add(packageContent, "package", $"{packageId}.{packageVersion}.nupkg");
+        {
+            var packageContent = new ByteArrayContent(packageBytes);
+            packageContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            packageForm.Add(packageContent, "package", $"{packageId}.{packageVersion}.nupkg");
 
-                using var importedPackage = await client.PostAsync("/api/v1/plugin-packages", packageForm);
-                importedPackage.StatusCode.Should().Be(HttpStatusCode.Created);
-                using var packageDocument = JsonDocument.Parse(await importedPackage.Content.ReadAsStringAsync());
-                packageDocument.RootElement.GetProperty("pluginId").GetString().Should().Be(pluginId);
-                packageDocument.RootElement.GetProperty("contentDigest").GetString()
-                    .Should().Be(Digest(packageBytes));
-            }
+            using var importedPackage = await client.PostAsync("/api/v1/plugin-packages", packageForm);
+            importedPackage.StatusCode.Should().Be(HttpStatusCode.Created);
+            using var packageDocument = JsonDocument.Parse(await importedPackage.Content.ReadAsStringAsync());
+            packageDocument.RootElement.GetProperty("pluginId").GetString().Should().Be(pluginId);
+            packageDocument.RootElement.GetProperty("contentDigest").GetString()
+                .Should().Be(Digest(packageBytes));
+        }
 
-            using (var registration = await client.PostAsJsonAsync(
-                "/api/v1/plugin-registrations",
-                new { pluginId }))
-            {
-                registration.StatusCode.Should().Be(HttpStatusCode.Created);
-                using var registrationDocument = JsonDocument.Parse(await registration.Content.ReadAsStringAsync());
-                registrationDocument.RootElement.GetProperty("pluginId").GetString().Should().Be(pluginId);
-                registrationDocument.RootElement.GetProperty("catalogAvailability").GetString().Should().Be("Available");
-            }
+        using (var registration = await client.PostAsJsonAsync(
+            "/api/v1/plugin-registrations",
+            new { pluginId }))
+        {
+            registration.StatusCode.Should().Be(HttpStatusCode.Created);
+            using var registrationDocument = JsonDocument.Parse(await registration.Content.ReadAsStringAsync());
+            registrationDocument.RootElement.GetProperty("pluginId").GetString().Should().Be(pluginId);
+            registrationDocument.RootElement.GetProperty("catalogAvailability").GetString().Should().Be("Available");
+        }
 
-            var settings = await client.GetAsync("/api/v1/plugin-settings");
-            settings.StatusCode.Should().Be(HttpStatusCode.OK);
-            var etag = settings.Headers.ETag!.Tag;
+        var settings = await client.GetAsync("/api/v1/plugin-settings");
+        settings.StatusCode.Should().Be(HttpStatusCode.OK);
+        var etag = settings.Headers.ETag!.Tag;
 
-            using (var activation = await SendIfMatchAsync(
-                client,
-                HttpMethod.Put,
-                $"/api/v1/plugin-settings/activation/gateway/{Uri.EscapeDataString(pluginId)}",
-                etag,
-                new { activation = "Enabled" }))
-            {
-                activation.StatusCode.Should().Be(HttpStatusCode.OK);
-                etag = activation.Headers.ETag!.Tag;
-            }
+        using (var activation = await SendIfMatchAsync(
+            client,
+            HttpMethod.Put,
+            $"/api/v1/plugin-settings/activation/gateway/{Uri.EscapeDataString(pluginId)}",
+            etag,
+            new { activation = "Enabled" }))
+        {
+            activation.StatusCode.Should().Be(HttpStatusCode.OK);
+            etag = activation.Headers.ETag!.Tag;
+        }
 
-            using (var order = await SendIfMatchAsync(
-                client,
-                HttpMethod.Put,
-                "/api/v1/plugin-settings/order/gateway",
-                etag,
-                new { pluginIds = new[] { pluginId } }))
-            {
-                order.StatusCode.Should().Be(HttpStatusCode.OK);
-            }
-
+        using (var order = await SendIfMatchAsync(
+            client,
+            HttpMethod.Put,
+            "/api/v1/plugin-settings/order/gateway",
+            etag,
+            new { pluginIds = new[] { pluginId } }))
+        {
+            order.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
         using var createdSnapshot = await client.PostAsJsonAsync(
             "/api/v1/snapshots",
             new { initiatedBy = "pe-08-04-integration-test" });
@@ -290,7 +290,11 @@ public sealed class PluginReleaseLifecycleHttpTests :
 
         package.Position = 0;
         using var signed = new MemoryStream();
-        using var request = new AuthorSignPackageRequest(certificate, NuGet.Common.HashAlgorithmName.SHA256)
+        using var signingCertificate = X509CertificateLoader.LoadPkcs12(
+            certificate.Export(X509ContentType.Pfx),
+            password: null,
+            X509KeyStorageFlags.EphemeralKeySet);
+        using var request = new AuthorSignPackageRequest(signingCertificate, NuGet.Common.HashAlgorithmName.SHA256)
         {
             AllowUntrustedRoot = true,
         };
@@ -313,8 +317,8 @@ public sealed class PluginReleaseLifecycleHttpTests :
         writer.Write(content);
     }
 
-    private static string Fingerprint(X509Certificate2 certificate) =>
-        Convert.ToHexString(SHA256.HashData(certificate.RawData));
+    private static string Fingerprint(byte[] certificateBytes) =>
+        Convert.ToHexString(SHA256.HashData(certificateBytes));
 
     private static string Digest(byte[] bytes) =>
         Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
