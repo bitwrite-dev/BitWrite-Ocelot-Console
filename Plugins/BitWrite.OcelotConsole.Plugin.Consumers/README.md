@@ -2,6 +2,10 @@
 
 Official Gateway Runtime Plugin that resolves one Consumer identifier for each incoming request.
 
+## Display icon
+
+The package Manifest declares its optional Control Plane icon using the `icon` field. Use a supported lowercase Lucide icon name (for example, `users`). If omitted or unsupported by the current Dashboard, the default Plugin icon is shown. Arbitrary SVG or external image URLs are not accepted.
+
 ## Responsibilities
 
 - Read the Consumer identifier from exactly one configured source: an HTTP request header or an authenticated claim.
