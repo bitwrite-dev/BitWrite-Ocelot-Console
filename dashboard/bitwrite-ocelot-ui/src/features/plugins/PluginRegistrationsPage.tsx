@@ -227,7 +227,9 @@ export function PluginRegistrationsPage() {
             item={item}
             configurationEntry={configurationEntry}
             configuration={configuration}
-            revision={pluginSettings.data?.revision ?? 0}
+            revision={pluginSettings.data?.revision ?? -1}
+            configurationReady={Boolean(pluginSettings.data)}
+            configurationError={pluginSettings.isError ? errorMessage(pluginSettings.error) : null}
             confirming={confirming === item.pluginId}
             confirmingReplace={confirmingReplace === item.pluginId}
             busy={busy}
@@ -329,11 +331,13 @@ function catalogAvailabilityLabel(value: string | null | undefined): string {
   return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Unknown'
 }
 
-function RegistrationCard({ item, configurationEntry, configuration, revision, confirming, confirmingReplace, busy, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister, onConfigurationSaved }: {
+function RegistrationCard({ item, configurationEntry, configuration, revision, configurationReady, configurationError, confirming, confirmingReplace, busy, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister, onConfigurationSaved }: {
   item: PluginRegistration
   configurationEntry?: PluginCatalogEntry
   configuration: string | null
   revision: number
+  configurationReady: boolean
+  configurationError: string | null
   onConfigurationSaved: () => void
   confirming: boolean
   confirmingReplace: boolean
@@ -403,14 +407,16 @@ function RegistrationCard({ item, configurationEntry, configuration, revision, c
         <span>{Object.keys(configuration ? (() => { try { return JSON.parse(configuration) as Record<string, unknown> } catch { return {} } })() : {}).length > 0 ? 'Custom settings' : 'Defaults'}</span>
       </button>
     </div>}
-    {canConfigure && configurationExpanded && configurationEntry && <div className="registration-configuration-panel">
-      <PluginConfigurationEditor
+    {canConfigure && configurationExpanded && <div className="registration-configuration-panel">
+      {!configurationReady && !configurationError && <p className="plugin-config-loading">Loading Environment configuration…</p>}
+      {configurationError && <div className="settings-error" role="alert"><AlertCircle size={16}/><div><strong>Configuration unavailable</strong><p>{configurationError}</p></div></div>}
+      {configurationReady && configurationEntry && <PluginConfigurationEditor
         entry={configurationEntry}
         configuration={configuration}
         revision={revision}
         onSaved={onConfigurationSaved}
         embedded
-      />
+      />}
     </div>}
 
     <footer className="registration-registered-footer">
