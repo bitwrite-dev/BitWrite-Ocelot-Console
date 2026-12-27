@@ -123,14 +123,11 @@ public class SnapshotsController : BaseApiController
     [HttpPost("preview")]
     [Authorize(Policy = "perm:snapshots.read")]
     public async Task<ActionResult<ApiDtos.PreviewSnapshotResponse>> PreviewSnapshot(
-        [FromBody] ApiDtos.PreviewSnapshotRequest? request,
         CancellationToken cancellationToken)
     {
         try
         {
-            var preview = await _previewSnapshotCommandHandler.HandleAsync(
-                cancellationToken,
-                request?.InitiatedBy ?? "dashboard");
+            var preview = await _previewSnapshotCommandHandler.HandleAsync(cancellationToken);
 
             return HandleResult(new ApiDtos.PreviewSnapshotResponse(
                 preview.Content,
@@ -144,8 +141,7 @@ public class SnapshotsController : BaseApiController
                     .ToList(),
                 preview.IsValid,
                 preview.OcelotVersion,
-                preview.NextVersion,
-                SnapshotExportMapper.MapArtifacts(preview.Artifacts)));
+                preview.NextVersion));
         }
         catch (Exception ex)
         {
