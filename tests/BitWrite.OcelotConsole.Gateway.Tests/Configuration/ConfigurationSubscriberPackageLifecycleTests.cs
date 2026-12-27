@@ -42,16 +42,10 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
     {
         using var publisher = CreatePublisherCertificate();
         var publisherFingerprint = Fingerprint(publisher);
-        var historicalPackageVersion = PackageVersion;
-        var currentPackageVersion = PackageVersion;
-        var historicalPackageBytes = await CreateSignedPackageAsync(
-            publisher,
-            historicalPackageVersion,
-            "Historical package content for the rollback proof.");
-        var currentPackageBytes = await CreateSignedPackageAsync(
-            publisher,
-            currentPackageVersion,
-            "Current package content before rollback.");
+        var historicalPackageVersion = "1.0.0-preview.1";
+        var currentPackageVersion = "1.0.0-preview.2";
+        var historicalPackageBytes = await CreateSignedPackageAsync(publisher, historicalPackageVersion);
+        var currentPackageBytes = await CreateSignedPackageAsync(publisher, currentPackageVersion);
         var historicalDigest = Convert.ToHexString(SHA256.HashData(historicalPackageBytes)).ToLowerInvariant();
         var currentDigest = Convert.ToHexString(SHA256.HashData(currentPackageBytes)).ToLowerInvariant();
         var historicalPublicationId = Guid.NewGuid().ToString();
@@ -262,15 +256,17 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
 
     private static async Task<byte[]> CreateSignedPackageAsync(
         X509Certificate2 certificate,
-        string packageVersion = PackageVersion,
-        string packageDescription = "Gateway subscriber package lifecycle integration test")
+        string packageVersion = PackageVersion)
     {
         var assemblyPath = Assembly.GetExecutingAssembly().Location;
         var assemblyName = Path.GetFileName(assemblyPath);
         var depsPath = Path.ChangeExtension(assemblyPath, ".deps.json");
-        var entryType = typeof(ReleaseLifecycleSamplePlugin).FullName
-            ?? throw new InvalidOperationException("The official sample Plugin entry type has no full name.");
-        var manifest = new ReleaseLifecycleSamplePlugin().Manifest;
+        IRuntimePlugin plugin = packageVersion == PackageVersion
+            ? new ReleaseLifecycleSamplePlugin()
+            : new ReleaseLifecycleSamplePluginV2();
+        var entryType = plugin.GetType().FullName
+            ?? throw new InvalidOperationException("The Runtime Plugin entry type has no full name.");
+        var manifest = plugin.Manifest;
 
         var runtime = new
         {
@@ -294,13 +290,11 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                     <id>{PackageId}</id>
                     <version>{packageVersion}</version>
                     <authors>BitWrite Tests</authors>
-                    <description>{packageDescription}</description>
+                    <description>Gateway subscriber package lifecycle integration test</description>
                   </metadata>
                 </package>
                 """);
-            var manifestJson = JsonSerializer.Serialize(manifest, JsonOptions())
-                .Replace("\"version\":\"1.0.0-preview.1\"", $"\"version\":\"{packageVersion}\"", StringComparison.Ordinal);
-            WriteEntry(archive, "bitwrite/manifest.json", manifestJson);
+            WriteEntry(archive, "bitwrite/manifest.json", JsonSerializer.Serialize(manifest, JsonOptions()));
             WriteEntry(archive, "bitwrite/runtime.json", JsonSerializer.Serialize(runtime, JsonOptions()));
 
             var depsEntry = archive.CreateEntry($"lib/net10.0/{Path.GetFileNameWithoutExtension(assemblyName)}.deps.json");
@@ -706,4 +700,51 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
     }
 
 
+}
+
+
+/// <summary>
+/// A second immutable package version used to prove rollback retrieves the
+/// historical package rather than reusing the currently active version.
+/// </summary>
+public sealed class ReleaseLifecycleSamplePluginV2 : IRuntimePlugin, IRuntimeLifecycle
+{
+    public PluginManifest Manifest { get; } = new()
+    {
+        ManifestVersion = "1.0",
+        Id = "com.bitwrite.release-lifecycle-sample",
+        Name = "BitWrite Release Lifecycle Sample",
+        Description = "A minimal Gateway Plugin used to verify package activation through the existing Release lifecycle.",
+        Version = "1.0.0-preview.2",
+        Publisher = "BitWrite",
+        PackageId = "BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample",
+        Group = PluginGroup.Gateway,
+        Provides = ["bitwrite.release-lifecycle.sample"],
+        Compatibility = new PluginCompatibility
+        {
+            MinimumBitWriteVersion = "1.0.0",
+            SupportedTargetFrameworks = ["net10.0"],
+            SupportedOcelotVersions = ["20.0.0"],
+        },
+    };
+
+    public ValueTask<RuntimeOperationResult> ConfigureAsync(
+        RuntimePluginRegistrationContext context,
+        CancellationToken cancellationToken)
+    {
+        context.Extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
+            GatewayPipelineStage.PreErrorResponder,
+            typeof(ReleaseLifecycleSampleMiddleware)));
+        return ValueTask.FromResult(RuntimeOperationResult.NoOp);
+    }
+
+    public ValueTask<RuntimeOperationResult> StartAsync(
+        RuntimeLifecycleContext context,
+        CancellationToken cancellationToken) =>
+        ValueTask.FromResult(RuntimeOperationResult.NoOp);
+
+    public ValueTask<RuntimeOperationResult> StopAsync(
+        RuntimeLifecycleContext context,
+        CancellationToken cancellationToken) =>
+        ValueTask.FromResult(RuntimeOperationResult.NoOp);
 }
