@@ -2222,3 +2222,17 @@ body { background: var(--canvas); color: var(--text-primary); }
 @media(max-width:1050px){.registration-discovery-heading{align-items:flex-start;flex-direction:column}.registration-discovery-tools{width:100%;justify-content:space-between}.registration-search{flex:1;max-width:330px}}
 @media(max-width:760px){.registration-card-grid{grid-template-columns:1fr}.registration-plugin-card{min-height:295px}.registration-discovery{padding:17px 14px}.registration-plugin-facts{grid-template-columns:1.1fr 1fr .8fr}}
 @media(max-width:520px){.registration-discovery-heading h2{font-size:17px}.registration-discovery-tools{align-items:stretch;flex-direction:column}.registration-search{width:100%;max-width:none}.registration-filter{width:max-content}.registration-plugin-card-header{gap:9px;padding-inline:14px}.registration-plugin-mark{width:42px;height:42px;flex-basis:42px}.registration-plugin-heading h3{font-size:14px}.registration-plugin-state{padding:4px 6px;font-size:7px}.registration-plugin-description{margin-inline:14px}.registration-plugin-identity{margin-inline:14px}.registration-plugin-facts{margin-inline:14px;gap:6px}.registration-plugin-facts>div+div{padding-left:6px}.registration-plugin-facts strong{font-size:8px}.registration-plugin-versions{align-items:flex-start;flex-direction:column;margin-inline:14px;gap:7px}.registration-plugin-card-footer{align-items:stretch;flex-direction:column;padding-inline:14px}.registration-plugin-action{width:100%}.registration-plugin-integrity{min-height:18px}}
+
+
+/* Shared indeterminate progress treatment for every Plugin registration card */
+.registration-plugin-progress{margin:13px 19px 0;padding:11px 12px 10px;border:1px solid #dce7f6;border-radius:9px;background:linear-gradient(110deg,#f7faff,#f1f6ff)}
+.registration-plugin-progress-heading{display:flex;align-items:center;gap:7px;color:#3e5f91;font-size:9px;font-weight:750}
+.registration-plugin-progress-pulse{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#4f83cf;box-shadow:0 0 0 3px #dce9fc;animation:registration-progress-pulse 1.35s ease-in-out infinite}
+.registration-plugin-progress-caption{margin-left:auto;color:#8a9bb5;font-size:8px;font-weight:550}
+.registration-plugin-progress-track{position:relative;height:5px;overflow:hidden;margin-top:10px;border-radius:10px;background:#dfe8f5}
+.registration-plugin-progress-track>span{position:absolute;top:0;bottom:0;left:-38%;width:38%;border-radius:10px;background:linear-gradient(90deg,#6e9cdd,#356fc2,#6e9cdd);animation:registration-progress-sweep 1.55s cubic-bezier(.45,.05,.55,.95) infinite}
+.registration-plugin-progress p{margin:7px 0 0;color:#8495ad;font-size:8px;line-height:1.5}
+@keyframes registration-progress-sweep{0%{left:-38%}100%{left:100%}}
+@keyframes registration-progress-pulse{0%,100%{opacity:1;box-shadow:0 0 0 3px #dce9fc}50%{opacity:.55;box-shadow:0 0 0 5px #e8f0fc}}
+@media(max-width:520px){.registration-plugin-progress{margin-inline:14px}}
+@media(prefers-reduced-motion:reduce){.registration-plugin-progress-pulse,.registration-plugin-progress-track>span{animation:none}.registration-plugin-progress-track>span{left:25%;width:50%}}
