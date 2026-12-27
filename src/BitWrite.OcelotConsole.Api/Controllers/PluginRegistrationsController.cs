@@ -11,6 +11,7 @@ public sealed class PluginRegistrationsController : BaseApiController
 {
     private readonly ListPluginRegistrationsQueryHandler _list;
     private readonly GetPluginRegistrationQueryHandler _get;
+    private readonly GetPluginReferencesQueryHandler _references;
     private readonly RegisterPluginCommandHandler _register;
     private readonly ReplacePluginRegistrationCommandHandler _replace;
     private readonly UnregisterPluginCommandHandler _unregister;
@@ -18,12 +19,14 @@ public sealed class PluginRegistrationsController : BaseApiController
     public PluginRegistrationsController(
         ListPluginRegistrationsQueryHandler list,
         GetPluginRegistrationQueryHandler get,
+        GetPluginReferencesQueryHandler references,
         RegisterPluginCommandHandler register,
         ReplacePluginRegistrationCommandHandler replace,
         UnregisterPluginCommandHandler unregister)
     {
         _list = list;
         _get = get;
+        _references = references;
         _register = register;
         _replace = replace;
         _unregister = unregister;
@@ -63,6 +66,23 @@ public sealed class PluginRegistrationsController : BaseApiController
 
             SetEtag(result.RegistrationIncarnation, result.RegistrationRevision);
             return HandleResult(result);
+        }
+        catch (Exception exception)
+        {
+            return HandleError(exception);
+        }
+    }
+
+    [HttpGet("{pluginId}/references")]
+    public async Task<ActionResult<PluginReferencesResponse>> GetReferences(
+        string pluginId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return HandleResult(await _references.HandleAsync(
+                new GetPluginReferencesQuery(pluginId),
+                cancellationToken));
         }
         catch (Exception exception)
         {
