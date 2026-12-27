@@ -12,7 +12,7 @@ import {
   registerPlugin, replacePluginRegistration, unregisterPlugin,
   type PluginCatalogEntry, type PluginPackageMetadata, type PluginRegistration,
 } from '../../api/plugins'
-import { PluginConfigurationEditor } from './GatewayPluginSettingsPage'
+import { PluginConfigurationEditor } from './PluginConfigurationEditor'
 
 type RegistrationGroupFilter = 'All' | 'Gateway' | 'ServiceRoute'
 
