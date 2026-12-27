@@ -154,7 +154,7 @@ export function ServiceDetailPage() {
       const current = servicePluginBindingsQuery.data?.find(binding => binding.pluginId === pluginId)
       if (!current && activation === 'Inherit') return Promise.resolve(servicePluginBindingsQuery.data ?? [])
       return setServicePluginBinding(serviceId, pluginId, {
-        required: current?.required ?? false,
+        required: current?.required ?? true,
         configuration: current?.configuration ?? null,
         activation,
       })
