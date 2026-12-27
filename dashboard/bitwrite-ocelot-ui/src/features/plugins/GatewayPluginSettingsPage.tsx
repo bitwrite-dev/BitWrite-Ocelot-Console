@@ -37,6 +37,11 @@ function parseObject(value: string | null | undefined): Record<string, unknown> 
   }
 }
 
+export function isGatewayPluginGroup(value: string | number | null | undefined): boolean {
+  const normalized = String(value ?? '').toLowerCase().replace(/[\\s_-]/g, '')
+  return normalized === '1' || normalized === 'gateway'
+}
+
 function supportedForm(schema: JsonSchema): boolean {
   if (schema.type !== 'object' || !schema.properties || schema.additionalProperties === true) return false
   return Object.values(schema.properties).every(property =>
@@ -174,7 +179,7 @@ export function GatewayPluginSettingsPage() {
     queryFn: ({ signal }) => getPluginSettings(signal),
   })
   const registeredGatewayPlugins = (catalog.data?.plugins || []).filter(entry =>
-    entry.registered === true && String(entry.manifest?.group).toLowerCase() === 'gateway',
+    entry.registered === true && isGatewayPluginGroup(entry.manifest?.group),
   )
   const configurations = new Map((settings.data?.gatewayConfiguration || []).map(item => [item.pluginId, item.configuration]))
 
