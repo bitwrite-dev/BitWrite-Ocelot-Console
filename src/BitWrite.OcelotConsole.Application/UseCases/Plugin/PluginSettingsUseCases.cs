@@ -500,3 +500,75 @@ public sealed class PluginSettingsCommandHandler
         }
     }
 }
+
+
+/// <summary>
+/// Reads a Plugin's declared configuration schema for one supported scope.
+/// </summary>
+public sealed record GetPluginConfigurationSchemaQuery(string PluginId, ConfigurationScope Scope);
+
+public sealed record PluginConfigurationSchemaResponse(
+    string PluginId,
+    string Scope,
+    string? SchemaVersion,
+    string JsonSchema,
+    string? DefaultConfiguration,
+    string ConfigurationRequirement,
+    bool IsValid,
+    IReadOnlyList<BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics.PluginDiagnostic> Diagnostics);
+
+public sealed class GetPluginConfigurationSchemaQueryHandler
+{
+    private readonly IConfigurationPluginCatalog _catalog;
+
+    public GetPluginConfigurationSchemaQueryHandler(IConfigurationPluginCatalog catalog)
+    {
+        _catalog = catalog;
+    }
+
+    public Task<PluginConfigurationSchemaResponse> HandleAsync(
+        GetPluginConfigurationSchemaQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var plugin = _catalog.Find(query.PluginId)
+            ?? throw new DomainException(
+                $"Configuration Plugin '{query.PluginId}' was not found.",
+                "PLUGIN_NOT_FOUND");
+
+        var expectedScope = plugin.Manifest.Group switch
+        {
+            PluginGroup.Gateway when query.Scope == ConfigurationScope.Gateway => true,
+            PluginGroup.ServiceRoute when query.Scope is ConfigurationScope.Service or ConfigurationScope.Route => true,
+            _ => false,
+        };
+
+        if (!expectedScope)
+        {
+            throw new DomainException(
+                $"Configuration scope '{query.Scope}' is not supported for Plugin '{query.PluginId}'.",
+                "PLUGIN_CONFIGURATION_SCOPE_INVALID");
+        }
+
+        var schema = plugin.GetSchema(query.Scope)
+            ?? throw new DomainException(
+                $"Configuration schema for Plugin '{query.PluginId}' at scope '{query.Scope}' is unavailable.",
+                "PLUGIN_CONFIGURATION_SCHEMA_UNAVAILABLE");
+
+        var validation = ConfigurationSchemaValidator.Validate(
+            schema,
+            query.Scope,
+            BitWrite.OcelotConsole.Plugin.Abstractions.PluginId.Create(query.PluginId));
+
+        return Task.FromResult(new PluginConfigurationSchemaResponse(
+            query.PluginId,
+            query.Scope.ToString(),
+            schema.SchemaVersion,
+            schema.JsonSchema ?? "{}",
+            schema.DefaultConfiguration,
+            schema.ConfigurationRequirement.ToString(),
+            validation.IsValid,
+            validation.Diagnostics));
+    }
+}
