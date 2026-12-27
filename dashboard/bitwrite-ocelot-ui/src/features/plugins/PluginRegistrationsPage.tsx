@@ -26,7 +26,7 @@ function errorMessage(error: unknown) {
 }
 
 function groupLabel(value: string | number | null | undefined): string {
-  const normalized = String(value ?? '').toLowerCase().replace(/[\\s_-]/g, '')
+  const normalized = String(value ?? '').toLowerCase().replace(/[\s_-]/g, '')
   if (normalized === '0' || normalized === 'gateway') return 'Gateway'
   if (normalized === '1' || normalized === 'serviceroute') return 'ServiceRoute'
   return 'Plugin'
