@@ -102,3 +102,39 @@ export function importPluginPackage(file: File) {
     body: form,
   })
 }
+
+
+export interface PluginRuntimeObservation {
+  gatewayId: string
+  environmentId: string
+  sessionId: string | null
+  reportId: string | null
+  sequence: number | null
+  collectedAtUtc: string | null
+  acceptedAtUtc: string | null
+  observationState: string
+  freshness: string
+  isStale: boolean
+  packagePresence: string
+  runtimeRegistration: string
+  initialization: string
+  compatibility: string
+  health: string
+  active: string
+  activePublicationId: string | null
+  activeSnapshotId: string | null
+  activeRouteKeys: string[]
+  diagnosticCodes: string[]
+}
+
+export interface PluginObservationsResponse {
+  pluginId: string
+  observations: PluginRuntimeObservation[]
+}
+
+export function getPluginObservations(pluginId: string, signal?: AbortSignal) {
+  return apiRequest<PluginObservationsResponse>(
+    `/api/v1/plugin-observations?pluginId=${encodeURIComponent(pluginId)}`,
+    { signal },
+  )
+}
