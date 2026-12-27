@@ -103,11 +103,11 @@ export function getSnapshots({ page, pageSize, status }: SnapshotPageParams, sig
 }
 
 export function previewSnapshot(initiatedBy: string, signal?: AbortSignal) {
-  return apiRequest<SnapshotPreview>('/api/v1/snapshots/preview', {
+  const params = new URLSearchParams({ initiatedBy })
+  return apiRequest<SnapshotPreview>(`/api/v1/snapshots/preview?${params.toString()}`, {
     method: 'POST',
     signal,
     environmentScoped: true,
-    body: JSON.stringify({ initiatedBy }),
   })
 }
 
