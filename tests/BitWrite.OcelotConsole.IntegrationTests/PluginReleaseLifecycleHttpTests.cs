@@ -131,42 +131,42 @@ public sealed class PluginReleaseLifecycleHttpTests :
                 order.StatusCode.Should().Be(HttpStatusCode.OK);
             }
 
-            using var createdSnapshot = await client.PostAsJsonAsync(
-                "/api/v1/snapshots",
-                new { initiatedBy = "pe-08-04-integration-test" });
-            createdSnapshot.StatusCode.Should().Be(HttpStatusCode.OK);
-            using var snapshotDocument = JsonDocument.Parse(await createdSnapshot.Content.ReadAsStringAsync());
-            var snapshotVersion = snapshotDocument.RootElement.GetProperty("version").GetInt32();
+        using var createdSnapshot = await client.PostAsJsonAsync(
+            "/api/v1/snapshots",
+            new { initiatedBy = "pe-08-04-integration-test" });
+        createdSnapshot.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var snapshotDocument = JsonDocument.Parse(await createdSnapshot.Content.ReadAsStringAsync());
+        var snapshotVersion = snapshotDocument.RootElement.GetProperty("version").GetInt32();
 
-            using var exportedSnapshot = await client.GetAsync($"/api/v1/snapshots/{snapshotVersion}/export");
-            exportedSnapshot.StatusCode.Should().Be(HttpStatusCode.OK);
-            using var exportDocument = JsonDocument.Parse(await exportedSnapshot.Content.ReadAsStringAsync());
-            var manifestJson = exportDocument.RootElement
-                .GetProperty("artifacts")
-                .GetProperty("manifestJson")
-                .GetProperty("content")
-                .GetString();
-            manifestJson.Should().NotBeNullOrWhiteSpace();
-            using var manifestDocument = JsonDocument.Parse(manifestJson!);
-            var lockedPlugin = manifestDocument.RootElement.GetProperty("plugins")
-                .EnumerateArray()
-                .Single(item => item.GetProperty("pluginId").GetString() == pluginId);
-            lockedPlugin.GetProperty("packageVersion").GetString().Should().Be(packageVersion);
-            lockedPlugin.GetProperty("contentDigest").GetString().Should().Be(Digest(packageBytes));
+        using var exportedSnapshot = await client.GetAsync($"/api/v1/snapshots/{snapshotVersion}/export");
+        exportedSnapshot.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var exportDocument = JsonDocument.Parse(await exportedSnapshot.Content.ReadAsStringAsync());
+        var manifestJson = exportDocument.RootElement
+            .GetProperty("artifacts")
+            .GetProperty("manifestJson")
+            .GetProperty("content")
+            .GetString();
+        manifestJson.Should().NotBeNullOrWhiteSpace();
+        using var manifestDocument = JsonDocument.Parse(manifestJson!);
+        var lockedPlugin = manifestDocument.RootElement.GetProperty("plugins")
+            .EnumerateArray()
+            .Single(item => item.GetProperty("pluginId").GetString() == pluginId);
+        lockedPlugin.GetProperty("packageVersion").GetString().Should().Be(packageVersion);
+        lockedPlugin.GetProperty("contentDigest").GetString().Should().Be(Digest(packageBytes));
 
-            using (var published = await client.PostAsJsonAsync(
-                $"/api/v1/snapshots/{snapshotVersion}/publish",
-                new { initiatedBy = "pe-08-04-integration-test", environment }))
-            {
-                published.StatusCode.Should().Be(HttpStatusCode.OK);
-            }
+        using (var published = await client.PostAsJsonAsync(
+            $"/api/v1/snapshots/{snapshotVersion}/publish",
+            new { initiatedBy = "pe-08-04-integration-test", environment }))
+        {
+            published.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
 
-            using var downloaded = await client.GetAsync(
-                $"/api/v1/plugin-packages/{Uri.EscapeDataString(packageId)}/{Uri.EscapeDataString(packageVersion)}/content");
-            downloaded.StatusCode.Should().Be(HttpStatusCode.OK);
-            var downloadedBytes = await downloaded.Content.ReadAsByteArrayAsync();
-            downloadedBytes.Should().Equal(packageBytes);
-            downloaded.Headers.ETag!.Tag.Should().Be($"\"sha256-{Digest(packageBytes)}\"");
+        using var downloaded = await client.GetAsync(
+            $"/api/v1/plugin-packages/{Uri.EscapeDataString(packageId)}/{Uri.EscapeDataString(packageVersion)}/content");
+        downloaded.StatusCode.Should().Be(HttpStatusCode.OK);
+        var downloadedBytes = await downloaded.Content.ReadAsByteArrayAsync();
+        downloadedBytes.Should().Equal(packageBytes);
+        downloaded.Headers.ETag!.Tag.Should().Be($"\"sha256-{Digest(packageBytes)}\"");
     }
 
     private HttpClient CreateAuthenticatedClient(string userId, string roleName, string environment)
