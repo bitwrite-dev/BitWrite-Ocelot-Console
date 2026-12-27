@@ -384,7 +384,7 @@ function PluginConfigurationDrawer({ item, entry, configuration, revision, confi
         />}
       </div>
     </aside>
-  </div>
+  </div>, document.body)
 }
 
 function RegistrationCard({ item, configurationEntry, confirming, confirmingReplace, busy, onConfigure, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister }: {
