@@ -47,15 +47,15 @@ export function PluginRegistrationsPage() {
   const [groupFilter, setGroupFilter] = useState<RegistrationGroupFilter>('All')
 
   const registrations = useQuery({
-    queryKey: ['plugin-registrations'],
+    queryKey: ['plugin-registrations', environment],
     queryFn: ({ signal }) => getPluginRegistrations(1, 50, signal),
   })
   const catalog = useQuery({
-    queryKey: ['plugin-catalog', 'registration'],
+    queryKey: ['plugin-catalog', 'registration', environment],
     queryFn: ({ signal }) => getPluginCatalog({ page: 1, pageSize: 100, registered: false }, signal),
   })
   const packages = useQuery({
-    queryKey: ['plugin-packages'],
+    queryKey: ['plugin-packages', environment],
     queryFn: ({ signal }) => getPluginPackages(signal),
   })
 
@@ -96,6 +96,7 @@ export function PluginRegistrationsPage() {
   const replaceMutation = useMutation({
     mutationFn: replacePluginRegistration,
     onSuccess: async () => {
+      setConfirmingReplace(null)
       await client.invalidateQueries({ queryKey: ['plugin-registrations'] })
       await client.invalidateQueries({ queryKey: ['plugin-catalog'] })
     },
@@ -207,7 +208,7 @@ export function PluginRegistrationsPage() {
         : registrations.data?.plugins.length === 0 ? <div className="registration-empty registration-empty--registered">
           <div className="registration-empty-visual"><div className="registration-empty-ring"/><div className="registration-empty-icon"><Fingerprint size={30}/></div></div>
           <div className="registration-empty-copy"><span className="registration-eyebrow">A CLEAN SLATE</span><h3>No Plugin identities registered</h3><p>When you register a Plugin, its stable Control Plane identity and lifecycle metadata will appear here.</p></div>
-        </div> : <div className="registration-list">{registrations.data?.plugins.map(item => <RegistrationRow key={item.pluginId} item={item} confirming={confirming === item.pluginId} confirmingReplace={confirmingReplace === item.pluginId} busy={busy} onReplace={() => setConfirmingReplace(item.pluginId)} onConfirmReplace={() => { replaceMutation.mutate(item); setConfirmingReplace(null) }} onCancelReplace={() => setConfirmingReplace(null)} onConfirm={() => setConfirming(item.pluginId)} onCancel={() => setConfirming(null)} onUnregister={() => unregisterMutation.mutate(item)}/>)}</div>}
+        </div> : <div className="registration-card-grid registration-card-grid--registered">{registrations.data?.plugins.map(item => <RegistrationCard key={item.pluginId} item={item} confirming={confirming === item.pluginId} confirmingReplace={confirmingReplace === item.pluginId} busy={busy} onReplace={() => { setConfirming(null); setConfirmingReplace(item.pluginId) }} onConfirmReplace={() => replaceMutation.mutate(item)} onCancelReplace={() => setConfirmingReplace(null)} onConfirm={() => { setConfirmingReplace(null); setConfirming(item.pluginId) }} onCancel={() => setConfirming(null)} onUnregister={() => unregisterMutation.mutate(item)}/>)}</div>}
       {replaceMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(replaceMutation.error)}</div>}
       {unregisterMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(unregisterMutation.error)}</div>}
     </section>
@@ -288,7 +289,13 @@ function formatRegistrationDate(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? 'Not reported' : date.toLocaleString()
 }
 
-function RegistrationRow({ item, confirming, confirmingReplace, busy, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister }: {
+function catalogAvailabilityLabel(value: string | null | undefined): string {
+  if (!value) return 'Unknown'
+  const normalized = value.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ').trim()
+  return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Unknown'
+}
+
+function RegistrationCard({ item, confirming, confirmingReplace, busy, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister }: {
   item: PluginRegistration
   confirming: boolean
   confirmingReplace: boolean
@@ -301,45 +308,74 @@ function RegistrationRow({ item, confirming, confirmingReplace, busy, onReplace,
   onUnregister: () => void
 }) {
   const manifest = item.manifest
-  return <article className="registration-row">
-    <div className="registration-row-mainline">
-      <div className="registration-row-icon"><Package size={18}/></div>
-      <div className="registration-row-main">
-        <div className="registration-row-title"><strong>{manifest.name || item.pluginId}</strong><span className="registration-row-status"><i/> Registered</span></div>
-        <code>{item.pluginId}</code>
-        <small>{manifest.packageId || 'Package'} · v{manifest.version || '—'} · {groupLabel(manifest.group)}</small>
+  const group = groupLabel(manifest.group)
+  const groupIcon = group === 'Gateway' ? <Network size={18}/> : group === 'ServiceRoute' ? <Boxes size={18}/> : <Package size={18}/>
+  const availability = catalogAvailabilityLabel(item.catalogAvailability)
+
+  return <article className={`registration-plugin-card registration-plugin-card--registered registration-plugin-card--${group === 'Gateway' ? 'gateway' : 'service'}`}>
+    <div className="registration-plugin-card-topline"/>
+    <header className="registration-registered-header">
+      <div className="registration-registered-mark">{groupIcon}</div>
+      <div className="registration-registered-heading">
+        <span className="registration-plugin-group">{group} Plugin</span>
+        <h3 title={manifest.name || item.pluginId}>{manifest.name || item.pluginId}</h3>
+        <code title={item.pluginId}>{item.pluginId}</code>
       </div>
-      <div className="registration-row-actions">
-        {confirmingReplace ? <>
-          <span className="registration-row-confirm-label">Replace this registration?</span>
-          <button className="secondary-button" type="button" disabled={busy} onClick={onCancelReplace}>Cancel</button>
-          <button className="registration-row-replace-confirm" type="button" disabled={busy} onClick={onConfirmReplace}>Confirm replace</button>
-        </> : <button className="secondary-button" type="button" disabled={busy || confirming} onClick={onReplace}>Replace registration</button>}
-        {confirming ? <>
-          <button className="secondary-button" type="button" disabled={busy} onClick={onCancel}>Cancel</button>
-          <button className="danger-button" type="button" disabled={busy} onClick={onUnregister}>Confirm unregister</button>
-        </> : <button className="registration-row-unregister" type="button" aria-label={`Unregister ${item.pluginId}`} disabled={busy || confirmingReplace} onClick={onConfirm}><Trash2 size={14}/><span>Unregister</span></button>}
-      </div>
+      <span className="registration-registered-state"><i/> Registered</span>
+    </header>
+
+    {manifest.description && <p className="registration-registered-description">{manifest.description}</p>}
+
+    <div className="registration-registered-facts">
+      <div><span>PACKAGE</span><strong title={manifest.packageId || 'Not reported'}>{manifest.packageId || 'Not reported'}</strong></div>
+      <div><span>VERSION</span><strong>{manifest.version ? `v${manifest.version}` : 'Not reported'}</strong></div>
+      <div><span>CATALOG</span><strong title={availability}>{availability}</strong></div>
     </div>
-    {confirming && <div className="registration-row-warning" role="alert"><AlertCircle size={14}/> Unregistering removes this Control Plane identity. Existing references or retained snapshots may prevent the operation.</div>}
-    {confirmingReplace && <div className="registration-row-warning" role="status"><AlertCircle size={14}/> The registration metadata will be refreshed from the selected Catalog entry. This does not activate or publish the Plugin.</div>}
-    <details className="registration-row-details">
-      <summary>Registration details <span>Revision {item.registrationRevision}</span></summary>
-      <div className="registration-row-detail-grid">
-        <div><span>REGISTRATION INCARNATION</span><strong>{item.registrationIncarnation}</strong></div>
-        <div><span>REGISTRATION REVISION</span><strong>{item.registrationRevision}</strong></div>
-        <div><span>CATALOG AVAILABILITY</span><strong>{item.catalogAvailability || 'Unknown'}</strong></div>
-        <div><span>DEPRECATION</span><strong>{item.deprecated ? 'Deprecated' : 'Not deprecated'}</strong></div>
+
+    <div className="registration-registered-meta">
+      <span><Fingerprint size={13}/> Incarnation {item.registrationIncarnation}</span>
+      <span><Layers3 size={13}/> Revision {item.registrationRevision}</span>
+      {manifest.publisher && <span><BadgeCheck size={13}/> {manifest.publisher}</span>}
+    </div>
+
+    {(confirming || confirmingReplace) && <div className={`registration-registered-confirm ${confirming ? 'registration-registered-confirm--danger' : ''}`} role="alert">
+      <AlertCircle size={14}/>
+      <span>{confirming
+        ? 'Unregister removes this Control Plane identity. Retained references or snapshots may prevent the operation.'
+        : 'Replace refreshes the registration metadata from the current Catalog entry. It does not activate or publish the Plugin.'}</span>
+      <div>
+        <button type="button" className="registration-registered-cancel" disabled={busy} onClick={confirming ? onCancel : onCancelReplace}>Cancel</button>
+        <button type="button" className={confirming ? 'registration-registered-danger' : 'registration-registered-primary'} disabled={busy} onClick={confirming ? onUnregister : onConfirmReplace}>
+          {confirming ? 'Confirm unregister' : 'Confirm replace'}
+        </button>
+      </div>
+    </div>}
+
+    <footer className="registration-registered-footer">
+      <div className="registration-registered-integrity">
+        <span className="registration-registered-integrity-icon"><ShieldCheck size={14}/></span>
+        <span>{manifest.packageDigest ? shortDigest(manifest.packageDigest) : 'Package digest not reported'}</span>
+      </div>
+      <div className="registration-registered-actions">
+        <button type="button" className="registration-registered-secondary" disabled={busy || confirming || confirmingReplace} onClick={onReplace}>Replace</button>
+        <button type="button" className="registration-registered-unregister" disabled={busy || confirming || confirmingReplace} onClick={onConfirm}><Trash2 size={13}/> Unregister</button>
+      </div>
+    </footer>
+
+    <details className="registration-registered-details">
+      <summary>Registration details <span>View metadata</span></summary>
+      <div className="registration-registered-detail-grid">
         <div><span>REGISTERED</span><strong>{formatRegistrationDate(item.registeredAt)}</strong></div>
         <div><span>LAST UPDATED</span><strong>{formatRegistrationDate(item.updatedAt)}</strong></div>
         <div><span>MANIFEST VERSION</span><strong>{manifest.manifestVersion || 'Not declared'}</strong></div>
-        <div><span>PUBLISHER</span><strong>{manifest.publisher || 'Not declared'}</strong></div>
         <div><span>LICENSE</span><strong>{manifest.license || 'Not declared'}</strong></div>
+        <div><span>PUBLISHER</span><strong>{manifest.publisher || 'Not declared'}</strong></div>
+        <div><span>DEPRECATION</span><strong>{item.deprecated ? 'Deprecated' : 'Not deprecated'}</strong></div>
         <div><span>DOCUMENTATION</span><strong>{manifest.documentationUrl ? <a href={manifest.documentationUrl} target="_blank" rel="noreferrer">Open documentation</a> : 'Not declared'}</strong></div>
         <div><span>SOURCE REPOSITORY</span><strong>{manifest.sourceRepository ? <a href={manifest.sourceRepository} target="_blank" rel="noreferrer">Open repository</a> : 'Not declared'}</strong></div>
-        <div><span>PACKAGE DIGEST</span><strong className="registration-row-digest">{manifest.packageDigest || 'Not reported'}</strong></div>
+        <div><span>PACKAGE DIGEST</span><strong className="registration-registered-digest">{manifest.packageDigest || 'Not reported'}</strong></div>
       </div>
-      <p className="registration-row-detail-note">Registration is a Control Plane identity. Activation, configuration, runtime availability and publication are managed separately.</p>
+      <p>Registration represents the stable Control Plane identity only. Activation, configuration, runtime availability and publication are managed separately.</p>
     </details>
   </article>
 }
