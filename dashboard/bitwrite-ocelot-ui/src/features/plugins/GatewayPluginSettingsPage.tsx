@@ -65,14 +65,15 @@ function supportedForm(schema: JsonSchema): boolean {
   )
 }
 
-function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: {
+export function PluginConfigurationEditor({ entry, configuration, revision, onSaved, embedded = false }: {
   entry: PluginCatalogEntry
   configuration: string | null
   revision: number
   onSaved: () => void
+  embedded?: boolean
 }) {
   const pluginId = entry.pluginId || entry.manifest?.id || ''
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(embedded)
   const [editorMode, setEditorMode] = useState<'visual' | 'json'>('visual')
   const schemaQuery = useQuery({
     queryKey: ['plugin-configuration-schema', pluginId, 'Gateway'],
@@ -178,7 +179,7 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
 
   return (
     <article className={'settings-section plugin-config-editor' + (expanded ? ' is-expanded' : '')}>
-      <button
+      {!embedded && <button
         type="button"
         className="plugin-config-card-trigger"
         aria-expanded={expanded}
@@ -197,9 +198,9 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
           </span>
         </span>
         <ChevronDown className="plugin-config-card-chevron" size={17} />
-      </button>
+      </button>}
 
-      {expanded && (
+      {(expanded || embedded) && (
         <div className="plugin-config-editor-body" id={'plugin-config-body-' + pluginId}>
           {schemaQuery.isPending && <p className="plugin-config-loading">Loading configuration schema…</p>}
           {schemaQuery.isError && (
