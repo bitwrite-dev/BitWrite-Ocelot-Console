@@ -594,11 +594,19 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         public async ValueTask DisposeAsync()
         {
             var activeRuntime = Releases.Current?.Runtime;
+            var lastKnownGoodRuntime = Releases.LastKnownGood?.Runtime;
             if (activeRuntime is not null)
             {
                 await activeRuntime.DisposeAsync();
             }
-            else
+
+            if (lastKnownGoodRuntime is not null &&
+                !ReferenceEquals(lastKnownGoodRuntime, activeRuntime))
+            {
+                await lastKnownGoodRuntime.DisposeAsync();
+            }
+
+            if (activeRuntime is null && lastKnownGoodRuntime is null)
             {
                 await _runtime.DisposeAsync();
             }
