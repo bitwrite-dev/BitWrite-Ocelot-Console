@@ -130,7 +130,7 @@ public sealed class ConfigurationRevisionIntegrationTests : IDisposable
 
         (await RevisionAsync(context)).Should().Be(0);
 
-        profile.SetActivation(PluginActivationScope.Global, pluginId, PluginActivation.Enabled);
+        profile.SetActivation(PluginActivationScope.Gateway, pluginId, PluginActivation.Enabled);
         await profiles.UpdateAsync(profile);
         (await RevisionAsync(context)).Should().Be(1);
 

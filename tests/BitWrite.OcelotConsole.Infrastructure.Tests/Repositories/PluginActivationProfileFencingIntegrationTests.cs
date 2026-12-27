@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Exceptions;
@@ -54,6 +55,60 @@ public sealed class PluginActivationProfileFencingIntegrationTests : IAsyncLifet
             (RedisKey)$"{RedisKeyHelper.DistributedLock($"plugin-reference:{_pluginId}")}:fence",
         ]);
         _redis.Dispose();
+    }
+
+    [Fact]
+    public async Task LegacyGlobalActivationIsPromotedToGatewayAndNewWritesOmitGlobalBindings()
+    {
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        var legacyProfile = JsonSerializer.Serialize(new
+        {
+            globalBindings = new[]
+            {
+                new { pluginId = "plugin-a", activation = "Enabled" },
+                new { pluginId = "plugin-b", activation = "Disabled" },
+                new { pluginId = "plugin-c", activation = "Enabled" },
+                new { pluginId = "plugin-d", activation = "Disabled" },
+            },
+            gatewayBindings = new[]
+            {
+                new { pluginId = "plugin-a", activation = "Disabled" },
+                new { pluginId = "plugin-b", activation = "Inherit" },
+                new { pluginId = "plugin-d", activation = "Enabled" },
+                new { pluginId = "plugin-e", activation = "Inherit" },
+            },
+            gatewayPluginOrder = Array.Empty<string>(),
+            serviceRoutePluginOrder = Array.Empty<string>(),
+            isDraft = true,
+            createdAt = now,
+            updatedAt = now,
+            gatewayPluginConfigurations = new Dictionary<string, string>(),
+            revision = 1,
+        });
+
+        var key = RedisKeyHelper.PluginActivationProfile(_environment);
+        await _database.StringSetAsync(key, legacyProfile);
+
+        var profile = await _repository.GetAsync();
+
+        profile.Find(PluginActivationScope.Gateway, PluginId.From("plugin-a"))!
+            .Activation.Should().Be(PluginActivation.Disabled);
+        profile.Find(PluginActivationScope.Gateway, PluginId.From("plugin-b"))!
+            .Activation.Should().Be(PluginActivation.Disabled);
+        profile.Find(PluginActivationScope.Gateway, PluginId.From("plugin-c"))!
+            .Activation.Should().Be(PluginActivation.Enabled);
+        profile.Find(PluginActivationScope.Gateway, PluginId.From("plugin-d"))!
+            .Activation.Should().Be(PluginActivation.Enabled);
+        profile.Find(PluginActivationScope.Gateway, PluginId.From("plugin-e")).Should().BeNull();
+
+        (await _repository.TryUpdateAsync(profile, 1)).Should().BeTrue();
+
+        var savedJson = await _database.StringGetAsync(key);
+        using var saved = JsonDocument.Parse(savedJson.ToString());
+        saved.RootElement.TryGetProperty("globalBindings", out _).Should().BeFalse();
+        saved.RootElement.GetProperty("gatewayBindings").EnumerateArray()
+            .Select(binding => binding.GetProperty("activation").GetString())
+            .Should().OnlyContain(activation => activation == "Enabled" || activation == "Disabled");
     }
 
     [Fact]

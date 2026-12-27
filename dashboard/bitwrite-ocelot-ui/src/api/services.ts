@@ -82,6 +82,42 @@ export function getServiceRoutes(serviceId: string, signal?: AbortSignal) {
   })
 }
 
+export interface ServicePluginBinding {
+  pluginId: string
+  required: boolean
+  configuration: string | null
+  activation: string
+}
+
+export function getServicePluginBindings(serviceId: string, signal?: AbortSignal) {
+  return apiRequest<ServicePluginBinding[]>(
+    `/api/v1/services/${encodeURIComponent(serviceId)}/plugins`,
+    { signal, environmentScoped: true },
+  )
+}
+
+export function setServicePluginBinding(
+  serviceId: string,
+  pluginId: string,
+  binding: Omit<ServicePluginBinding, 'pluginId'>,
+) {
+  return apiRequest<ServicePluginBinding[]>(
+    `/api/v1/services/${encodeURIComponent(serviceId)}/plugins/${encodeURIComponent(pluginId)}`,
+    {
+      method: 'PUT',
+      environmentScoped: true,
+      body: JSON.stringify(binding),
+    },
+  )
+}
+
+export function removeServicePluginBinding(serviceId: string, pluginId: string) {
+  return apiRequest<ServicePluginBinding[]>(
+    `/api/v1/services/${encodeURIComponent(serviceId)}/plugins/${encodeURIComponent(pluginId)}`,
+    { method: 'DELETE', environmentScoped: true },
+  )
+}
+
 export function createService(request: CreateServiceRequest) {
   return apiRequest<ServiceRecord>('/api/v1/services', {
     method: 'POST',

@@ -540,8 +540,8 @@ The merged implementation introduced a composite Plugin-plus-secondary identifie
 **Final decisions:**
 
 1. Plugin is the only independent unit of installation, configuration, activation, validation, Snapshot inclusion, and execution.
-2. Gateway Plugins are configured in Gateway settings and use the `Global → Gateway` activation hierarchy; they do not participate in Service/Route inheritance.
-3. ServiceRoute Plugins can be configured at Service or Route scope and use the `Global → Gateway → Service → Route` activation hierarchy. At each non-root scope, `Inherit`, `Enabled`, or `Disabled` applies; the nearest explicit state wins.
+2. Gateway Plugins are activated only at the Environment-wide Gateway root; they do not participate in Service/Route inheritance.
+3. ServiceRoute Plugins use the `Gateway → Service → Route` activation hierarchy. Gateway is the root and accepts only `Enabled` or `Disabled`; Service and Route accept `Inherit`, `Enabled`, or `Disabled`. The nearest explicit state wins.
 4. For the same Plugin, Route configuration fully replaces Service configuration. Configuration source and activation state remain independent; configuration is validated when saved even if the Plugin is disabled.
 5. Plugin developers define ordering among their own internal Middleware/components. Administrators define cross-Plugin order in the Dashboard. The Control Plane validates declared Manifest `Provides` / `Requires` metadata and the selected order; Runtime executes the published plan.
 6. `Provides` / `Requires` are descriptive Plugin Manifest metadata, not separately managed entities and not a mandate for a general dependency graph. They must not refer to specific Plugin IDs.
@@ -569,8 +569,8 @@ The merged implementation introduced a composite Plugin-plus-secondary identifie
 1. One immutable Gateway-level plan contains an ordered Gateway Plugin list and a `Route.Key`-keyed map of independent, fully materialized ServiceRoute Plugin plans.
 2. Gateway and ServiceRoute are independent execution sections.
 3. Gateway Plugin ordering and ServiceRoute Plugin ordering are independent; no cross-group total order is implied.
-4. Gateway Plugin activation hierarchy: `Global → Gateway`.
-5. ServiceRoute Plugin activation hierarchy: `Global → Gateway → Service → Route`.
+4. Gateway Plugin activation is defined only at the Environment-wide Gateway root.
+5. ServiceRoute Plugin activation hierarchy: `Gateway → Service → Route`.
 6. One administrator-defined ServiceRoute order is maintained at Control Plane level and applied to every Route's active subset.
 7. Runtime Route identity uses the existing required, non-null, unique `Route.Key`. `Route.Id` remains the internal BitWrite identity; Ocelot `FileRoute.Key` receives the existing Route.Key directly.
 8. Activation and Configuration are resolved independently. Route Configuration fully replaces Service Configuration; no field-level merge. Configuration is validated when saved even if inactive.
@@ -584,7 +584,7 @@ The merged implementation introduced a composite Plugin-plus-secondary identifie
 
 **Scope:**
 
-- Define scope-aware activation bindings and effective activation resolution for both Plugin groups. Reject unsupported group/scope combinations. Global is a BitWrite activation scope, not Ocelot's `GlobalConfiguration` contribution target.
+- Define activation bindings and effective activation resolution for the Gateway root and the Service/Route descendants. Gateway is not a per-Node scope and is unrelated to Ocelot's `GlobalConfiguration` contribution target.
 - Keep permitted Configuration locations consistent with the Architecture: Gateway Plugin Configuration in Gateway settings; ServiceRoute Plugin Configuration at Service or Route. Do not infer new Configuration scopes from activation scopes.
 - Resolve effective Configuration independently from activation, including full Route-over-Service replacement and existing schema/default/`None`/`Optional`/`Required` rules. A present empty object (`{}`) is distinct from absent Configuration.
 - Define independent administrator ordering: Gateway Plugin order in Gateway settings; one shared ServiceRoute order in Control Plane settings. Filter the shared order to each Route's active Plugin set while preserving relative order.
@@ -632,13 +632,13 @@ The merged implementation introduced a composite Plugin-plus-secondary identifie
 **Projects:** Domain, Application, Infrastructure, API backend, and tests.
 
 - Add Activation values `Inherit`, `Enabled`, and `Disabled` and persistence for the approved scopes.
-- Implement `Global → Gateway` for Gateway Plugins and `Global → Gateway → Service → Route` for ServiceRoute Plugins.
-- No explicit Global activation resolves to Disabled; `Inherit` at Global is invalid; nearest explicit value wins.
+- Implement Gateway-root activation for Gateway Plugins and `Gateway → Service → Route` for ServiceRoute Plugins.
+- No explicit Gateway binding resolves to Disabled; `Inherit` at Gateway is invalid; Service/Route inherit from the nearest explicit parent decision.
 - Add ServiceRoute Plugin bindings to Service and retain Route bindings. Reject Gateway Plugin use at Service/Route and other unsupported group/scope combinations.
 - Preserve `PluginBinding.Required` as reference-availability semantics; do not conflate it with Activation or ConfigurationRequirement. Replace legacy Plugin `IsEnabled` as the competing Activation source.
 - Persist the two independent administrator order lists in their approved owners (Gateway order in Gateway settings and shared ServiceRoute order in Control Plane settings); execution validation is completed in Task 5.
 
-**Acceptance:** Both hierarchies, absent Global default Disabled, root Inherit rejection, nearest-explicit behavior, Route re-enable after Service disable, Gateway Plugin exclusion from Service/Route, and independent Required/Optional behavior are tested.
+**Acceptance:** Gateway-root default Disabled, Gateway root Inherit rejection, nearest-explicit Service/Route behavior, Route re-enable after Service disable, Gateway Plugin exclusion from Service/Route, and independent Required/Optional behavior are tested.
 
 ### Task 4 — Implement Effective Configuration Resolution
 

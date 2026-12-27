@@ -79,8 +79,7 @@ These consumers keep their existing behavior. Only Plugin-reference coordination
 | R1 | Plugin registration create | `RegisterPluginCommandHandler` | `RedisPluginRepository.AddAsync` / `CreatePluginScript` | `ocelot:plugin:{id}`, `ocelot:index:plugins`, config revision | Registration CAS only |
 | R2 | Registration metadata replace | `ReplacePluginRegistrationCommandHandler` | `RedisPluginRepository.TryUpdateAsync` | registration hash, config revision | Revision CAS |
 | R3 | Registration unregister | `UnregisterPluginCommandHandler` | `RedisPluginRepository.TryDeleteAsync` | registration hash, index, config revision | Revision CAS; reference scan is not coordinated |
-| R4 | Global Activation | `PluginSettingsCommandHandler` | `PluginActivationProfileRepository.TryUpdateAsync` | `ocelot:plugin-activation:{env}`, config revision | Profile revision CAS |
-| R5 | Gateway Activation | same | same | same | same |
+| R4 | Gateway-root Activation | `PluginSettingsCommandHandler` | `PluginActivationProfileRepository.TryUpdateFencedAsync` | `ocelot:plugin-activation:{env}`, config revision | Plugin fencing + profile revision CAS |
 | R6 | Gateway Plugin configuration | same | same | same | same |
 | R7 | Gateway Plugin order | same | same | same | same |
 | R8 | ServiceRoute order | same | same | same | same |

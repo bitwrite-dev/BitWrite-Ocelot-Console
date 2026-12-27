@@ -109,7 +109,7 @@ public class PluginExecutionConfigurationCaptureProviderTests
                 new PluginBinding(pluginId, Required: false, Configuration: """{"limit":5}""", Activation: PluginActivation.Disabled),
             ]);
         var profile = PluginActivationProfile.Create();
-        profile.SetActivation(PluginActivationScope.Global, pluginId, PluginActivation.Enabled);
+        profile.SetActivation(PluginActivationScope.Gateway, pluginId, PluginActivation.Enabled);
         profile.SetGatewayPluginOrder([pluginId]);
         profile.SetServiceRoutePluginOrder([pluginId]);
 

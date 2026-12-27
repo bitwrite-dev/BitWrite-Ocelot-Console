@@ -47,6 +47,16 @@ public class PluginSettingsHttpContractTests : IClassFixture<WebApplicationFacto
         var etag = get.Headers.ETag!.Tag;
         var revision = long.Parse(etag.Trim('"')["rev-".Length..]);
 
+        using (var settings = JsonDocument.Parse(await get.Content.ReadAsStringAsync()))
+        {
+            settings.RootElement.TryGetProperty("globalActivation", out _).Should().BeFalse();
+        }
+
+        var retiredGlobalEndpoint = await client.PutAsJsonAsync(
+            "/api/v1/plugin-settings/activation/global/plugin-a",
+            new { activation = "Enabled" });
+        retiredGlobalEndpoint.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
         var missing = await client.PutAsJsonAsync(
             "/api/v1/plugin-settings/order/gateway",
             new { pluginIds = Array.Empty<string>() });

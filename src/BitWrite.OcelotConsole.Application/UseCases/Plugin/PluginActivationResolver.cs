@@ -10,8 +10,8 @@ namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
 /// hierarchy.
 /// </summary>
 /// <remarks>
-/// The hierarchy is <c>Global → Gateway</c> for Gateway Plugins and
-/// <c>Global → Gateway → Service → Route</c> for ServiceRoute Plugins. The
+/// The hierarchy is <c>Gateway</c> for Gateway Plugins and
+/// <c>Gateway → Service → Route</c> for ServiceRoute Plugins. The
 /// nearest explicit state wins; installation, the Plugin aggregate's
 /// <c>IsEnabled</c> flag, and package availability never activate a Plugin.
 /// Activation is resolved independently of Configuration and of reference
@@ -25,7 +25,6 @@ public static class PluginActivationResolver
     public static bool IsScopeSupported(PluginGroup group, PluginActivationScope scope) =>
         scope switch
         {
-            PluginActivationScope.Global => true,
             PluginActivationScope.Gateway => true,
             PluginActivationScope.Service => group == PluginGroup.ServiceRoute,
             PluginActivationScope.Route => group == PluginGroup.ServiceRoute,
@@ -50,7 +49,7 @@ public static class PluginActivationResolver
     /// </summary>
     /// <param name="group">The Plugin group.</param>
     /// <param name="pluginId">The Plugin identity.</param>
-    /// <param name="profile">The Global/Gateway activation profile.</param>
+    /// <param name="profile">The Environment-wide Gateway activation profile.</param>
     /// <param name="serviceBindings">The Service bindings, when a Service applies.</param>
     /// <param name="routeBindings">The Route bindings, when a Route applies.</param>
     /// <returns>
@@ -83,18 +82,7 @@ public static class PluginActivationResolver
         }
 
         var gateway = profile.Find(PluginActivationScope.Gateway, pluginId);
-        if (gateway is not null && gateway.Activation != PluginActivation.Inherit)
-        {
-            return gateway.Activation;
-        }
-
-        var global = profile.Find(PluginActivationScope.Global, pluginId);
-        if (global is not null && global.Activation != PluginActivation.Inherit)
-        {
-            return global.Activation;
-        }
-
-        return PluginActivation.Disabled;
+        return gateway?.Activation ?? PluginActivation.Disabled;
     }
 
     private static PluginBinding? Find(

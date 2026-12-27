@@ -348,16 +348,16 @@ Configuration قابل اعمال بر آن‌ها را تعریف می‌کند
 
 ### 5.1 سلسله‌مراتب Activation
 
-مدل Activation چهار Scope دارد: `Global`، `Gateway`، `Service` و `Route`.
+Scopeهای Activation عبارت‌اند از `Gateway`، `Service` و `Route`.
 زنجیره قابل اعمال به گروه Plugin بستگی دارد:
 
-- **Gateway Plugins:** `Global → Gateway`
-- **ServiceRoute Plugins:** `Global → Gateway → Service → Route`
+- **Gateway Plugins:** فقط `Gateway`
+- **ServiceRoute Plugins:** `Gateway → Service → Route`
 
-`Global` ریشه سلسله‌مراتب Activation است. `Gateway` Scope تنظیمات مطلوب
-و مشترک Gateway در سطح Environment است، نه هویت یک Node مستقل. هر Node اجراشونده
-رکورد Gateway و GatewayId پایدار خودش را دارد؛ بااین‌حال Activation مطلوب
-در سطح Node قابل Override مستقل نیست.
+`Gateway` ریشه سلسله‌مراتب Activation و محل تصمیم مطلوب مشترک در سطح
+Environment است، نه هویت یک Node مستقل. هر Node اجراشونده رکورد Gateway و
+GatewayId پایدار خودش را دارد؛ بااین‌حال تمام Nodeهای همان Environment از
+وضعیت Activation مطلوب یکسانی استفاده می‌کنند.
 
 وضعیت Activation در هر Scope یکی از موارد زیر است:
 
@@ -367,16 +367,18 @@ Configuration قابل اعمال بر آن‌ها را تعریف می‌کند
 - `Disabled`: Plugin در این Scope غیرفعال است.
 
 نزدیک‌ترین وضعیت صریح در زنجیره قابل اعمال، وضعیت مؤثر را تعیین می‌کند.
-در Scope ریشه `Global` والد وجود ندارد؛ بنابراین `Inherit` در این سطح
-معتبر نیست. اگر برای Plugin هیچ Activation صریحی در Global ثبت نشده باشد،
+در Scope ریشه `Gateway` والد وجود ندارد؛ بنابراین `Inherit` در این سطح
+معتبر نیست. اگر برای Plugin هیچ Binding فعالی در Gateway ثبت نشده باشد،
 وضعیت مؤثر `Disabled` است؛ نصب Plugin به‌تنهایی آن را فعال نمی‌کند.
-Scope محدودتر می‌تواند Plugin غیرفعال‌شده در Scope بالاتر را صریحاً فعال
-کند.
+Scopeهای Service و Route می‌توانند وضعیت تصمیم‌گیری‌شده در سطح والد را
+Override کنند.
 
-Gateway Plugin فقط می‌تواند در Scopeهای Global و Gateway دارای Binding
-فعال‌سازی باشد. ServiceRoute Plugin می‌تواند در Scopeهای Global، Gateway،
-Service و Route دارای Binding باشد. Binding در Scope نامعتبر برای گروه
-Plugin باید رد شود.
+Gateway Plugin فقط در Scope مربوط به Gateway دارای Binding فعال‌سازی
+می‌شود. ServiceRoute Plugin می‌تواند در Scopeهای Gateway، Service و Route
+دارای Binding باشد. Binding در Scope نامعتبر برای گروه Plugin باید رد شود.
+
+**مرز اصطلاحات:** `Gateway` ریشه Activation در BitWrite است؛ این مفهوم
+نه هویت یک Gateway Node مستقل است و نه همان `GlobalConfiguration` در Ocelot.
 
 **تفکیک اصطلاحات:** `Global` یک Scope فعال‌سازی Plugin در BitWrite است.
 این مفهوم با `GlobalConfiguration` در Ocelot یکسان نیست. `GlobalConfiguration`
@@ -433,8 +435,8 @@ Gateway نیازمند تصمیم صریح جداگانه است و نباید �
 ### 5.5 Gateway Plugins
 
 Configuration مربوط به Gateway Plugin فقط در منبع تنظیمات مشترک Gateway در
-سطح Environment انجام می‌شود. Activation آن از زنجیره `Global → Gateway`
-پیروی می‌کند و برای تمام Nodeهای همان Environment یکسان است؛ اما هرگز وارد
+سطح Environment انجام می‌شود. Activation آن فقط در ریشه Gateway تعیین
+می‌شود و برای تمام Nodeهای همان Environment یکسان است؛ اما هرگز وارد
 ارث‌بری Service یا Route نمی‌شود.
 
 ------------------------------------------------------------------------
@@ -1244,12 +1246,11 @@ Package قابل حذف است.
 
   محل تنظیم Service/Route Plugin      تنظیمات Service یا Route
 
-  سلسله‌مراتب Activation در Gateway    `Global → Gateway`؛ نزدیک‌ترین
-                                      وضعیت صریح تعیین‌کننده است
+  Activation در Gateway                 ریشه Gateway؛ در نبود Binding صریح
+                                      وضعیت پیش‌فرض Disabled است
 
-  سلسله‌مراتب Activation در ServiceRoute  `Global → Gateway → Service →
-                                      Route`؛ نزدیک‌ترین وضعیت صریح
-                                      تعیین‌کننده است
+  سلسله‌مراتب Activation در ServiceRoute  `Gateway → Service → Route`؛
+                                      نزدیک‌ترین وضعیت صریح تعیین‌کننده است
 
   Configuration در ServiceRoute       در نبود Configuration محلی Route،
                                       از Configuration سطح Service استفاده می‌شود
@@ -1462,8 +1463,9 @@ Plugin خود را تعیین می‌کند؛ مدیر سیستم ترتیب ب�
 ناشناخته؛ حذف Pluginهای شناخته‌شده اما غیرفعال از Plan مؤثر؛ وجود دقیقاً یک
 فراهم‌کننده فعال و واجد شرایط برای هر Fact موردنیاز در هر Plan مستقل؛ شکست
 اعتبارسنجی در صورت نبود یا تعدد فراهم‌کننده؛ اجرای فراهم‌کننده پیش از
-مصرف‌کننده؛ سلسله‌مراتب Activation برابر `Global → Gateway` و
-`Global → Gateway → Service → Route`؛ استفاده از `Route.Key` موجود؛ و
+مصرف‌کننده؛ Activation برای Gateway Plugin فقط در ریشه Gateway و برای
+ServiceRoute Plugin در زنجیره `Gateway → Service → Route`؛ استفاده از
+`Route.Key` موجود؛ و
 تعریف قرارداد Immutable و Versioned در `Gateway.Abstractions`.
 
 ### 13.5 اعمال Snapshot

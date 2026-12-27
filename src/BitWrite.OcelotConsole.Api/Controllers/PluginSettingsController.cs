@@ -74,42 +74,6 @@ public sealed class PluginSettingsController : BaseApiController
         }
     }
 
-    [HttpPut("activation/global/{pluginId}")]
-    [Authorize(Policy = "perm:plugins.manage")]
-    public async Task<ActionResult<PluginSettingsResponse>> SetGlobalActivation(
-        string pluginId,
-        ActivationRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (!TryReadExpectedRevision(out var revision, out var error))
-            return error;
-
-        try
-        {
-            var result = await _commands.HandleAsync(
-                new SetPluginActivationCommand(
-                    PluginActivationScope.Global,
-                    PluginId.From(pluginId),
-                    ParseActivation(request.Activation),
-                    revision,
-                    User.Identity?.Name ?? "system"),
-                cancellationToken);
-            SetEtag(result.Revision);
-            return HandleResult(result);
-        }
-        catch (Exception exception)
-        {
-            return HandleError(exception);
-        }
-    }
-
-    [HttpDelete("activation/global/{pluginId}")]
-    [Authorize(Policy = "perm:plugins.manage")]
-    public Task<ActionResult<PluginSettingsResponse>> RemoveGlobalActivation(
-        string pluginId,
-        CancellationToken cancellationToken) =>
-        RemoveActivation(PluginActivationScope.Global, pluginId, cancellationToken);
-
     [HttpPut("activation/gateway/{pluginId}")]
     [Authorize(Policy = "perm:plugins.manage")]
     public async Task<ActionResult<PluginSettingsResponse>> SetGatewayActivation(

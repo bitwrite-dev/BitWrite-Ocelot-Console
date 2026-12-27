@@ -22,10 +22,14 @@ public class PluginActivationResolverTests
     }
 
     [Fact]
-    public void Resolve_GatewayPlugin_UsesGlobalThenGateway()
+    public void Resolve_GatewayPlugin_UsesGatewayRootActivation()
     {
         var profile = PluginActivationProfile.Create();
-        profile.SetActivation(PluginActivationScope.Global, Plugin, PluginActivation.Enabled);
+
+        PluginActivationResolver.Resolve(PluginGroup.Gateway, Plugin, profile)
+            .Should().Be(PluginActivation.Disabled);
+
+        profile.SetActivation(PluginActivationScope.Gateway, Plugin, PluginActivation.Enabled);
 
         PluginActivationResolver.Resolve(PluginGroup.Gateway, Plugin, profile)
             .Should().Be(PluginActivation.Enabled);
@@ -114,10 +118,10 @@ public class PluginActivationResolverTests
     }
 
     [Fact]
-    public void Resolve_ServiceRoutePlugin_AllInheritFallsBackToGlobal()
+    public void Resolve_ServiceRoutePlugin_AllInheritFallsBackToGateway()
     {
         var profile = PluginActivationProfile.Create();
-        profile.SetActivation(PluginActivationScope.Global, Plugin, PluginActivation.Enabled);
+        profile.SetActivation(PluginActivationScope.Gateway, Plugin, PluginActivation.Enabled);
 
         var result = PluginActivationResolver.Resolve(
             PluginGroup.ServiceRoute,
@@ -144,7 +148,6 @@ public class PluginActivationResolverTests
     [Fact]
     public void IsScopeSupported_EnforcesGroupRestrictions()
     {
-        PluginActivationResolver.IsScopeSupported(PluginGroup.Gateway, PluginActivationScope.Global).Should().BeTrue();
         PluginActivationResolver.IsScopeSupported(PluginGroup.Gateway, PluginActivationScope.Gateway).Should().BeTrue();
         PluginActivationResolver.IsScopeSupported(PluginGroup.Gateway, PluginActivationScope.Service).Should().BeFalse();
         PluginActivationResolver.IsScopeSupported(PluginGroup.Gateway, PluginActivationScope.Route).Should().BeFalse();

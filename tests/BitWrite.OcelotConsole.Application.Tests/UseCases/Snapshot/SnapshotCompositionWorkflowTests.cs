@@ -411,7 +411,7 @@ public class SnapshotCompositionWorkflowTests
         var domainPluginId = DomainPluginId.From("plugin-a");
 
         var profile = PluginActivationProfile.Create();
-        profile.SetActivation(PluginActivationScope.Global, domainPluginId, PluginActivation.Enabled);
+        profile.SetActivation(PluginActivationScope.Gateway, domainPluginId, PluginActivation.Enabled);
         profile.SetServiceRoutePluginOrder(order ?? [domainPluginId]);
 
         var plugins = new List<CapturedPlugin> { Plugin("plugin-a", activation: PluginActivation.Enabled) };

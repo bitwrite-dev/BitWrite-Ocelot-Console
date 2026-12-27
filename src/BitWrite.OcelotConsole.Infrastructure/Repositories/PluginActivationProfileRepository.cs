@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Exceptions;
@@ -130,9 +131,26 @@ public class RedisPluginActivationProfileRepository :
             return PluginActivationProfile.Create();
         }
 
+        var gatewayBindings = ToBindings(document.GatewayBindings)
+            .Where(binding => binding.Activation != PluginActivation.Inherit)
+            .ToDictionary(binding => binding.PluginId.Value, StringComparer.Ordinal);
+
+        // Older profiles stored the root decision separately as GlobalBindings.
+        // Preserve the effective pre-change behavior by moving that decision to
+        // Gateway only when no explicit Gateway decision was saved. A legacy
+        // Gateway Inherit is treated as an absent binding because Gateway is now
+        // the root scope and cannot inherit.
+        foreach (var legacyGlobal in ToBindings(document.LegacyGlobalBindings))
+        {
+            if (!gatewayBindings.ContainsKey(legacyGlobal.PluginId.Value) &&
+                legacyGlobal.Activation != PluginActivation.Inherit)
+            {
+                gatewayBindings[legacyGlobal.PluginId.Value] = legacyGlobal;
+            }
+        }
+
         return PluginActivationProfile.Reconstitute(
-            ToBindings(document.GlobalBindings),
-            ToBindings(document.GatewayBindings),
+            gatewayBindings.Values,
             ToPluginIds(document.GatewayPluginOrder),
             ToPluginIds(document.ServiceRoutePluginOrder),
             document.IsDraft,
@@ -341,9 +359,6 @@ public class RedisPluginActivationProfileRepository :
     private static ActivationProfileDocument ToDocument(PluginActivationProfile profile)
     {
         return new ActivationProfileDocument(
-            profile.GlobalBindings
-                .Select(binding => new ActivationBindingDocument(binding.PluginId.Value, binding.Activation.ToString()))
-                .ToList(),
             profile.GatewayBindings
                 .Select(binding => new ActivationBindingDocument(binding.PluginId.Value, binding.Activation.ToString()))
                 .ToList(),
@@ -376,7 +391,6 @@ public class RedisPluginActivationProfileRepository :
     private sealed record ActivationBindingDocument(string? PluginId, string? Activation);
 
     private sealed record ActivationProfileDocument(
-        List<ActivationBindingDocument>? GlobalBindings,
         List<ActivationBindingDocument>? GatewayBindings,
         List<string>? GatewayPluginOrder,
         List<string>? ServiceRoutePluginOrder,
@@ -384,5 +398,10 @@ public class RedisPluginActivationProfileRepository :
         string CreatedAt,
         string UpdatedAt,
         Dictionary<string, string>? GatewayPluginConfigurations = null,
-        long Revision = 0);
+        long Revision = 0)
+    {
+        [JsonPropertyName("globalBindings")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ActivationBindingDocument>? LegacyGlobalBindings { get; init; }
+    }
 }

@@ -4,11 +4,12 @@ import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle, ArrowLeft, Check, Clock3, Edit3,
-  GitBranch, RefreshCw, Server, Trash2, X,
+  GitBranch, RefreshCw, Server, ShieldCheck, Trash2, X,
 } from 'lucide-react'
 
-import { deleteService, getService, getServiceRoutes, updateService } from '../../api/services'
+import { deleteService, getService, getServicePluginBindings, getServiceRoutes, removeServicePluginBinding, setServicePluginBinding, updateService } from '../../api/services'
 import type { CreateServiceRequest, ServiceEndpointRequest } from '../../api/services'
+import { getAllPluginRegistrations, getPluginSettings } from '../../api/plugins'
 import { environmentQueryKeys } from '../../api/query-keys'
 import { useEnvironment } from '../../app/environment-context'
 
@@ -115,6 +116,23 @@ export function ServiceDetailPage() {
     enabled: Boolean(environment && serviceId && serviceQuery.data),
   })
 
+  const servicePluginBindingsKey = ['environment', environment, 'services', 'plugins', serviceId]
+  const servicePluginBindingsQuery = useQuery({
+    queryKey: servicePluginBindingsKey,
+    queryFn: ({ signal }) => getServicePluginBindings(serviceId, signal),
+    enabled: Boolean(environment && serviceId && serviceQuery.data),
+  })
+  const pluginRegistrationsQuery = useQuery({
+    queryKey: ['plugin-registrations', environment, 'all', 100],
+    queryFn: ({ signal }) => getAllPluginRegistrations(signal),
+    enabled: Boolean(environment),
+  })
+  const pluginSettingsQuery = useQuery({
+    queryKey: ['plugin-settings', environment],
+    queryFn: ({ signal }) => getPluginSettings(signal),
+    enabled: Boolean(environment),
+  })
+
   const updateMutation = useMutation({
     mutationFn: (request: { name: string; description: string; downstreamTargets: ServiceEndpointRequest[] }) => updateService(serviceId, request),
     onSuccess: async () => {
@@ -129,6 +147,35 @@ export function ServiceDetailPage() {
       }
     },
     onError: error => setMutationError(error instanceof Error ? error.message : 'Service update failed.'),
+  })
+
+  const serviceActivationMutation = useMutation({
+    mutationFn: ({ pluginId, activation }: { pluginId: string; activation: string }) => {
+      const current = servicePluginBindingsQuery.data?.find(binding => binding.pluginId === pluginId)
+      if (activation === 'NotBound') {
+        return current
+          ? removeServicePluginBinding(serviceId, pluginId)
+          : Promise.resolve(servicePluginBindingsQuery.data ?? [])
+      }
+      return setServicePluginBinding(serviceId, pluginId, {
+        required: current?.required ?? true,
+        configuration: current?.configuration ?? null,
+        activation,
+      })
+    },
+    onSuccess: async bindings => {
+      queryClient.setQueryData(servicePluginBindingsKey, bindings)
+      if (environment) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment) }),
+          queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment, 'detail', serviceId) }),
+          queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }),
+        ])
+      }
+    },
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: servicePluginBindingsKey })
+    },
   })
   const deleteMutation = useMutation({
     mutationFn: () => deleteService(serviceId),
@@ -166,6 +213,76 @@ export function ServiceDetailPage() {
         <div className="service-detail-section-title"><div><span className="eyebrow">DOWNSTREAM TARGETS</span><h2>Endpoint pool</h2></div><span className="service-detail-source">{service.downstreamTargets.length} configured</span></div>
         <section className="service-detail-panel">
           {service.downstreamTargets.length ? <div className="service-endpoint-table-scroll"><table className="service-endpoint-table"><thead><tr><th>Host</th><th>Port</th><th>Weight</th><th>State</th></tr></thead><tbody>{service.downstreamTargets.map(endpoint => <tr key={`${endpoint.host}:${endpoint.port}`}><td><code>{endpoint.host}</code></td><td className="font-mono">{endpoint.port}</td><td className="font-mono">{endpoint.weight}</td><td><span className={`service-endpoint-status ${endpoint.isActive ? 'is-active' : 'is-inactive'}`}><i />{endpoint.isActive ? 'Active' : 'Inactive'}</span></td></tr>)}</tbody></table></div> : <div className="service-detail-empty"><Server size={18} /><span>No downstream endpoints are configured for this Service.</span></div>}
+        </section>
+
+
+        <div className="service-detail-section-title"><div><span className="eyebrow">PLUGIN ACTIVATION</span><h2>ServiceRoute Plugins</h2></div><span className="service-detail-source">{pluginRegistrationsQuery.data?.plugins.filter(plugin => String(plugin.manifest.group ?? '').toLowerCase().replaceAll(' ', '').replaceAll('_', '').replaceAll('-', '') === '2' || String(plugin.manifest.group ?? '').toLowerCase().replaceAll(' ', '').replaceAll('_', '').replaceAll('-', '') === 'serviceroute').length ?? '—'} registered</span></div>
+        <section className="service-detail-panel service-plugin-activation-panel">
+          <div className="service-plugin-activation-intro">
+            <ShieldCheck size={17} />
+            <p>Set the Service-scope decision for registered ServiceRoute Plugins. Inherit uses the Gateway or Global decision; a Route can override this Service setting. Existing Required and Configuration values are preserved.</p>
+          </div>
+          {servicePluginBindingsQuery.isPending || pluginRegistrationsQuery.isPending || pluginSettingsQuery.isPending ? (
+            <div className="service-detail-loading service-detail-loading--compact"><span className="gateway-loader" />Loading Service Plugin activation…</div>
+          ) : servicePluginBindingsQuery.isError || pluginRegistrationsQuery.isError || pluginSettingsQuery.isError ? (
+            <DetailState title="Plugin activation could not be loaded" message="The Service Plugin bindings or Environment activation profile are unavailable." retry={() => { void servicePluginBindingsQuery.refetch(); void pluginRegistrationsQuery.refetch(); void pluginSettingsQuery.refetch() }} />
+          ) : (() => {
+            const registered = (pluginRegistrationsQuery.data?.plugins ?? []).filter(plugin => {
+              const group = String(plugin.manifest.group ?? '').toLowerCase().replaceAll(' ', '').replaceAll('_', '').replaceAll('-', '')
+              return group === '2' || group === 'serviceroute'
+            })
+            const bindings = servicePluginBindingsQuery.data ?? []
+            const registeredIds = new Set(registered.map(plugin => plugin.pluginId))
+            const unregisteredBindings = bindings.filter(binding => !registeredIds.has(binding.pluginId))
+            if (registered.length === 0 && unregisteredBindings.length === 0) {
+              return <div className="service-detail-empty"><GitBranch size={18} /><span>No registered ServiceRoute Plugins are available for this Service.</span></div>
+            }
+            return <div className="service-plugin-activation-list">
+              {registered.map(plugin => {
+                const binding = bindings.find(item => item.pluginId === plugin.pluginId)
+                const local = binding?.activation ?? 'NotBound'
+                const global = pluginSettingsQuery.data?.globalActivation.find(item => item.pluginId === plugin.pluginId)?.activation ?? 'Disabled'
+                const gateway = pluginSettingsQuery.data?.gatewayActivation.find(item => item.pluginId === plugin.pluginId)?.activation ?? 'Inherit'
+                const effective = !binding ? 'Not bound' : local !== 'Inherit' ? local : gateway !== 'Inherit' ? gateway : global
+                return <div className="service-plugin-activation-row" key={plugin.pluginId}>
+                  <div className="service-plugin-activation-identity">
+                    <strong>{plugin.manifest.name || plugin.pluginId}</strong>
+                    <code>{plugin.pluginId}</code>
+                  </div>
+                  <div className="service-plugin-activation-effective">
+                    <span>{binding ? 'Effective on this Service' : 'Service binding'}</span>
+                    <strong className={!binding ? 'is-unbound' : effective === 'Enabled' ? 'is-enabled' : 'is-disabled'}>{effective}</strong>
+                  </div>
+                  <label className="service-plugin-activation-control">
+                    <span>{binding ? 'Service override' : 'Add Service binding'}</span>
+                    <select value={local} disabled={serviceActivationMutation.isPending} onChange={event => serviceActivationMutation.mutate({ pluginId: plugin.pluginId, activation: event.target.value })}>
+                      {!binding && <option value="NotBound">Not bound</option>}
+                      {binding && <option value="NotBound">Remove binding</option>}
+                      <option value="Inherit">Inherit</option><option value="Enabled">Enabled</option><option value="Disabled">Disabled</option>
+                    </select>
+                  </label>
+                </div>
+              })}
+              {unregisteredBindings.map(binding => (
+                <div className="service-plugin-activation-row is-unregistered" key={binding.pluginId}>
+                  <div className="service-plugin-activation-identity">
+                    <strong>Unavailable ServiceRoute Plugin reference</strong>
+                    <code>{binding.pluginId}</code>
+                  </div>
+                  <div className="service-plugin-activation-effective">
+                    <span>Retained binding</span>
+                    <strong className="is-unbound">{binding.activation}</strong>
+                  </div>
+                  <div className="service-plugin-activation-effective">
+                    <span>Configuration</span>
+                    <strong>{binding.configuration ? 'Override retained' : 'No override'}</strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          })()}
+          {serviceActivationMutation.isError && <div className="service-form-error" role="alert"><AlertCircle size={15} />{serviceActivationMutation.error instanceof Error ? serviceActivationMutation.error.message : 'Service Plugin activation could not be saved.'}</div>}
+          <div className="service-plugin-activation-footnote"><Clock3 size={14} /><span>Changes update desired Service configuration only. A new Snapshot and Publication are required before Gateway Nodes apply them.</span></div>
         </section>
 
         <div className="service-detail-section-title"><div><span className="eyebrow">SERVICE ROUTES</span><h2>Associated Routes</h2></div><span className="service-detail-source">{routesQuery.data ? `${routes.length} associated` : 'Service ownership'}</span></div>

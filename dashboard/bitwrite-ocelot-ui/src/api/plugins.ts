@@ -174,7 +174,6 @@ export interface PluginConfigurationSchema {
 
 export interface PluginSettings {
   revision: number
-  globalActivation: { pluginId: string; activation: string }[]
   gatewayActivation: { pluginId: string; activation: string }[]
   gatewayConfiguration: { pluginId: string; configuration: string }[]
   gatewayPluginOrder: string[]
@@ -197,6 +196,52 @@ export function getPluginConfigurationSchema(
 
 export function getPluginSettings(signal?: AbortSignal) {
   return apiRequest<PluginSettings>('/api/v1/plugin-settings', { signal, environmentScoped: true })
+}
+
+export type PluginActivationState = 'Inherit' | 'Enabled' | 'Disabled'
+export type PluginOrderList = 'gateway' | 'service-route'
+
+export function setPluginActivation(
+  pluginId: string,
+  activation: Exclude<PluginActivationState, 'Inherit'>,
+  revision: number,
+) {
+  return apiRequest<PluginSettings>(
+    `/api/v1/plugin-settings/activation/gateway/${encodeURIComponent(pluginId)}`,
+    {
+      method: 'PUT',
+      environmentScoped: true,
+      headers: { 'If-Match': `"rev-${revision}"` },
+      body: JSON.stringify({ activation }),
+    },
+  )
+}
+
+export function removePluginActivation(pluginId: string, revision: number) {
+  return apiRequest<PluginSettings>(
+    `/api/v1/plugin-settings/activation/gateway/${encodeURIComponent(pluginId)}`,
+    {
+      method: 'DELETE',
+      environmentScoped: true,
+      headers: { 'If-Match': `"rev-${revision}"` },
+    },
+  )
+}
+
+export function savePluginOrder(
+  list: PluginOrderList,
+  pluginIds: string[],
+  revision: number,
+) {
+  return apiRequest<PluginSettings>(
+    `/api/v1/plugin-settings/order/${list}`,
+    {
+      method: 'PUT',
+      environmentScoped: true,
+      headers: { 'If-Match': `"rev-${revision}"` },
+      body: JSON.stringify({ pluginIds }),
+    },
+  )
 }
 
 export function saveGatewayPluginConfiguration(
@@ -239,6 +284,22 @@ export function getPluginRegistrations(page = 1, pageSize = 50, signal?: AbortSi
     `/api/v1/plugin-registrations?page=${page}&pageSize=${pageSize}`,
     { signal, environmentScoped: true },
   )
+}
+
+export async function getAllPluginRegistrations(signal?: AbortSignal, pageSize = 100) {
+  const first = await getPluginRegistrations(1, pageSize, signal)
+  const pageCount = Math.ceil(first.totalCount / pageSize)
+  if (pageCount <= 1) return first
+
+  const remaining = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) =>
+      getPluginRegistrations(index + 2, pageSize, signal),
+    ),
+  )
+  return {
+    ...first,
+    plugins: [...first.plugins, ...remaining.flatMap(page => page.plugins)],
+  }
 }
 
 export function registerPlugin(pluginId: string, environment: string | null) {
