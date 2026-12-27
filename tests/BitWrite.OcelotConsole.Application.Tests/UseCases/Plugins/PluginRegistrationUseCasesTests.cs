@@ -31,6 +31,7 @@ public class PluginRegistrationUseCasesTests
     {
         var fake = new FakePlugin();
         fake.Manifest.Id = "Com.Example_Plugin";
+        fake.Manifest.PackageDigest = new string('a', 64);
         _catalog.Setup(catalog => catalog.FindAsync("Com.Example_Plugin", It.IsAny<CancellationToken>())).ReturnsAsync(fake.Manifest);
         _plugins.Setup(repository => repository.AddFencedAsync(
                 It.IsAny<DomainPlugin>(),
@@ -59,6 +60,7 @@ public class PluginRegistrationUseCasesTests
 
         result.PluginId.Should().Be("Com.Example_Plugin");
         result.Manifest.Id.Should().Be("Com.Example_Plugin");
+        result.Manifest.PackageDigest.Should().Be(new string('a', 64));
         result.RegistrationRevision.Should().Be(1);
         _plugins.Verify(repository => repository.AddFencedAsync(
             It.Is<DomainPlugin>(plugin =>

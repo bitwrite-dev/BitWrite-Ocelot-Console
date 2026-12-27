@@ -32,9 +32,9 @@ public class PluginCatalogUseCasesTests
     {
         var fake = new FakePlugin();
         fake.Manifest.Id = "Com.Example_Plugin";
-        var catalog = new Mock<IPluginManifestCatalog>();
-        catalog.Setup(value => value.GetDiscoveryAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PluginDiscoveryResult(
+        var catalog = new Mock<IConfigurationPluginCatalog>();
+        catalog.SetupGet(value => value.Discovery)
+            .Returns(new PluginDiscoveryResult(
             [
                 new PluginDiscoveryEntry(
                     fake.Manifest,
