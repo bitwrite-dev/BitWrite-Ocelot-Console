@@ -23,9 +23,9 @@ using Microsoft.Extensions.Options;
 using NuGet.Common;
 using NuGet.Packaging.Signing;
 using Xunit;
+using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 using RoleEntity = BitWrite.OcelotConsole.Domain.Aggregates.Role.Role;
 using UserEntity = BitWrite.OcelotConsole.Domain.Aggregates.User.User;
-using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
 
 namespace BitWrite.OcelotConsole.IntegrationTests;
 
@@ -101,7 +101,10 @@ public sealed class PluginReleaseLifecycleHttpTests :
             "/api/v1/plugin-registrations",
             new { pluginId }))
         {
-            registration.StatusCode.Should().Be(HttpStatusCode.Created);
+            var registrationBody = await registration.Content.ReadAsStringAsync();
+            registration.StatusCode.Should().Be(
+                HttpStatusCode.Created,
+                $"Registration response: {registrationBody}");
             using var registrationDocument = JsonDocument.Parse(await registration.Content.ReadAsStringAsync());
             registrationDocument.RootElement.GetProperty("pluginId").GetString().Should().Be(pluginId);
             registrationDocument.RootElement.GetProperty("catalogAvailability").GetString().Should().Be("Available");
