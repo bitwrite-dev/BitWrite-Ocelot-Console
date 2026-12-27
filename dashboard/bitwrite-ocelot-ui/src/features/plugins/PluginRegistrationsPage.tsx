@@ -250,13 +250,33 @@ function AvailablePluginCard({ item, busy, registering, onRegister }: {
       <div>{versions.slice(0, 4).map(version => <span className="registration-version-chip" key={version}>v{version}</span>)}{versions.length > 4 && <span className="registration-version-more">+{versions.length - 4} more</span>}</div>
     </div>
     {item.entry.diagnostics.length > 0 && <div className="registration-plugin-diagnostics"><AlertCircle size={13}/><span>{item.entry.diagnostics[0].message}{item.entry.diagnostics.length > 1 ? ` · +${item.entry.diagnostics.length - 1} more` : ''}</span></div>}
+    {registering && <RegistrationProgressBar />}
     <div className="registration-plugin-card-footer">
       <div className="registration-plugin-integrity"><BadgeCheck size={14}/><span>{latestPackage ? `SHA-256 · ${shortDigest(latestPackage.contentDigest)}` : 'Package metadata unavailable'}</span></div>
       <button type="button" className="registration-plugin-action" disabled={!item.ready || busy} onClick={onRegister}>
-        {registering ? <><span className="registration-button-spinner"/> Registering</> : item.ready ? <><Plus size={16}/> Register Plugin</> : <><ShieldAlert size={15}/> Not ready</>}
+        {registering ? 'Registering…' : item.ready ? <><Plus size={16}/> Register Plugin</> : <><ShieldAlert size={15}/> Not ready</>}
       </button>
     </div>
   </article>
+}
+
+function RegistrationProgressBar() {
+  return <div className="registration-plugin-progress">
+    <div className="registration-plugin-progress-heading">
+      <span className="registration-plugin-progress-pulse" aria-hidden="true"/>
+      <span>Registering Plugin identity</span>
+      <span className="registration-plugin-progress-caption">Please wait</span>
+    </div>
+    <div
+      className="registration-plugin-progress-track"
+      role="progressbar"
+      aria-label="Plugin registration in progress"
+      aria-valuetext="Registration is processing"
+    >
+      <span />
+    </div>
+    <p>Validating metadata and creating the Environment registration.</p>
+  </div>
 }
 
 function RegistrationRow({ item, confirming, busy, onReplace, onConfirm, onCancel, onUnregister }: {
