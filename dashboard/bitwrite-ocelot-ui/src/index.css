@@ -2032,3 +2032,23 @@ body { background: var(--canvas); color: var(--text-primary); }
   .plugin-registration-steps > div { width: 100%; }
   .plugin-registration-step-arrow { transform: rotate(90deg); }
 }
+
+
+/* Plugin registration lifecycle page */
+.plugin-registrations-page .registration-create-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.plugin-registrations-page .registration-create-row select{min-width:260px;max-width:100%;flex:1;padding:11px 13px;border:1px solid var(--border-color,#d8dee8);border-radius:9px;background:var(--surface,#fff);color:inherit}
+.plugin-registration-empty-note{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:22px;border:1px dashed var(--border-color,#d8dee8);border-radius:12px;color:var(--text-secondary,#64748b)}
+.plugin-registration-empty-note strong{color:var(--text-primary,#172033)}
+.plugin-registration-empty-note p{margin:0;max-width:680px}
+.registration-list{display:flex;flex-direction:column;gap:10px}
+.registration-row{display:flex;align-items:center;gap:14px;padding:15px;border:1px solid var(--border-color,#e2e8f0);border-radius:12px;flex-wrap:wrap}
+.registration-row-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--surface-subtle,#f1f5f9);color:var(--text-secondary,#64748b)}
+.registration-row-main{display:flex;flex:1;min-width:190px;flex-direction:column;gap:4px}
+.registration-row-main code{font-size:12px;color:var(--text-secondary,#64748b)}
+.registration-row-main small{color:var(--text-secondary,#64748b)}
+.registration-row-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.plugin-registration-error{display:flex;align-items:center;gap:9px;padding:12px;border:1px solid #efb4b4;border-radius:9px;color:#b42318;background:#fff7f7;flex-wrap:wrap}
+.registration-success{display:flex;align-items:center;gap:7px;color:#16804a}
+.danger-button{border:1px solid #e6a3a3;border-radius:8px;padding:8px 11px;background:#fff;color:#b42318;font-weight:600;cursor:pointer}
+.danger-button:disabled,.registration-row-actions button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:700px){.plugin-registrations-page .registration-create-row{align-items:stretch;flex-direction:column}.plugin-registrations-page .registration-create-row select{width:100%;min-width:0}.registration-row{align-items:flex-start}.registration-row-actions{width:100%}}
