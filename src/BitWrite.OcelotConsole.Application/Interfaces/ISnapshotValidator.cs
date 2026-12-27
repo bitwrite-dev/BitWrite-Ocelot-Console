@@ -1,7 +1,7 @@
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
-using BitWrite.OcelotConsole.Plugin.Configuration;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 
 namespace BitWrite.OcelotConsole.Application.Interfaces;
 
@@ -51,13 +51,13 @@ public interface ISnapshotValidator
 
     /// <summary>
     /// Validates a Snapshot before it is sealed, additionally checking the
-    /// current Plugin catalog and the Gateway schemas captured from the exact
-    /// registered package versions (effective configuration and compatibility).
+    /// current Plugin catalog and the Gateway Plugin metadata captured from the
+    /// exact registrations (package schema and compatibility).
     /// </summary>
     /// <param name="snapshot">The Snapshot to validate.</param>
     /// <param name="ocelotVersion">The Ocelot version the deployment targets.</param>
     SnapshotValidationOutcome ValidateForSealing(
         Snapshot snapshot,
         OcelotVersion ocelotVersion,
-        IReadOnlyDictionary<string, ConfigurationSchema?>? capturedGatewaySchemas = null);
+        IReadOnlyDictionary<string, CapturedPlugin>? capturedGatewayPlugins = null);
 }

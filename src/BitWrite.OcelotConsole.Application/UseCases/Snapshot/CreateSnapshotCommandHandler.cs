@@ -299,19 +299,17 @@ public class CreateSnapshotCommandHandler
             artifacts: artifacts);
 
         // 6.5. Complete Plugin-aware validation before the Snapshot can be sealed.
-        // Gateway schemas come from this same stable capture, so package-backed
-        // Plugins are validated against the exact registered package, not the
-        // local configuration catalog or a newer imported package.
-        var capturedGatewaySchemas = capture.Plugins
+        // Gateway package schema and compatibility come from this same stable
+        // capture, not the local catalog or a newer imported package.
+        var capturedGatewayPlugins = capture.Plugins
             .Where(plugin => plugin.Group == PluginGroup.Gateway)
             .ToDictionary(
                 plugin => plugin.PluginId.Value,
-                plugin => plugin.GatewaySchema,
                 StringComparer.Ordinal);
         var snapshotValidation = _snapshotValidator.ValidateForSealing(
             snapshot,
             ocelotVersion,
-            capturedGatewaySchemas);
+            capturedGatewayPlugins);
         if (!snapshotValidation.IsValid)
         {
             var details = string.Join(
