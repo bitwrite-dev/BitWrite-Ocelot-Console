@@ -3,6 +3,7 @@ using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Services;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
 using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 using RuntimePluginId = BitWrite.OcelotConsole.Plugin.Abstractions.PluginId;
