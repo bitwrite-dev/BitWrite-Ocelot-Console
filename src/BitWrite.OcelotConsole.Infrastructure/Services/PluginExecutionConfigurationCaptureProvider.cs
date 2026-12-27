@@ -142,17 +142,19 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             }
             else
             {
-                gatewaySchema = _pluginCatalog.Find(plugin.Id.Value)?.GetSchema(ConfigurationScope.Gateway);
+                var implementation = _pluginCatalog.Find(plugin.Id.Value);
+                gatewaySchema = implementation?.GetSchema(ConfigurationScope.Gateway);
             }
 
+            var implementationForRouteAndService = _pluginCatalog.Find(plugin.Id.Value);
             captured.Add(new CapturedPlugin(
                 PluginId.Create(plugin.Id.Value),
                 group,
                 metadata.Version,
                 metadata.PackageDigest,
                 activationProfile.GetGatewayPluginConfiguration(plugin.Id),
-                implementation?.GetSchema(ConfigurationScope.Route),
-                implementation?.GetSchema(ConfigurationScope.Service),
+                implementationForRouteAndService?.GetSchema(ConfigurationScope.Route),
+                implementationForRouteAndService?.GetSchema(ConfigurationScope.Service),
                 gatewaySchema,
                 metadata.Provides,
                 metadata.Requires));
