@@ -291,7 +291,6 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
     </article>
   )
 }
-}
 
 export function GatewayPluginSettingsPage() {
   const { environment } = useEnvironment()
