@@ -254,6 +254,29 @@ public class SnapshotValidatorTests
     }
 
     [Fact]
+    public void Validate_CanonicalCamelCaseOcelotDocumentWithNoRoutes_IsValid()
+    {
+        // Snapshot creation uses CanonicalizeJson, which writes camelCase
+        // ("routes" and "globalConfiguration"). Ocelot accepts those names,
+        // so Snapshot validation must read them case-insensitively as well.
+        var canonicalOcelot = new ConfigurationCanonicalizer()
+            .CanonicalizeJson(new OcelotConfiguration());
+        canonicalOcelot.Should().Contain("\"routes\":[]");
+
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [],
+            []);
+
+        var outcome = CreateValidator()
+            .Validate(SnapshotFrom(canonicalOcelot, plan), OcelotVersion.V20_0);
+
+        outcome.IsValid.Should().BeTrue(
+            string.Join("; ", outcome.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Fact]
     public void Validate_PlanEntryWithoutOcelotRoute_IsRejected()
     {
         var plan = PluginExecutionPlan.Create(

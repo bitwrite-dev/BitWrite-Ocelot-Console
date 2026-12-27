@@ -691,7 +691,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
         List<SnapshotValidationDiagnostic> diagnostics)
     {
         using var document = JsonDocument.Parse(ocelotContent);
-        if (!document.RootElement.TryGetProperty("Routes", out var routes) ||
+        if (!TryGetPropertyIgnoreCase(document.RootElement, "Routes", out var routes) ||
             routes.ValueKind != JsonValueKind.Array)
         {
             return;
@@ -700,7 +700,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
         var routeKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var route in routes.EnumerateArray())
         {
-            var key = GetString(route, "Key");
+            var key = GetStringIgnoreCase(route, "Key");
             if (string.IsNullOrWhiteSpace(key))
             {
                 Add(
@@ -749,13 +749,13 @@ public sealed class SnapshotValidator : ISnapshotValidator
             return;
         }
 
-        if (!root.TryGetProperty("Routes", out var routes) || routes.ValueKind != JsonValueKind.Array)
+        if (!TryGetPropertyIgnoreCase(root, "Routes", out var routes) || routes.ValueKind != JsonValueKind.Array)
         {
             Add(diagnostics, "SNAPSHOT_OCELOT_INVALID", "ocelot.json must contain a Routes array.");
             return;
         }
 
-        if (root.TryGetProperty("GlobalConfiguration", out var global))
+        if (TryGetPropertyIgnoreCase(root, "GlobalConfiguration", out var global))
         {
             RejectUnknownProperties(global, OcelotGlobalProperties, "GlobalConfiguration", diagnostics);
             ValidateGlobal(global, diagnostics);
@@ -802,13 +802,13 @@ public sealed class SnapshotValidator : ISnapshotValidator
         List<SnapshotValidationDiagnostic> diagnostics)
     {
         var hasAuthentication =
-            route.TryGetProperty("AuthenticationOptions", out var authentication) &&
+            TryGetPropertyIgnoreCase(route, "AuthenticationOptions", out var authentication) &&
             authentication.ValueKind == JsonValueKind.Object;
 
         if (hasAuthentication)
         {
             features.Add("authentication");
-            var key = GetString(authentication, "AuthenticationProviderKey");
+            var key = GetStringIgnoreCase(authentication, "AuthenticationProviderKey");
             if (string.IsNullOrWhiteSpace(key))
             {
                 Add(
@@ -819,7 +819,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
             }
         }
 
-        if (route.TryGetProperty("RouteClaimsRequirement", out _))
+        if (TryGetPropertyIgnoreCase(route, "RouteClaimsRequirement", out _))
         {
             features.Add("authorization");
             if (!hasAuthentication)
@@ -832,11 +832,11 @@ public sealed class SnapshotValidator : ISnapshotValidator
             }
         }
 
-        if (route.TryGetProperty("RateLimitOptions", out var rateLimit) &&
+        if (TryGetPropertyIgnoreCase(route, "RateLimitOptions", out var rateLimit) &&
             rateLimit.ValueKind == JsonValueKind.Object)
         {
             features.Add("rate-limiting");
-            var period = GetString(rateLimit, "Period");
+            var period = GetStringIgnoreCase(rateLimit, "Period");
             if (!string.IsNullOrEmpty(period) && !OcelotRateLimitPeriod.IsMatch(period))
             {
                 Add(
@@ -846,7 +846,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
                     path + ".RateLimitOptions.Period");
             }
 
-            if (rateLimit.TryGetProperty("Limit", out var limit) &&
+            if (TryGetPropertyIgnoreCase(rateLimit, "Limit", out var limit) &&
                 (limit.ValueKind != JsonValueKind.Number || limit.GetInt32() <= 0))
             {
                 Add(
@@ -857,10 +857,10 @@ public sealed class SnapshotValidator : ISnapshotValidator
             }
         }
 
-        if (route.TryGetProperty("QoSOptions", out var qos) && qos.ValueKind == JsonValueKind.Object)
+        if (TryGetPropertyIgnoreCase(route, "QoSOptions", out var qos) && qos.ValueKind == JsonValueKind.Object)
         {
             features.Add("qos");
-            if (qos.TryGetProperty("TimeoutValue", out var timeout) &&
+            if (TryGetPropertyIgnoreCase(qos, "TimeoutValue", out var timeout) &&
                 (timeout.ValueKind != JsonValueKind.Number || timeout.GetInt32() <= 0))
             {
                 Add(
@@ -870,7 +870,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
                     path + ".QoSOptions.TimeoutValue");
             }
 
-            if (qos.TryGetProperty("DurationOfBreak", out var duration) &&
+            if (TryGetPropertyIgnoreCase(qos, "DurationOfBreak", out var duration) &&
                 (duration.ValueKind != JsonValueKind.Number || duration.GetInt32() <= 0))
             {
                 Add(
@@ -881,13 +881,13 @@ public sealed class SnapshotValidator : ISnapshotValidator
             }
         }
 
-        var methods = route.TryGetProperty("UpstreamHttpMethod", out var methodElement) ? methodElement : default;
+        var methods = TryGetPropertyIgnoreCase(route, "UpstreamHttpMethod", out var methodElement) ? methodElement : default;
         if (methods.ValueKind != JsonValueKind.Array || methods.GetArrayLength() == 0)
         {
             Add(diagnostics, "SNAPSHOT_OCELOT_INVALID", "A Route must declare UpstreamHttpMethod.", path);
         }
 
-        if (!route.TryGetProperty("DownstreamHostAndPorts", out var hosts) ||
+        if (!TryGetPropertyIgnoreCase(route, "DownstreamHostAndPorts", out var hosts) ||
             hosts.ValueKind != JsonValueKind.Array ||
             hosts.GetArrayLength() == 0)
         {
@@ -899,10 +899,10 @@ public sealed class SnapshotValidator : ISnapshotValidator
     {
         RejectBitWriteMetadata(global, "ocelot.json.GlobalConfiguration", diagnostics);
 
-        if (global.TryGetProperty("RateLimitOptions", out var rateLimit) &&
+        if (TryGetPropertyIgnoreCase(global, "RateLimitOptions", out var rateLimit) &&
             rateLimit.ValueKind == JsonValueKind.Object)
         {
-            var period = GetString(rateLimit, "Period");
+            var period = GetStringIgnoreCase(rateLimit, "Period");
             if (!string.IsNullOrEmpty(period) && !OcelotRateLimitPeriod.IsMatch(period))
             {
                 Add(
@@ -999,6 +999,33 @@ public sealed class SnapshotValidator : ISnapshotValidator
             return null;
         }
     }
+
+    private static bool TryGetPropertyIgnoreCase(
+        JsonElement element,
+        string name,
+        out JsonElement value)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in element.EnumerateObject())
+            {
+                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = property.Value;
+                    return true;
+                }
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static string? GetStringIgnoreCase(JsonElement element, string name) =>
+        TryGetPropertyIgnoreCase(element, name, out var value) &&
+        value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private static string? GetString(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object &&
