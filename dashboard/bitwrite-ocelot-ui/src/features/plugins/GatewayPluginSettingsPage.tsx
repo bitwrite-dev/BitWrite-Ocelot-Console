@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, ArrowRight, Braces, Check, Code2, FileJson, PackageCheck, Save, ShieldCheck } from 'lucide-react'
+import { AlertCircle, ArrowRight, Braces, ChevronDown, FileJson, PackageCheck, Save, ShieldCheck } from 'lucide-react'
 
 import { Link } from 'react-router-dom'
 import { useEnvironment } from '../../app/environment-context'
@@ -71,10 +71,11 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
   onSaved: () => void
 }) {
   const pluginId = entry.pluginId || entry.manifest?.id || ''
+  const [expanded, setExpanded] = useState(false)
   const schemaQuery = useQuery({
     queryKey: ['plugin-configuration-schema', pluginId, 'Gateway'],
     queryFn: ({ signal }) => getPluginConfigurationSchema(pluginId, 'Gateway', signal),
-    enabled: Boolean(pluginId),
+    enabled: Boolean(pluginId) && expanded,
     retry: false,
   })
   const [json, setJson] = useState(configuration || '{}')
@@ -151,61 +152,145 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
     save.mutate()
   }
 
-  const source = schemaResult?.defaultConfiguration ? 'Schema defaults are available. Explicit Gateway settings take precedence over defaults.' : 'No schema default is declared.'
-  return <article className="settings-section plugin-config-editor">
-    <div className="settings-section-heading">
-      <div className="settings-section-icon"><Braces size={18} /></div>
-      <div><h2>{entry.manifest?.name || pluginId}</h2><p><code>{pluginId}</code> · Gateway Plugin · Environment-wide configuration</p></div>
-    </div>
-    {schemaQuery.isPending && <p>Loading configuration schema…</p>}
-    {schemaQuery.isError && <div className="settings-error"><AlertCircle size={18} /><div><strong>Schema unavailable</strong><p>{schemaQuery.error instanceof Error ? schemaQuery.error.message : 'This Plugin does not expose a Gateway configuration schema through the Control Plane.'} You can still inspect the stored configuration in JSON mode only when a schema is available.</p></div></div>}
-    {schemaResult && !schemaResult.isValid && <div className="settings-error" role="alert"><AlertCircle size={18} /><div><strong>Plugin schema is invalid</strong>{schemaResult.diagnostics.map((item, index) => <p key={item.code + index}>{item.path || 'schema'}: {item.message}</p>)}</div></div>}
-    {schemaResult?.isValid && <>
-      <div className="settings-current"><ShieldCheck size={15} /><span>{schemaResult.configurationRequirement} configuration</span><strong>Schema v{schemaResult.schemaVersion || '—'}</strong></div>
-      <p className="plugin-config-source">{source}</p>
-      {useForm ? <div className="plugin-config-fields">
-        {Object.entries(parsedSchema!.properties || {}).filter(([key]) => {
-          const rules = (parsedSchema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
-          const condition = rules.find(rule => rule.then?.required?.includes(key))
-          if (!condition) return true
-          const expected = condition.if?.properties?.source?.const
-          return expected === undefined || value.source === expected
-        }).map(([key, property]) => {
-          const current = value[key] ?? property.default ?? ''
-          const rules = (parsedSchema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
-          const required = (parsedSchema!.required?.includes(key) ?? false) ||
-            rules.some(rule => value.source === rule.if?.properties?.source?.const && rule.then?.required?.includes(key))
-          return <div className="settings-field" key={key}>
-            <label htmlFor={`plugin-${pluginId}-${key}`}>{property.title || key}{required ? ' *' : ''}</label>
-            {property.enum ? <select id={`plugin-${pluginId}-${key}`} value={String(current)} onChange={event => {
-              const selected = property.enum!.find(item => String(item) === event.target.value)
-              if (key === 'source') {
-                const next = { ...value, source: selected }
-                delete next.headerName
-                delete next.claimType
-                setJson(JSON.stringify(next, null, 2))
-                setFieldErrors({})
-                setMessage(null)
-              } else {
-                updateField(key, selected)
-              }
-            }}><option value="">Select…</option>{property.enum.map(item => <option key={String(item)} value={String(item)}>{String(item)}</option>)}</select>
-              : property.type === 'boolean' ? <select id={`plugin-${pluginId}-${key}`} value={String(current)} onChange={event => updateField(key, event.target.value === 'true')}><option value="">Select…</option><option value="true">True</option><option value="false">False</option></select>
-                : <input id={`plugin-${pluginId}-${key}`} type={property.type === 'number' || property.type === 'integer' ? 'number' : 'text'} value={String(current)} min={property.minimum} max={property.maximum} onChange={event => updateField(key, property.type === 'number' || property.type === 'integer' ? (event.target.value === '' ? '' : Number(event.target.value)) : event.target.value)} />}
-            {property.description && <small>{property.description}</small>}
-            {fieldErrors[key] && <span className="settings-field-error">{fieldErrors[key]}</span>}
-          </div>
-        })}
-      </div> : <div className="settings-field settings-field--wide">
-        <label htmlFor={`plugin-json-${pluginId}`}>Advanced JSON configuration</label>
-        <textarea id={`plugin-json-${pluginId}`} rows={10} spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} />
-        <small>This schema contains constructs not supported by the generated form. The complete JSON editor is used to avoid dropping or misrepresenting fields.</small>
-      </div>}
-      <details className="plugin-config-raw"><summary><FileJson size={14} /> Edit raw JSON</summary><textarea rows={10} spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} /></details>
-      <div className="settings-savebar"><span>{message || (save.error instanceof Error ? save.error.message : 'Saving updates desired configuration only; it does not immediately change Gateway Runtime state.')}</span><button type="button" className="settings-button settings-button--primary" disabled={save.isPending || !json.trim()} onClick={submit}><Save size={14} />{save.isPending ? 'Saving…' : 'Save configuration'}</button></div>
-    </>}
-    {message && save.isSuccess && <p role="status" className="plugin-config-success"><Check size={14} />{message}</p>}
-  </article>
+  const source = schemaResult?.defaultConfiguration
+    ? 'Schema defaults are available. Explicit Gateway settings take precedence over defaults.'
+    : 'No schema default is declared.'
+  const hasExplicitConfiguration = Object.keys(parseObject(configuration)).length > 0
+
+  return (
+    <article className={'settings-section plugin-config-editor' + (expanded ? ' is-expanded' : '')}>
+      <button
+        type="button"
+        className="plugin-config-card-trigger"
+        aria-expanded={expanded}
+        aria-controls={'plugin-config-body-' + pluginId}
+        onClick={() => setExpanded(current => !current)}
+      >
+        <span className="plugin-config-card-icon"><Braces size={17} /></span>
+        <span className="plugin-config-card-identity">
+          <strong>{entry.manifest?.name || pluginId}</strong>
+          <code>{pluginId}</code>
+        </span>
+        <span className="plugin-config-card-meta">
+          <span>Gateway · Environment-wide</span>
+          <span className={'plugin-config-state' + (hasExplicitConfiguration ? ' is-configured' : '')}>
+            {hasExplicitConfiguration ? 'Override configured' : 'No custom override'}
+          </span>
+        </span>
+        <ChevronDown className="plugin-config-card-chevron" size={17} />
+      </button>
+
+      {expanded && (
+        <div className="plugin-config-editor-body" id={'plugin-config-body-' + pluginId}>
+          {schemaQuery.isPending && <p className="plugin-config-loading">Loading configuration schema…</p>}
+          {schemaQuery.isError && (
+            <div className="settings-error" role="alert">
+              <AlertCircle size={18} />
+              <div>
+                <strong>Schema unavailable</strong>
+                <p>{schemaQuery.error instanceof Error ? schemaQuery.error.message : 'This Plugin does not expose a Gateway configuration schema through the Control Plane.'} You can still inspect the stored configuration in JSON mode only when a schema is available.</p>
+              </div>
+            </div>
+          )}
+          {schemaResult && !schemaResult.isValid && (
+            <div className="settings-error" role="alert">
+              <AlertCircle size={18} />
+              <div>
+                <strong>Plugin schema is invalid</strong>
+                {schemaResult.diagnostics.map((item, index) => <p key={item.code + index}>{item.path || 'schema'}: {item.message}</p>)}
+              </div>
+            </div>
+          )}
+          {schemaResult?.isValid && (
+            <>
+              <div className="settings-current">
+                <ShieldCheck size={15} />
+                <span>{schemaResult.configurationRequirement} configuration</span>
+                <strong>Schema v{schemaResult.schemaVersion || '—'}</strong>
+              </div>
+              <p className="plugin-config-source">{source}</p>
+
+              {useForm ? (
+                <div className="plugin-config-fields">
+                  {Object.entries(parsedSchema!.properties || {}).filter(([key]) => {
+                    const rules = (parsedSchema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
+                    const condition = rules.find(rule => rule.then?.required?.includes(key))
+                    if (!condition) return true
+                    const expected = condition.if?.properties?.source?.const
+                    return expected === undefined || value.source === expected
+                  }).map(([key, property]) => {
+                    const current = value[key] ?? property.default ?? ''
+                    const rules = (parsedSchema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
+                    const required = (parsedSchema!.required?.includes(key) ?? false) ||
+                      rules.some(rule => value.source === rule.if?.properties?.source?.const && rule.then?.required?.includes(key))
+                    return (
+                      <div className="settings-field" key={key}>
+                        <label htmlFor={'plugin-' + pluginId + '-' + key}>{property.title || key}{required ? ' *' : ''}</label>
+                        {property.enum ? (
+                          <select id={'plugin-' + pluginId + '-' + key} value={String(current)} onChange={event => {
+                            const selected = property.enum!.find(item => String(item) === event.target.value)
+                            if (key === 'source') {
+                              const next = { ...value, source: selected }
+                              delete next.headerName
+                              delete next.claimType
+                              setJson(JSON.stringify(next, null, 2))
+                              setFieldErrors({})
+                              setMessage(null)
+                            } else {
+                              updateField(key, selected)
+                            }
+                          }}>
+                            <option value="">Select…</option>
+                            {property.enum.map(item => <option key={String(item)} value={String(item)}>{String(item)}</option>)}
+                          </select>
+                        ) : property.type === 'boolean' ? (
+                          <select id={'plugin-' + pluginId + '-' + key} value={String(current)} onChange={event => updateField(key, event.target.value === 'true')}>
+                            <option value="">Select…</option><option value="true">True</option><option value="false">False</option>
+                          </select>
+                        ) : (
+                          <input
+                            id={'plugin-' + pluginId + '-' + key}
+                            type={property.type === 'number' || property.type === 'integer' ? 'number' : 'text'}
+                            value={String(current)}
+                            min={property.minimum}
+                            max={property.maximum}
+                            onChange={event => updateField(key, property.type === 'number' || property.type === 'integer'
+                              ? (event.target.value === '' ? '' : Number(event.target.value))
+                              : event.target.value)}
+                          />
+                        )}
+                        {property.description && <small>{property.description}</small>}
+                        {fieldErrors[key] && <span className="settings-field-error">{fieldErrors[key]}</span>}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="settings-field settings-field--wide">
+                  <label htmlFor={'plugin-json-' + pluginId}>Advanced JSON configuration</label>
+                  <textarea id={'plugin-json-' + pluginId} rows={10} spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} />
+                  <small>This schema contains constructs not supported by the generated form. The complete JSON editor is used to avoid dropping or misrepresenting fields.</small>
+                </div>
+              )}
+
+              <details className="plugin-config-raw">
+                <summary><FileJson size={14} /> Edit raw JSON</summary>
+                <textarea rows={9} spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} />
+              </details>
+
+              <div className="settings-savebar">
+                <span>{message || (save.error instanceof Error ? save.error.message : 'Saving updates desired configuration only; it does not immediately change Gateway Runtime state.')}</span>
+                <button type="button" className="settings-button settings-button--primary" disabled={save.isPending || !json.trim()} onClick={submit}>
+                  <Save size={14} />{save.isPending ? 'Saving…' : 'Save configuration'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </article>
+  )
+}
 }
 
 export function GatewayPluginSettingsPage() {
@@ -228,7 +313,7 @@ export function GatewayPluginSettingsPage() {
   if (catalog.isPending || settings.isPending) return <div className="page-content"><div className="page-heading"><h1>Gateway Plugin settings</h1></div><p>Loading registered Gateway Plugins…</p></div>
   if (catalog.isError || settings.isError) return <div className="page-content"><div className="page-heading"><h1>Gateway Plugin settings</h1></div><div className="settings-error"><AlertCircle size={18} /><div><strong>Could not load Plugin settings</strong><p>{catalog.error?.message || settings.error?.message}</p></div></div></div>
 
-  return <div className="page-content">
+  return <div className="page-content gateway-plugin-settings-page">
     <div className="page-heading"><div><div className="eyebrow">PLUGIN ECOSYSTEM / CONFIGURATION</div><h1>Gateway Plugin settings</h1><p>Configure registered Gateway Plugins for the selected Environment.</p></div><span className="updated-label">{settings.data.isDraft ? 'Draft changes' : 'No unpublished changes'}</span></div>
     <div className="gc-notice"><ShieldCheck size={18} /><div><strong>Environment-wide desired configuration</strong><p>These settings are shared by all Gateway Nodes. Saving does not apply changes immediately; create and publish a new Snapshot. Route and Service Plugins are configured in their respective resource editors.</p></div></div>
     {registeredGatewayPlugins.length === 0 ? <section className="placeholder-panel plugin-registration-empty" aria-labelledby="gateway-plugin-empty-title">
@@ -242,7 +327,25 @@ export function GatewayPluginSettingsPage() {
         <div><span className="plugin-registration-step-number">02</span><strong>Register Plugin</strong><small>Create its managed identity in this Environment.</small></div>
       </div>
       <Link to="/plugins/registrations" className="primary-button plugin-registration-action">Go to Registrations <ArrowRight size={15} /></Link>
-    </section>
-      : registeredGatewayPlugins.map(entry => <PluginConfigurationEditor key={entry.pluginId || entry.manifest?.id} entry={entry} configuration={configurations.get(entry.pluginId || entry.manifest?.id || '') || null} revision={settings.data.revision} onSaved={() => { void queryClient.invalidateQueries({ queryKey: ['plugin-settings'] }); void queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }) }} />)}
+    </section> : <>
+      <div className="gateway-plugin-settings-list-heading">
+        <div><h2>Registered Gateway Plugins</h2><p>Choose a Plugin to view or edit its Environment-wide settings.</p></div>
+        <span>{registeredGatewayPlugins.length} {registeredGatewayPlugins.length === 1 ? 'Plugin' : 'Plugins'}</span>
+      </div>
+      <div className="gateway-plugin-settings-list">
+        {registeredGatewayPlugins.map(entry => (
+          <PluginConfigurationEditor
+            key={entry.pluginId || entry.manifest?.id}
+            entry={entry}
+            configuration={configurations.get(entry.pluginId || entry.manifest?.id || '') || null}
+            revision={settings.data.revision}
+            onSaved={() => {
+              void queryClient.invalidateQueries({ queryKey: ['plugin-settings'] })
+              void queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
+            }}
+          />
+        ))}
+      </div>
+    </>}
   </div>
 }
