@@ -17,6 +17,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -176,6 +177,12 @@ public sealed class PluginReleaseLifecycleHttpTests :
     {
         var factory = _factory.WithWebHostBuilder(builder =>
         {
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Fencing:Epoch"] = "pe-08-04-integration-test",
+                }));
+
             builder.ConfigureTestServices(services =>
             {
                 services.AddAuthentication(options =>
