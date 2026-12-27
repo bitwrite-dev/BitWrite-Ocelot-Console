@@ -16,7 +16,9 @@ export function CreateSnapshotPage(){
  const create=useMutation({mutationFn:()=>createSnapshot(user?.username??'dashboard'),onSuccess:async s=>{await qc.invalidateQueries({queryKey:environmentQueryKeys.snapshots(environment!)});await qc.invalidateQueries({queryKey:['environment',environment,'draft-status']});navigate('/snapshots',{state:{createdVersion:s.version}})}})
  const data=preview.data
  const [activeArtifact,setActiveArtifact]=useState<'ocelot'|'extensions'|'manifest'>('ocelot')
- const artifact=activeArtifact==='ocelot'?data?.artifacts?.ocelotJson:activeArtifact==='extensions'?data?.artifacts?.extensionsJson:data?.artifacts?.manifestJson
+ const artifact=activeArtifact==='ocelot'
+  ?data?.artifacts?.ocelotJson??(data?.content&&data.hash?{fileName:'ocelot.json',sha256:data.hash,byteLength:new TextEncoder().encode(data.content).byteLength,content:data.content}:undefined)
+  :activeArtifact==='extensions'?data?.artifacts?.extensionsJson:data?.artifacts?.manifestJson
  const canCreate=Boolean(data?.isValid&&data.content&&data.hash&&!create.isPending)
  return <div className="page-content snapshot-create-page"><div className="snapshot-back-link"><Link to="/snapshots"><ArrowLeft size={15}/>Snapshot inventory</Link></div><div className="page-heading"><div><div className="eyebrow">RELEASE MANAGEMENT / CAPTURE</div><h1>Create Snapshot</h1><p>Resolve and validate the current saved configuration before sealing a new immutable version.</p></div></div>
  {!environment?<div className="snapshot-empty-state"><CircleAlert size={23}/><strong>No Environment selected</strong><p>Select an Environment in Settings before creating a Snapshot.</p><Link to="/settings" className="snapshot-button snapshot-button--primary">Open Settings</Link></div>:<>
