@@ -123,14 +123,14 @@ public class SnapshotsController : BaseApiController
     [HttpPost("preview")]
     [Authorize(Policy = "perm:snapshots.read")]
     public async Task<ActionResult<ApiDtos.PreviewSnapshotResponse>> PreviewSnapshot(
-        [FromBody] ApiDtos.PreviewSnapshotRequest? request,
+        [FromQuery] string? initiatedBy,
         CancellationToken cancellationToken)
     {
         try
         {
             var preview = await _previewSnapshotCommandHandler.HandleAsync(
                 cancellationToken,
-                request?.InitiatedBy ?? "dashboard");
+                initiatedBy ?? "dashboard");
 
             return HandleResult(new ApiDtos.PreviewSnapshotResponse(
                 preview.Content,
