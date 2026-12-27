@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { useEnvironment } from '../../app/environment-context'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -353,7 +354,12 @@ function PluginConfigurationDrawer({ item, entry, configuration, revision, confi
   onClose: () => void
   onSaved: () => void
 }) {
-  const closeOnBackdrop = (event: React.MouseEvent<HTMLDivElement>) => {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+  const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose()
   }
   return <div className="snapshot-drawer-backdrop plugin-configuration-drawer-backdrop" onMouseDown={closeOnBackdrop}>
