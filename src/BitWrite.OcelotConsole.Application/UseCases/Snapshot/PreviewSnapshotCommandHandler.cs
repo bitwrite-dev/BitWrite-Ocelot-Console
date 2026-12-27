@@ -3,7 +3,6 @@ using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Application.UseCases.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
-using BitWrite.OcelotConsole.Plugin.Abstractions;
 using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
 using PluginGroup = BitWrite.OcelotConsole.Plugin.Abstractions.PluginGroup;
 using BitWrite.OcelotConsole.Domain.Services;
