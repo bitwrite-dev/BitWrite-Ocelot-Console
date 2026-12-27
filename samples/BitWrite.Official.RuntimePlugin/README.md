@@ -6,12 +6,20 @@ IRuntimePlugin configure/start/stop lifecycle. It intentionally does not
 register a Delegating Handler or Authentication Scheme because those Ocelot
 registrations are fixed when the Gateway Host is built.
 
-## Build the package
+## Build the package from this repository
 
-The sample consumes the published Gateway Abstractions SDK package from the
-repository's local package staging folder:
+The SDK packages are produced by the repository build and staged locally.
+From the repository root:
 
+    mkdir -p artifacts/packages
+    dotnet pack src/BitWrite.OcelotConsole.Plugin.Abstractions/BitWrite.OcelotConsole.Plugin.Abstractions.csproj --configuration Release --output artifacts/packages
+    dotnet pack src/BitWrite.OcelotConsole.Gateway.Abstractions/BitWrite.OcelotConsole.Gateway.Abstractions.csproj --configuration Release --output artifacts/packages
+    dotnet restore samples/BitWrite.Official.RuntimePlugin/BitWrite.Official.RuntimePlugin.csproj
     dotnet pack samples/BitWrite.Official.RuntimePlugin/BitWrite.Official.RuntimePlugin.csproj --configuration Release --output artifacts/packages
+
+The sample project uses its local NuGet.config to resolve the staged SDK package.
+The repository's public-package validation script performs this process using
+an isolated temporary package feed.
 
 Inspect the resulting nupkg and confirm it contains:
 
@@ -37,7 +45,8 @@ workflow, create and publish a Snapshot, and let every Gateway Node converge
 through its existing CurrentVersion / Request Gate activation path.
 
 The automated Runtime integration test creates a short-lived test Code Signing
-certificate and signs a test fixture package. This exercises the same NuGet
-signature, digest, package inspection, assembly loading, lifecycle, and dispatch
-contracts without requiring or exposing the production signing key. It is not
-a substitute for a production Official Publisher signature.
+certificate and signs a package built from this sample's Plugin implementation.
+This exercises the same NuGet signature, digest, package inspection, assembly
+loading, lifecycle, and dispatch contracts without requiring or exposing the
+production signing key. It is not a substitute for a production Official
+Publisher signature.

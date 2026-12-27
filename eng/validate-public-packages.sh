@@ -157,7 +157,7 @@ for sample in \
       "bitwrite/runtime.json" \
       "lib/net10.0/BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.dll" \
       "lib/net10.0/BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.deps.json"; do
-      printf '%s\\n' "$sample_entries" | grep -Fxq "$required" || fail "official Runtime Plugin sample is missing $required"
+      printf '%s\n' "$sample_entries" | grep -Fxq "$required" || fail "official Runtime Plugin sample is missing $required"
     done
   fi
 done
