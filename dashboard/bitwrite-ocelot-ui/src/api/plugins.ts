@@ -254,6 +254,7 @@ export function replacePluginRegistration(registration: PluginRegistration) {
     method: 'PUT',
     headers: { 'If-Match': `"inc-${registration.registrationIncarnation}:rev-${registration.registrationRevision}"` },
     body: JSON.stringify({ pluginId: registration.pluginId }),
+    environmentScoped: true,
   })
 }
 
@@ -261,5 +262,6 @@ export function unregisterPlugin(registration: PluginRegistration) {
   return apiRequest<void>(`/api/v1/plugin-registrations/${encodeURIComponent(registration.pluginId)}`, {
     method: 'DELETE',
     headers: { 'If-Match': `"inc-${registration.registrationIncarnation}:rev-${registration.registrationRevision}"` },
+    environmentScoped: true,
   })
 }
