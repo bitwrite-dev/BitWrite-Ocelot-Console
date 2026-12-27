@@ -50,7 +50,7 @@ export function OcelotJsonEditor({ value, onChange, className = '', title = 'con
   label?: string
   ariaLabel?: string
 }) {
-  const highlightRef = useRef<HTMLPreElement>(null)
+  const highlightRef = useRef<HTMLPreElement | null>(null)
   return <section className={`route-editor-code-preview ocelot-json-preview ocelot-json-editor ${className}`.trim()}>
     <div className="route-editor-code-header"><span>{label}</span><span>{title}</span></div>
     <div className="ocelot-json-editor-surface">
