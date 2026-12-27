@@ -60,9 +60,10 @@ function OrderEditor({
   const [draft, setDraft] = useState(savedOrder)
   const [selectedPluginId, setSelectedPluginId] = useState('')
 
+  const savedOrderKey = JSON.stringify(savedOrder)
   useEffect(() => {
     setDraft(savedOrder)
-  }, [savedOrder])
+  }, [savedOrderKey])
 
   const byId = useMemo(
     () => new Map(registeredPlugins.map(plugin => [plugin.pluginId, plugin])),

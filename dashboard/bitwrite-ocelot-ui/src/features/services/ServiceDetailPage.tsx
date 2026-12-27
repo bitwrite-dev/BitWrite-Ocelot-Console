@@ -154,7 +154,7 @@ export function ServiceDetailPage() {
       const current = servicePluginBindingsQuery.data?.find(binding => binding.pluginId === pluginId)
       if (!current && activation === 'Inherit') return Promise.resolve(servicePluginBindingsQuery.data ?? [])
       return setServicePluginBinding(serviceId, pluginId, {
-        required: current?.required ?? true,
+        required: current?.required ?? false,
         configuration: current?.configuration ?? null,
         activation,
       })
@@ -168,6 +168,9 @@ export function ServiceDetailPage() {
           queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }),
         ])
       }
+    },
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: servicePluginBindingsKey })
     },
   })
   const deleteMutation = useMutation({
