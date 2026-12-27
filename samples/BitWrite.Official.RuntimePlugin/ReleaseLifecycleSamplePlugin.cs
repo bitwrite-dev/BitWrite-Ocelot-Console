@@ -18,7 +18,7 @@ public sealed class ReleaseLifecycleSamplePlugin : IRuntimePlugin, IRuntimeLifec
         Id = "com.bitwrite.release-lifecycle-sample",
         Name = "BitWrite Release Lifecycle Sample",
         Description = "A minimal Gateway Plugin used to verify package activation through the existing Release lifecycle.",
-        Version = "1.0.0",
+        Version = "1.0.0-preview.1",
         Publisher = "BitWrite",
         PackageId = "BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample",
         Group = PluginGroup.Gateway,

@@ -34,7 +34,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
 {
     private const string PluginIdValue = "com.bitwrite.release-lifecycle-sample";
     private const string PackageId = "BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample";
-    private const string PackageVersion = "1.0.0";
+    private const string PackageVersion = "1.0.0-preview.1";
     private const string MiddlewareHeader = "X-BitWrite-Release-Lifecycle-Sample";
 
     [Fact]

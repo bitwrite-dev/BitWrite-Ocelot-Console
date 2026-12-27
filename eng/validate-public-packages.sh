@@ -147,7 +147,7 @@ for sample in \
       --configuration "$configuration" \
       --output "$sample_packages"
 
-    sample_nupkg="$(find "$sample_packages" -maxdepth 1 -type f -name 'BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.1.0.0.nupkg' -print -quit)"
+    sample_nupkg="$(find "$sample_packages" -maxdepth 1 -type f -name 'BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.1.0.0-preview.1.nupkg' -print -quit)"
     [[ -n "$sample_nupkg" ]] || fail "official Runtime Plugin sample package was not produced"
 
     sample_entries="$(unzip -Z1 "$sample_nupkg")"
