@@ -1,7 +1,7 @@
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
-using BitWrite.OcelotConsole.Application.UseCases.Plugin;
+using BitWrite.OcelotConsole.Plugin.Configuration;
 
 namespace BitWrite.OcelotConsole.Application.Interfaces;
 
@@ -20,6 +20,13 @@ public sealed record SnapshotValidationDiagnostic(
 public sealed record SnapshotValidationOutcome(
     bool IsValid,
     IReadOnlyList<SnapshotValidationDiagnostic> Diagnostics);
+
+/// <summary>
+/// The stable package metadata needed to validate one captured Gateway Plugin.
+/// </summary>
+public sealed record CapturedGatewayPluginValidationMetadata(
+    ConfigurationSchema? Schema,
+    IReadOnlyList<string> SupportedOcelotVersions);
 
 /// <summary>
 /// Validates a complete Plugin-aware Snapshot before it is sealed or applied.
@@ -59,5 +66,5 @@ public interface ISnapshotValidator
     SnapshotValidationOutcome ValidateForSealing(
         Snapshot snapshot,
         OcelotVersion ocelotVersion,
-        IReadOnlyDictionary<string, CapturedPlugin>? capturedGatewayPlugins = null);
+        IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>? capturedGatewayPlugins = null);
 }
