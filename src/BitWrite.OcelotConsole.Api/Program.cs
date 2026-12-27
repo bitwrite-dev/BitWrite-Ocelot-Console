@@ -98,6 +98,8 @@ namespace BitWrite.OcelotConsole.Api
                 sp.GetRequiredService<IConnectionMultiplexer>(),
                 packageStorageRoot,
                 sp.GetRequiredService<PluginPackageInspector>()));
+            builder.Services.AddSingleton<AppInterfaces.IPluginConfigurationSchemaProvider>(sp =>
+                sp.GetRequiredService<PluginPackageStore>());
 
             // PE-08.02: third-party publisher certificates require explicit approval.
             builder.Services.AddScoped<Infra.Plugins.Trust.PluginPublisherTrustStore>();
