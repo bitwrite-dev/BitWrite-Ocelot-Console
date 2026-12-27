@@ -2460,7 +2460,7 @@ body { background: var(--canvas); color: var(--text-primary); }
 
 /* Gateway Plugin configuration reuses the Snapshot side-drawer interaction pattern. */
 .plugin-configuration-drawer-backdrop {
-  z-index: 140;
+  z-index: 10000;
 }
 .plugin-configuration-drawer {
   width: min(620px, 94vw);
@@ -2475,10 +2475,20 @@ body { background: var(--canvas); color: var(--text-primary); }
   overflow-wrap: anywhere;
 }
 .plugin-configuration-drawer .snapshot-drawer-body {
-  display: block;
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow-x: hidden;
   padding: 18px 20px 24px;
 }
 .plugin-configuration-drawer .plugin-config-editor {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  flex: 1 0 auto;
+  flex-direction: column;
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -2543,7 +2553,13 @@ body { background: var(--canvas); color: var(--text-primary); }
   position: sticky;
   bottom: -24px;
   z-index: 2;
-  margin: 22px -20px -24px;
+  display: flex;
+  width: calc(100% + 40px);
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  margin: auto -20px -24px;
   padding: 14px 20px;
   border: 0;
   border-top: 1px solid #dce6f1;
@@ -2560,6 +2576,16 @@ body { background: var(--canvas); color: var(--text-primary); }
   min-height: 38px;
   white-space: nowrap;
 }
+.plugin-configuration-drawer .settings-savebar > span {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.plugin-configuration-drawer .settings-savebar .settings-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 @media (max-width: 760px) {
   .plugin-configuration-drawer { width: min(100vw, 620px); }
   .plugin-configuration-drawer .snapshot-drawer-header { padding: 19px; }
