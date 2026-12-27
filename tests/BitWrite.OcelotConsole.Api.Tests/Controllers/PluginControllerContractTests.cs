@@ -15,6 +15,7 @@ public class PluginControllerContractTests
     [InlineData(typeof(PluginCatalogController), nameof(PluginCatalogController.GetOne), "api/v1/plugin-catalog/{pluginId}", "GET", "perm:plugins.read")]
     [InlineData(typeof(PluginRegistrationsController), nameof(PluginRegistrationsController.Get), "api/v1/plugin-registrations", "GET", "perm:plugins.read")]
     [InlineData(typeof(PluginRegistrationsController), nameof(PluginRegistrationsController.GetOne), "api/v1/plugin-registrations/{pluginId}", "GET", "perm:plugins.read")]
+    [InlineData(typeof(PluginRegistrationsController), nameof(PluginRegistrationsController.GetReferences), "api/v1/plugin-registrations/{pluginId}/references", "GET", "perm:plugins.read")]
     [InlineData(typeof(PluginRegistrationsController), nameof(PluginRegistrationsController.Register), "api/v1/plugin-registrations", "POST", "perm:plugins.manage")]
     [InlineData(typeof(PluginRegistrationsController), nameof(PluginRegistrationsController.Replace), "api/v1/plugin-registrations/{pluginId}", "PUT", "perm:plugins.manage")]
     [InlineData(typeof(PluginRegistrationsController), nameof(PluginRegistrationsController.Unregister), "api/v1/plugin-registrations/{pluginId}", "DELETE", "perm:plugins.manage")]
