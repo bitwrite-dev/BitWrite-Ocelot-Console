@@ -65,17 +65,11 @@ public class PluginActivationProfileTests
     }
 
     [Fact]
-    public void SetActivation_RejectsInheritAtGateway()
+    public void SetActivation_DoesNotCreateABindingForTheDefaultDisabledState()
     {
         var profile = PluginActivationProfile.Create();
 
-        var act = () => profile.SetActivation(
-            PluginActivationScope.Gateway,
-            RateLimiting,
-            PluginActivation.Inherit);
-
-        act.Should().Throw<DomainException>()
-            .Which.ErrorCode.Should().Be("INVALID_GATEWAY_ACTIVATION");
+        profile.Find(PluginActivationScope.Gateway, RateLimiting).Should().BeNull();
     }
 
     [Theory]

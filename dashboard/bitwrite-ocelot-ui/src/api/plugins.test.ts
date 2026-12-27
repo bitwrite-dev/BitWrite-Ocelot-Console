@@ -78,7 +78,7 @@ describe('Plugin API resources', () => {
 
   it('removes a Gateway override to restore inherited activation', async () => {
     mockedRequest.mockResolvedValueOnce({ revision: 4 })
-    await removePluginActivation('gateway', 'plugin-a', 3)
+    await removePluginActivation('plugin-a', 3)
     expect(mockedRequest).toHaveBeenCalledWith(
       '/api/v1/plugin-settings/activation/gateway/plugin-a',
       {

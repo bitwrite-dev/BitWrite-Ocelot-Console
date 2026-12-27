@@ -217,13 +217,9 @@ export function setPluginActivation(
   )
 }
 
-export function removePluginActivation(
-  scope: PluginActivationScope,
-  pluginId: string,
-  revision: number,
-) {
+export function removePluginActivation(pluginId: string, revision: number) {
   return apiRequest<PluginSettings>(
-    `/api/v1/plugin-settings/activation/${scope}/${encodeURIComponent(pluginId)}`,
+    `/api/v1/plugin-settings/activation/gateway/${encodeURIComponent(pluginId)}`,
     {
       method: 'DELETE',
       environmentScoped: true,

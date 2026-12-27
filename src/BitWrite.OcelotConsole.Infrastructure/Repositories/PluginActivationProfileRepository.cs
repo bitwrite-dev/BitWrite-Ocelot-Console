@@ -132,15 +132,18 @@ public class RedisPluginActivationProfileRepository :
         }
 
         var gatewayBindings = ToBindings(document.GatewayBindings)
+            .Where(binding => binding.Activation != PluginActivation.Inherit)
             .ToDictionary(binding => binding.PluginId.Value, StringComparer.Ordinal);
 
         // Older profiles stored the root decision separately as GlobalBindings.
         // Preserve the effective pre-change behavior by moving that decision to
-        // Gateway only when no explicit Gateway override was saved.
+        // Gateway only when no explicit Gateway decision was saved. A legacy
+        // Gateway Inherit is treated as an absent binding because Gateway is now
+        // the root scope and cannot inherit.
         foreach (var legacyGlobal in ToBindings(document.LegacyGlobalBindings))
         {
-            if (!gatewayBindings.TryGetValue(legacyGlobal.PluginId.Value, out var gateway) ||
-                gateway.Activation == PluginActivation.Inherit)
+            if (!gatewayBindings.ContainsKey(legacyGlobal.PluginId.Value) &&
+                legacyGlobal.Activation != PluginActivation.Inherit)
             {
                 gatewayBindings[legacyGlobal.PluginId.Value] = legacyGlobal;
             }
