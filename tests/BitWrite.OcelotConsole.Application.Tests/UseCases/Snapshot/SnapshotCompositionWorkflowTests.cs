@@ -520,6 +520,6 @@ public class SnapshotCompositionWorkflowTests
         Mock.Of<ISnapshotValidator>(validator =>
             validator.ValidateForSealing(It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
                 It.IsAny<OcelotVersion>(),
-                It.IsAny<IReadOnlyDictionary<string, ConfigurationSchema?>?>()) ==
+                It.IsAny<IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>?>()) ==
             new SnapshotValidationOutcome(true, Array.Empty<SnapshotValidationDiagnostic>()));
 }

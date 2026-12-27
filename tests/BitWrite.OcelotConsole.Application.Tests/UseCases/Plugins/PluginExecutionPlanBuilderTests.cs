@@ -265,7 +265,8 @@ public class PluginExecutionPlanBuilderTests
                     null,
                     null,
                     [],
-                    []),
+                    [],
+                    ["20.0.0"]),
             ]);
 
         var result = PluginExecutionPlanBuilder.Build(capture);
