@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRoutes } from './api/routes'
 import { getServices } from './api/services'
+import { getPluginSettings } from './api/plugins'
 import { apiRequest } from './api/client'
 import { Navigate } from 'react-router-dom'
 import { LoginPage } from './features/auth/LoginPage'
@@ -68,7 +69,7 @@ const pageCopy: Record<string, { eyebrow: string; title: string; description: st
   '/publications': { eyebrow: 'RELEASE MANAGEMENT', title: 'Publications', description: 'Environment-wide publication history and current desired version.' },
 }
 
-type DraftCounts = { routes: number | null; services: number | null; globalConfig: number | null; total: number; hasErrors: boolean; loading: boolean }
+type DraftCounts = { routes: number | null; services: number | null; globalConfig: number | null; pluginSettings: number | null; total: number; hasErrors: boolean; loading: boolean }
 
 function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogout, draftCounts }: {
   collapsed: boolean; onToggle: () => void; mobileOpen: boolean; onMobileClose: () => void
@@ -97,7 +98,8 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogou
             const Icon = item.icon
             const draftCount = item.path === '/routes' ? draftCounts.routes
               : item.path === '/services' ? draftCounts.services
-              : item.path === '/configuration' ? draftCounts.globalConfig : null
+              : item.path === '/configuration' ? draftCounts.globalConfig
+              : item.path === '/plugins/activation' ? draftCounts.pluginSettings : null
             return <NavLink key={item.path} to={item.path} end={item.path === '/'} title={collapsed ? item.label : undefined}
               onClick={onMobileClose} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
               <Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>
@@ -193,7 +195,7 @@ async function fetchDraftStatus(signal?: AbortSignal): Promise<Omit<DraftCounts,
     return count
   }
 
-  const [routesResult, servicesResult, configResult] = await Promise.allSettled([
+  const [routesResult, servicesResult, configResult, pluginSettingsResult] = await Promise.allSettled([
     countPages(
       page => getRoutes({ page, pageSize: 100 }, signal),
       result => result.routes,
@@ -203,14 +205,16 @@ async function fetchDraftStatus(signal?: AbortSignal): Promise<Omit<DraftCounts,
       result => result.services,
     ),
     apiRequest<{ isDraft: boolean }>('/api/v1/global-configuration', { signal, environmentScoped: true }).then(result => result.isDraft ? 1 : 0),
+    getPluginSettings(signal).then(result => result.isDraft ? 1 : 0),
   ])
   const routes = routesResult.status === 'fulfilled' ? routesResult.value : null
   const services = servicesResult.status === 'fulfilled' ? servicesResult.value : null
   const globalConfig = configResult.status === 'fulfilled' ? configResult.value : null
-  const hasErrors = routes === null || services === null || globalConfig === null
+  const pluginSettings = pluginSettingsResult.status === 'fulfilled' ? pluginSettingsResult.value : null
+  const hasErrors = routes === null || services === null || globalConfig === null || pluginSettings === null
   return {
-    routes, services, globalConfig,
-    total: (routes ?? 0) + (services ?? 0) + (globalConfig ?? 0),
+    routes, services, globalConfig, pluginSettings,
+    total: (routes ?? 0) + (services ?? 0) + (globalConfig ?? 0) + (pluginSettings ?? 0),
     hasErrors,
   }
 }
@@ -247,7 +251,7 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
   })
   const draftCounts: DraftCounts = draftQuery.data
     ? { ...draftQuery.data, loading: false }
-    : { routes: null, services: null, globalConfig: null, total: 0, hasErrors: draftQuery.isError, loading: draftQuery.isPending }
+    : { routes: null, services: null, globalConfig: null, pluginSettings: null, total: 0, hasErrors: draftQuery.isError, loading: draftQuery.isPending }
 
   return <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
     <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(v => !v)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} user={user} onLogout={onLogout} draftCounts={draftCounts} />
