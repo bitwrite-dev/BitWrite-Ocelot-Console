@@ -2460,6 +2460,9 @@ body { background: var(--canvas); color: var(--text-primary); }
 
 /* Gateway Plugin configuration reuses the Snapshot side-drawer interaction pattern. */
 .plugin-configuration-drawer-backdrop {
+  top: 64px;
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
   z-index: 10000;
 }
 .plugin-configuration-drawer {
@@ -2550,41 +2553,41 @@ body { background: var(--canvas); color: var(--text-primary); }
   max-height: 48vh;
 }
 .plugin-configuration-drawer .settings-savebar {
-  position: sticky;
-  bottom: -24px;
-  z-index: 2;
+  position: static;
   display: flex;
-  width: calc(100% + 40px);
+  width: 100%;
   box-sizing: border-box;
   flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
-  margin: auto -20px -24px;
-  padding: 14px 20px;
-  border: 0;
-  border-top: 1px solid #dce6f1;
-  border-radius: 0;
+  gap: 20px;
+  margin: 30px 0 4px;
+  padding: 16px 18px;
+  border: 1px solid #dce6f1;
+  border-radius: 12px;
   background: #fff;
-  box-shadow: 0 -7px 20px rgba(20, 43, 73, .06);
-}
-.plugin-configuration-drawer .settings-savebar > span {
-  max-width: 330px;
-  line-height: 1.55;
-}
-.plugin-configuration-drawer .settings-savebar .settings-button {
-  flex: 0 0 auto;
-  min-height: 38px;
-  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(20, 43, 73, .055);
 }
 .plugin-configuration-drawer .settings-savebar > span {
   min-width: 0;
+  max-width: none;
   flex: 1 1 auto;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 .plugin-configuration-drawer .settings-savebar .settings-button {
+  display: inline-flex;
+  min-width: 154px;
+  min-height: 40px;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   white-space: nowrap;
 }
+
 
 @media (max-width: 760px) {
   .plugin-configuration-drawer { width: min(100vw, 620px); }
@@ -2593,10 +2596,13 @@ body { background: var(--canvas); color: var(--text-primary); }
   .plugin-configuration-drawer .plugin-config-fields { grid-template-columns: minmax(0, 1fr); }
   .plugin-configuration-drawer .ocelot-json-editor-surface { height: 280px; max-height: 42vh; }
   .plugin-configuration-drawer .settings-savebar {
-    bottom: -22px;
-    margin-inline: -16px;
-    margin-bottom: -22px;
-    padding-inline: 16px;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 24px;
+    padding: 14px;
+  }
+  .plugin-configuration-drawer .settings-savebar > span {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 430px) {
@@ -2605,6 +2611,8 @@ body { background: var(--canvas); color: var(--text-primary); }
     flex-direction: column;
     gap: 10px;
   }
-  .plugin-configuration-drawer .settings-savebar > span { max-width: none; }
-  .plugin-configuration-drawer .settings-savebar .settings-button { width: 100%; }
+  .plugin-configuration-drawer .settings-savebar .settings-button {
+    width: 100%;
+    min-width: 0;
+  }
 }
