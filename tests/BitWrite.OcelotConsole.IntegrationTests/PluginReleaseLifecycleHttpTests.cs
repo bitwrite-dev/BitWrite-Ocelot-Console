@@ -57,6 +57,7 @@ public sealed class PluginReleaseLifecycleHttpTests :
         var userId = await SeedAuthorizationState(roleName,
             "perm.plugins.read",
             "perm.plugins.manage",
+            "perm.snapshots.read",
             "perm.snapshots.manage");
 
         using var client = CreateAuthenticatedClient(userId, roleName, environment);
