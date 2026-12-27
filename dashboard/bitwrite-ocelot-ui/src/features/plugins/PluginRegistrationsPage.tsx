@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { MouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useEnvironment } from '../../app/environment-context'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -361,7 +362,7 @@ function PluginConfigurationDrawer({ item, entry, configuration, revision, confi
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose()
   }
-  return <div className="snapshot-drawer-backdrop plugin-configuration-drawer-backdrop" onMouseDown={closeOnBackdrop}>
+  return createPortal(<div className="snapshot-drawer-backdrop plugin-configuration-drawer-backdrop" onMouseDown={closeOnBackdrop}>
     <aside className="snapshot-drawer plugin-configuration-drawer" role="dialog" aria-modal="true" aria-label={`Configure ${item.manifest.name || item.pluginId}`}>
       <header className="snapshot-drawer-header">
         <div>
