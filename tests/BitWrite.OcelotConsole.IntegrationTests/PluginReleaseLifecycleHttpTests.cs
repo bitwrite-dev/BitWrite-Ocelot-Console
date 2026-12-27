@@ -138,7 +138,10 @@ public sealed class PluginReleaseLifecycleHttpTests :
         using var createdSnapshot = await client.PostAsJsonAsync(
             "/api/v1/snapshots",
             new { initiatedBy = "pe-08-04-integration-test" });
-        createdSnapshot.StatusCode.Should().Be(HttpStatusCode.OK);
+        var snapshotResponseBody = await createdSnapshot.Content.ReadAsStringAsync();
+        createdSnapshot.StatusCode.Should().Be(
+            HttpStatusCode.OK,
+            $"Snapshot creation response: {snapshotResponseBody}");
         using var snapshotDocument = JsonDocument.Parse(await createdSnapshot.Content.ReadAsStringAsync());
         var snapshotVersion = snapshotDocument.RootElement.GetProperty("version").GetInt32();
 
