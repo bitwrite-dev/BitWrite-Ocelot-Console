@@ -7,8 +7,8 @@ import {
 } from 'lucide-react'
 
 import {
-  getPluginCatalog, getPluginPackages, importPluginPackage,
-  type PluginCatalogEntry, type PluginManifest, type PluginPackageMetadata,
+  getPluginCatalog, getPluginPackages, getPluginObservations, importPluginPackage,
+  type PluginCatalogEntry, type PluginPackageMetadata,
 } from '../../api/plugins'
 
 const PAGE_SIZE = 12
@@ -59,6 +59,11 @@ function CatalogCard({ entry, packages }: { entry: PluginCatalogEntry; packages:
   const pluginPackages = packages.filter(item => item.pluginId === pluginId)
   const diagnostics = entry.diagnostics || []
   const compatibility = manifest?.compatibility
+  const observationsQuery = useQuery({
+    queryKey: ['plugin-observations', pluginId],
+    queryFn: ({ signal }) => getPluginObservations(pluginId, signal),
+    enabled: entry.registered === true && pluginId !== 'unknown',
+  })
 
   return (
     <article className="plugin-catalog-card">
@@ -119,6 +124,21 @@ function CatalogCard({ entry, packages }: { entry: PluginCatalogEntry; packages:
               <small>{diagnostic.stage}{diagnostic.path ? ' · ' + diagnostic.path : ''}</small>
             </div>)}
           </section>}
+          {entry.registered === true && <section className="plugin-detail-section">
+            <h3><Activity size={14} /> Gateway Runtime observations</h3>
+            {observationsQuery.isPending ? <p>Loading Gateway observations…</p>
+              : observationsQuery.isError ? <p role="alert">Runtime observations unavailable: {observationsQuery.error instanceof Error ? observationsQuery.error.message : 'Unknown error'}</p>
+              : observationsQuery.data.observations.length === 0 ? <p>No Gateway Nodes are registered in this Environment.</p>
+              : observationsQuery.data.observations.map(observation => <div className="plugin-diagnostic" key={observation.gatewayId}>
+                <div><strong>Gateway {observation.gatewayId}</strong><StateLabel value={observation.observationState === 'Reported' ? observation.freshness : observation.observationState} /></div>
+                <p>Package: {observation.packagePresence} · Runtime registration: {observation.runtimeRegistration}</p>
+                <p>Initialization: {observation.initialization} · Compatibility: {observation.compatibility}</p>
+                <p>Health: {observation.health} · Active: {observation.active}</p>
+                <small>{observation.activePublicationId ? 'Publication ' + observation.activePublicationId : 'No active Publication reported'}{observation.activeSnapshotId ? ' · Snapshot ' + observation.activeSnapshotId : ''}</small>
+                {observation.diagnosticCodes.length > 0 && <small>Diagnostics: {observation.diagnosticCodes.join(', ')}</small>}
+              </div>)}
+          </section>}
+          {entry.registered !== true && <section className="plugin-detail-section"><h3><Activity size={14} /> Gateway Runtime observations</h3><p>Runtime observations are available after Control Plane registration.</p></section>}
           {pluginPackages.length > 0 && <section className="plugin-detail-section">
             <h3><FileArchive size={14} /> Imported package versions</h3>
             {pluginPackages.map(item => <div className="plugin-package-row" key={item.packageId + '@' + item.packageVersion}>
