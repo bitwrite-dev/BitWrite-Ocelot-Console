@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useEnvironment } from '../../app/environment-context'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -39,6 +40,7 @@ function shortDigest(value: string | null | undefined): string {
 
 export function PluginRegistrationsPage() {
   const client = useQueryClient()
+  const { environment } = useEnvironment()
   const [confirming, setConfirming] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState<RegistrationGroupFilter>('All')
@@ -84,7 +86,7 @@ export function PluginRegistrationsPage() {
   }, [catalog.data, packages.data])
 
   const registerMutation = useMutation({
-    mutationFn: registerPlugin,
+    mutationFn: (pluginId: string) => registerPlugin(pluginId, environment),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['plugin-registrations'] })
       await client.invalidateQueries({ queryKey: ['plugin-catalog'] })
