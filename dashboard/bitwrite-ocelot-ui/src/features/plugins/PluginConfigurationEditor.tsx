@@ -8,6 +8,11 @@ import {
   type PluginCatalogEntry,
 } from '../../api/plugins'
 
+export function isGatewayPluginGroup(value: string | number | null | undefined): boolean {
+  const normalized = String(value ?? '').toLowerCase().replace(/[\\s_-]/g, '')
+  return normalized === '1' || normalized === 'gateway'
+}
+
 type JsonSchema = {
   type?: string
   title?: string
