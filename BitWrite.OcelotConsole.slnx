@@ -17,6 +17,7 @@
   </Folder>
   <Folder Name="/plugins/">
     <Project Path="Plugins/BitWrite.OcelotConsole.Plugin.RateLimiting/BitWrite.OcelotConsole.Plugin.RateLimiting.csproj" />
+    <Project Path="Plugins/BitWrite.OcelotConsole.Plugin.Consumers/BitWrite.OcelotConsole.Plugin.Consumers.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BitWrite.OcelotConsole.Api.Tests/BitWrite.OcelotConsole.Api.Tests.csproj" />
@@ -30,6 +31,7 @@
     <Project Path="tests/BitWrite.OcelotConsole.Infrastructure.Tests/BitWrite.OcelotConsole.Infrastructure.Tests.csproj" />
     <Project Path="tests/BitWrite.OcelotConsole.Plugin.Abstractions.Tests/BitWrite.OcelotConsole.Plugin.Abstractions.Tests.csproj" />
     <Project Path="tests/BitWrite.OcelotConsole.Plugin.Configuration.Tests/BitWrite.OcelotConsole.Plugin.Configuration.Tests.csproj" />
+    <Project Path="tests/BitWrite.OcelotConsole.Plugin.Consumers.Tests/BitWrite.OcelotConsole.Plugin.Consumers.Tests.csproj" />
     <Project Path="tests/BitWrite.OcelotConsole.SDK.Tests/BitWrite.OcelotConsole.SDK.Tests.csproj" />
   </Folder>
 </Solution>

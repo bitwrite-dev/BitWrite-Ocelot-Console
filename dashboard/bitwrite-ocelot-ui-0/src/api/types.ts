@@ -172,6 +172,7 @@ export interface AvailablePluginResponse {
   name: string
   version: string
   description: string | null
+  icon: string | null
   scope: string
   configurationSchemaJson: string | null
   defaultConfiguration: string | null

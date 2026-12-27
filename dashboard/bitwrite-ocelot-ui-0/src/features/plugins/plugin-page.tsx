@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Package, Plus } from 'lucide-react'
+import { Activity, Database, Gauge, KeyRound, Package, Plus, Route, ShieldCheck, Users } from 'lucide-react'
 
 import { PageHeader } from '@/components/app-layout'
 import { DataTable, type Column } from '@/components/data-table'
@@ -26,6 +26,17 @@ import {
   usePlugins,
   type InstallPluginBody,
 } from '@/features/services/queries'
+
+const pluginIcons = {
+  activity: Activity,
+  database: Database,
+  gauge: Gauge,
+  'key-round': KeyRound,
+  package: Package,
+  route: Route,
+  'shield-check': ShieldCheck,
+  users: Users,
+} as const
 
 const PAGE = 'page'
 const PAGE_SIZE = 'pageSize'
@@ -190,6 +201,9 @@ export function PluginPage() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {availablePlugins.map((plugin) => {
                 const isInstalled = installedIds.has(plugin.id)
+                const Icon = plugin.icon && plugin.icon in pluginIcons
+                  ? pluginIcons[plugin.icon as keyof typeof pluginIcons]
+                  : Package
                 const isInstalling =
                   mutations.install.isPending && mutations.install.variables?.id === plugin.id
                 return (
@@ -199,7 +213,7 @@ export function PluginPage() {
                   >
                     <div className="flex items-start gap-3">
                       <span className="mt-0.5 rounded-md bg-muted p-2">
-                        <Package className="size-5" aria-hidden="true" />
+                        <Icon className="size-5" aria-hidden="true" />
                       </span>
                       <div className="space-y-1">
                         <p className="font-medium">{plugin.name}</p>

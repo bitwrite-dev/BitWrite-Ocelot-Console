@@ -43,6 +43,7 @@ public static class PluginManifestValidator
             "name",
             diagnostics);
         ValidatePackageVersion(manifest.Version, pluginId, diagnostics);
+        ValidateOptionalIcon(manifest.Icon, pluginId, diagnostics);
         ValidateRequiredText(
             manifest.Publisher,
             PluginDiagnosticCodes.MissingPublisher,
@@ -210,6 +211,33 @@ public static class PluginManifestValidator
                 $"The Manifest value at '{path}' must be an absolute HTTP or HTTPS URL.",
                 pluginId,
                 path);
+        }
+    }
+
+    private static void ValidateOptionalIcon(
+        string? value,
+        PluginId? pluginId,
+        List<PluginDiagnostic> diagnostics)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        var valid = value.Length is > 0 and <= 64 &&
+                    value[0] is >= 'a' and <= 'z' &&
+                    value[^1] is >= 'a' and <= 'z' or >= '0' and <= '9' &&
+                    value.All(character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '-') &&
+                    !value.Contains("--", StringComparison.Ordinal);
+
+        if (!valid)
+        {
+            Add(
+                diagnostics,
+                PluginDiagnosticCodes.InvalidPluginIcon,
+                "The Plugin icon must be a lowercase kebab-case Lucide icon name.",
+                pluginId,
+                "icon");
         }
     }
 

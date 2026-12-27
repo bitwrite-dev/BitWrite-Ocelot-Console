@@ -32,6 +32,7 @@ public record AvailablePluginResponse(
     string Name,
     string Version,
     string? Description,
+    string? Icon,
     PluginScope Scope,
     string? ConfigurationSchemaJson,
     string? DefaultConfiguration

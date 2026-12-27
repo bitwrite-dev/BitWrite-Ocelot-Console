@@ -481,11 +481,14 @@ The Manifest must provide enough information to identify at least:
 
 -   Stable Plugin ID
 -   Display name and description
+-   Optional Control Plane icon identifier, expressed as a supported Lucide icon name
 -   Plugin version
 -   Plugin group: `Gateway` or `ServiceRoute`
 -   Compatible Runtime/SDK versions
 -   Runtime entry-point or loading information
 -   Plugin dependencies, if any
+
+Icon metadata is optional and presentation-only. It uses a lowercase kebab-case Lucide icon name; the Control Plane renders a default icon when omitted or unsupported. Arbitrary SVG, HTML, data URLs, and external image URLs are not accepted as Manifest icons.
 
 Exact versioning rules, dependency semantics, compatibility policies,
 and Manifest format must be finalized during Plugin SDK contract design.
