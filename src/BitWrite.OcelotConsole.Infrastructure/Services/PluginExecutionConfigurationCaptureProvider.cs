@@ -116,23 +116,29 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             var group = metadata.Group == Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway
                 ? PluginGroup.Gateway
                 : PluginGroup.ServiceRoute;
+            var isGatewayEnabled = group == PluginGroup.Gateway &&
+                PluginActivationResolver.Resolve(
+                    group,
+                    DomainPluginId.From(plugin.Id.Value),
+                    activationProfile) == PluginActivation.Enabled;
             var hasExactGatewayPackage = group == PluginGroup.Gateway &&
                 !string.IsNullOrWhiteSpace(metadata.PackageId) &&
                 !string.IsNullOrWhiteSpace(metadata.PackageDigest);
 
-            // Package-backed Gateway Plugins own their schema and default inside
-            // the exact immutable package selected by registration. Never invoke
-            // a local implementation or silently fall back to another package.
-            var implementation = hasExactGatewayPackage
+            // Disabled Gateway Plugins are not part of the Execution Plan and
+            // therefore must not make Snapshot creation depend on their package
+            // schema being available. Active package-backed Plugins use only the
+            // exact immutable package selected by registration.
+            var implementation = group == PluginGroup.Gateway
                 ? null
                 : _pluginCatalog.Find(plugin.Id.Value);
             ConfigurationSchema? gatewaySchema;
-            if (hasExactGatewayPackage)
+            if (hasExactGatewayPackage && isGatewayEnabled)
             {
                 if (_packageSchemas is null)
                 {
                     throw new InvalidOperationException(
-                        $"The exact-package configuration schema provider is unavailable for Gateway Plugin '{plugin.Id.Value}'.");
+                        $"The exact-package configuration schema provider is unavailable for active Gateway Plugin '{plugin.Id.Value}'.");
                 }
 
                 gatewaySchema = await _packageSchemas.GetSchemaAsync(
@@ -142,6 +148,12 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                     metadata.PackageDigest!,
                     ConfigurationScope.Gateway,
                     cancellationToken);
+            }
+            else if (group == PluginGroup.Gateway)
+            {
+                gatewaySchema = isGatewayEnabled
+                    ? implementation?.GetSchema(ConfigurationScope.Gateway)
+                    : null;
             }
             else
             {

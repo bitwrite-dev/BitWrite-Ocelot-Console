@@ -174,6 +174,41 @@ public class PluginExecutionConfigurationCaptureProviderTests
     }
 
     [Fact]
+    public async Task Capture_DoesNotResolvePackageSchemaForDisabledGatewayPlugin()
+    {
+        const string pluginIdValue = "plugin-consumers";
+        const string packageId = "BitWrite.OcelotConsole.Plugin.Consumers";
+        const string packageDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var revision = new Mock<IConfigurationRevisionStore>();
+        revision.Setup(store => store.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(9));
+
+        var pluginId = DomainPluginId.From(pluginIdValue);
+        var metadata = TestPluginRegistration.Metadata(pluginIdValue) with
+        {
+            PackageId = packageId,
+            PackageDigest = packageDigest,
+            Group = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway,
+        };
+        var registered = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin.Register(pluginId, metadata);
+        var plugins = new Mock<IPluginRepository>();
+        plugins.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([registered]);
+
+        var capture = await CreateProvider(
+                revision.Object,
+                pluginRepository: plugins.Object)
+            .CaptureAsync();
+
+        capture.Plugins.Should().ContainSingle()
+            .Which.GatewaySchema.Should().BeNull();
+
+        var build = PluginExecutionPlanBuilder.Build(capture);
+        build.IsValid.Should().BeTrue();
+        build.Plan!.GatewayPlugins.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Capture_UsesExactRegisteredPackageGatewaySchemaAndDefaultInTheExecutionPlan()
     {
         const string pluginIdValue = "plugin-consumers";
