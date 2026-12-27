@@ -248,7 +248,7 @@ public class RepositoryRoundTripTests
         var profile = PluginActivationProfile.Create();
         var rateLimiting = PluginId.From("plugin-rate-limiting");
         var audit = PluginId.From("plugin-audit");
-        profile.SetActivation(PluginActivationScope.Global, rateLimiting, PluginActivation.Enabled);
+        profile.SetActivation(PluginActivationScope.Gateway, rateLimiting, PluginActivation.Enabled);
         profile.SetActivation(PluginActivationScope.Gateway, audit, PluginActivation.Disabled);
         profile.SetGatewayPluginOrder([audit]);
         profile.SetServiceRoutePluginOrder([audit, rateLimiting]);
@@ -256,7 +256,7 @@ public class RepositoryRoundTripTests
         await repository.UpdateAsync(profile);
         var loaded = await repository.GetAsync();
 
-        loaded.Find(PluginActivationScope.Global, rateLimiting)!.Activation
+        loaded.Find(PluginActivationScope.Gateway, rateLimiting)!.Activation
             .Should().Be(PluginActivation.Enabled);
         loaded.Find(PluginActivationScope.Gateway, audit)!.Activation
             .Should().Be(PluginActivation.Disabled);

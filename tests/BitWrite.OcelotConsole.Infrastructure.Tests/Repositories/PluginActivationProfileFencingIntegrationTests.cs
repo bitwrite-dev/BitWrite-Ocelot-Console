@@ -107,7 +107,7 @@ public sealed class PluginActivationProfileFencingIntegrationTests : IAsyncLifet
         saved.RootElement.TryGetProperty("globalBindings", out _).Should().BeFalse();
         saved.RootElement.GetProperty("gatewayBindings").EnumerateArray()
             .Select(binding => binding.GetProperty("activation").GetString())
-            .Should().OnlyContain(activation => activation is "Enabled" or "Disabled");
+            .Should().OnlyContain(activation => activation == "Enabled" || activation == "Disabled");
     }
 
     [Fact]
