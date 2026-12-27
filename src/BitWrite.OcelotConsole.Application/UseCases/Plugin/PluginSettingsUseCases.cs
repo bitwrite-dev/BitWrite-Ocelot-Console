@@ -111,6 +111,7 @@ public sealed class PluginSettingsCommandHandler
     private readonly IPluginRepository _plugins;
     private readonly IPluginActivationProfileRepository _profiles;
     private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginConfigurationSchemaProvider? _packageSchemas;
     private readonly IDomainEventDispatcher _events;
     private readonly IFencedDistributedLock _fencedLock;
     private readonly ILogger<PluginSettingsCommandHandler>? _logger;
@@ -121,11 +122,13 @@ public sealed class PluginSettingsCommandHandler
         IConfigurationPluginCatalog catalog,
         IDomainEventDispatcher events,
         IFencedDistributedLock fencedLock,
-        ILogger<PluginSettingsCommandHandler>? logger = null)
+        ILogger<PluginSettingsCommandHandler>? logger = null,
+        IPluginConfigurationSchemaProvider? packageSchemas = null)
     {
         _plugins = plugins;
         _profiles = profiles;
         _catalog = catalog;
+        _packageSchemas = packageSchemas;
         _events = events;
         _fencedLock = fencedLock;
         _logger = logger;
@@ -172,8 +175,7 @@ public sealed class PluginSettingsCommandHandler
                         "GATEWAY_PLUGIN_CONFIGURATION_SCOPE_INVALID");
                 }
 
-                ValidateGatewayConfiguration(plugin, command.Configuration);
-                return Task.CompletedTask;
+                return ValidateGatewayConfigurationAsync(plugin, command.Configuration, cancellationToken);
             },
             profile => profile.SetGatewayPluginConfiguration(
                 command.PluginId,
@@ -464,15 +466,15 @@ public sealed class PluginSettingsCommandHandler
             $"Plugin '{pluginId.Value}' is not registered.",
             "PLUGIN_NOT_REGISTERED");
 
-    private void ValidateGatewayConfiguration(
+    private async Task ValidateGatewayConfigurationAsync(
         Domain.Aggregates.Plugin.Plugin plugin,
-        string? configuration)
+        string? configuration,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(configuration))
             return;
 
-        var schema = _catalog.Find(plugin.Id.Value)
-            ?.GetSchema(ConfigurationScope.Gateway);
+        var schema = await GetConfigurationSchemaAsync(plugin, ConfigurationScope.Gateway, cancellationToken);
         if (schema is null)
         {
             throw new DomainException(
@@ -499,6 +501,27 @@ public sealed class PluginSettingsCommandHandler
                 "PLUGIN_CONFIGURATION_INVALID");
         }
     }
+
+    private async Task<ConfigurationSchema?> GetConfigurationSchemaAsync(
+        Domain.Aggregates.Plugin.Plugin plugin,
+        ConfigurationScope scope,
+        CancellationToken cancellationToken)
+    {
+        if (_packageSchemas is not null &&
+            !string.IsNullOrWhiteSpace(plugin.Metadata.PackageId) &&
+            !string.IsNullOrWhiteSpace(plugin.Metadata.PackageDigest))
+        {
+            return await _packageSchemas.GetSchemaAsync(
+                plugin.Id.Value,
+                plugin.Metadata.PackageId,
+                plugin.Metadata.Version,
+                plugin.Metadata.PackageDigest,
+                scope,
+                cancellationToken);
+        }
+
+        return _catalog.Find(plugin.Id.Value)?.GetSchema(scope);
+    }
 }
 
 
@@ -520,48 +543,99 @@ public sealed record PluginConfigurationSchemaResponse(
 public sealed class GetPluginConfigurationSchemaQueryHandler
 {
     private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginRepository? _plugins;
+    private readonly IPluginConfigurationSchemaProvider? _packageSchemas;
 
-    public GetPluginConfigurationSchemaQueryHandler(IConfigurationPluginCatalog catalog)
+    public GetPluginConfigurationSchemaQueryHandler(
+        IConfigurationPluginCatalog catalog,
+        IPluginRepository? plugins = null,
+        IPluginConfigurationSchemaProvider? packageSchemas = null)
     {
         _catalog = catalog;
+        _plugins = plugins;
+        _packageSchemas = packageSchemas;
     }
 
-    public Task<PluginConfigurationSchemaResponse> HandleAsync(
+    public async Task<PluginConfigurationSchemaResponse> HandleAsync(
         GetPluginConfigurationSchemaQuery query,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var plugin = _catalog.Find(query.PluginId)
-            ?? throw new DomainException(
-                $"Configuration Plugin '{query.PluginId}' was not found.",
-                "PLUGIN_NOT_FOUND");
-
-        var expectedScope = plugin.Manifest.Group switch
+        ConfigurationSchema? schema;
+        if (_plugins is not null && _packageSchemas is not null)
         {
-            PluginGroup.Gateway when query.Scope == ConfigurationScope.Gateway => true,
-            PluginGroup.ServiceRoute when query.Scope is ConfigurationScope.Service or ConfigurationScope.Route => true,
-            _ => false,
-        };
+            var registration = await _plugins.GetAsync(
+                PluginId.From(query.PluginId), cancellationToken)
+                ?? throw new DomainException(
+                    $"Plugin '{query.PluginId}' is not registered.",
+                    "PLUGIN_NOT_REGISTERED");
 
-        if (!expectedScope)
+            var expectedScope = registration.Metadata.Group switch
+            {
+                PluginRegistrationGroup.Gateway when query.Scope == ConfigurationScope.Gateway => true,
+                PluginRegistrationGroup.ServiceRoute when query.Scope is ConfigurationScope.Service or ConfigurationScope.Route => true,
+                _ => false,
+            };
+            if (!expectedScope)
+            {
+                throw new DomainException(
+                    $"Configuration scope '{query.Scope}' is not supported for Plugin '{query.PluginId}'.",
+                    "PLUGIN_CONFIGURATION_SCOPE_INVALID");
+            }
+
+            if (string.IsNullOrWhiteSpace(registration.Metadata.PackageId) ||
+                string.IsNullOrWhiteSpace(registration.Metadata.PackageDigest))
+            {
+                throw new DomainException(
+                    $"Registered Plugin '{query.PluginId}' has no immutable package identity.",
+                    "PLUGIN_PACKAGE_NOT_AVAILABLE");
+            }
+
+            schema = await _packageSchemas.GetSchemaAsync(
+                query.PluginId,
+                registration.Metadata.PackageId,
+                registration.Metadata.Version,
+                registration.Metadata.PackageDigest,
+                query.Scope,
+                cancellationToken);
+        }
+        else
         {
-            throw new DomainException(
-                $"Configuration scope '{query.Scope}' is not supported for Plugin '{query.PluginId}'.",
-                "PLUGIN_CONFIGURATION_SCOPE_INVALID");
+            var plugin = _catalog.Find(query.PluginId)
+                ?? throw new DomainException(
+                    $"Configuration Plugin '{query.PluginId}' was not found.",
+                    "PLUGIN_NOT_FOUND");
+
+            var expectedScope = plugin.Manifest.Group switch
+            {
+                PluginGroup.Gateway when query.Scope == ConfigurationScope.Gateway => true,
+                PluginGroup.ServiceRoute when query.Scope is ConfigurationScope.Service or ConfigurationScope.Route => true,
+                _ => false,
+            };
+            if (!expectedScope)
+            {
+                throw new DomainException(
+                    $"Configuration scope '{query.Scope}' is not supported for Plugin '{query.PluginId}'.",
+                    "PLUGIN_CONFIGURATION_SCOPE_INVALID");
+            }
+
+            schema = plugin.GetSchema(query.Scope);
         }
 
-        var schema = plugin.GetSchema(query.Scope)
-            ?? throw new DomainException(
+        if (schema is null)
+        {
+            throw new DomainException(
                 $"Configuration schema for Plugin '{query.PluginId}' at scope '{query.Scope}' is unavailable.",
                 "PLUGIN_CONFIGURATION_SCHEMA_UNAVAILABLE");
+        }
 
         var validation = ConfigurationSchemaValidator.Validate(
             schema,
             query.Scope,
             BitWrite.OcelotConsole.Plugin.Abstractions.PluginId.Create(query.PluginId));
 
-        return Task.FromResult(new PluginConfigurationSchemaResponse(
+        return new PluginConfigurationSchemaResponse(
             query.PluginId,
             query.Scope.ToString(),
             schema.SchemaVersion,
@@ -569,6 +643,6 @@ public sealed class GetPluginConfigurationSchemaQueryHandler
             schema.DefaultConfiguration,
             schema.ConfigurationRequirement.ToString(),
             validation.IsValid,
-            validation.Diagnostics));
+            validation.Diagnostics);
     }
 }
