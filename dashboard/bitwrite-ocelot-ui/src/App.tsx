@@ -17,6 +17,7 @@ import { CreateSnapshotPage } from './features/snapshots/CreateSnapshotPage'
 import { PublicationsPage } from './features/publications/PublicationsPage'
 import { PluginCatalogPage } from './features/plugins/PluginCatalogPage'
 import { PluginRegistrationsPage } from './features/plugins/PluginRegistrationsPage'
+import { PluginActivationPage } from './features/plugins/PluginActivationPage'
 import { RoutesPage, RouteCreatePage, RouteDetailPage, RouteEditPage } from './features/routes/RoutesPage'
 import { useEnvironment } from './app/environment-context'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
@@ -24,7 +25,7 @@ import {
   Activity, ArrowDownRight, ArrowUpRight, Boxes, ChevronDown,
   ChevronRight, CircleHelp, FileCode2, Gauge, GitBranch,
   Layers3, LayoutDashboard, LifeBuoy, Menu, Network, Package,
-  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2, AlertTriangle, CheckCircle2,
+  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2, SlidersHorizontal, AlertTriangle, CheckCircle2,
   ShieldCheck, Workflow, X, LogOut,
 } from 'lucide-react'
 
@@ -42,6 +43,7 @@ const navigation: NavGroup[] = [
   { label: 'PLUGIN ECOSYSTEM', items: [
     { label: 'Plugin catalog', path: '/plugins/catalog', icon: Boxes },
     { label: 'Registrations', path: '/plugins/registrations', icon: Package },
+    { label: 'Activation', path: '/plugins/activation', icon: SlidersHorizontal },
     { label: 'Runtime observations', path: '/plugins/observations', icon: Activity },
   ] },
   { label: 'RELEASE MANAGEMENT', items: [
@@ -60,6 +62,7 @@ const pageCopy: Record<string, { eyebrow: string; title: string; description: st
   '/configuration': { eyebrow: 'GATEWAY MANAGEMENT', title: 'Global configuration', description: 'Environment-wide Ocelot configuration.' },
   '/plugins/catalog': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin catalog', description: 'Discover Plugin Manifest metadata available to the Control Plane.' },
   '/plugins/registrations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Registrations', description: 'Manage stable Plugin identities registered with the Control Plane.' },
+  '/plugins/activation': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin Activation', description: 'Manage Environment-wide desired Plugin activation and deterministic execution order.' },
   '/plugins/observations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Runtime observations', description: 'Gateway-reported package and Runtime evidence, with freshness.' },
   '/snapshots': { eyebrow: 'RELEASE MANAGEMENT', title: 'Snapshots', description: 'Immutable, validated representations of desired Gateway state.' },
   '/publications': { eyebrow: 'RELEASE MANAGEMENT', title: 'Publications', description: 'Environment-wide publication history and current desired version.' },
@@ -270,7 +273,8 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
             <Route path="/publications" element={<PublicationsPage />} />
             <Route path="/plugins/catalog" element={<PluginCatalogPage />} />
             <Route path="/plugins/registrations" element={<PluginRegistrationsPage />} />
-            {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration' && path !== '/snapshots' && path !== '/snapshots/new' && path !== '/publications' && path !== '/plugins/catalog' && path !== '/plugins/registrations').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+            <Route path="/plugins/activation" element={<PluginActivationPage />} />
+            {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration' && path !== '/snapshots' && path !== '/snapshots/new' && path !== '/publications' && path !== '/plugins/catalog' && path !== '/plugins/registrations' && path !== '/plugins/activation').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
             <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
           </Routes>
         </div>

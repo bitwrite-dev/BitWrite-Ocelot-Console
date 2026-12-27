@@ -199,6 +199,58 @@ export function getPluginSettings(signal?: AbortSignal) {
   return apiRequest<PluginSettings>('/api/v1/plugin-settings', { signal, environmentScoped: true })
 }
 
+export type PluginActivationState = 'Inherit' | 'Enabled' | 'Disabled'
+export type PluginActivationScope = 'global' | 'gateway'
+export type PluginOrderList = 'gateway' | 'service-route'
+
+export function setPluginActivation(
+  scope: PluginActivationScope,
+  pluginId: string,
+  activation: Exclude<PluginActivationState, 'Inherit'> | 'Inherit',
+  revision: number,
+) {
+  return apiRequest<PluginSettings>(
+    `/api/v1/plugin-settings/activation/${scope}/${encodeURIComponent(pluginId)}`,
+    {
+      method: 'PUT',
+      environmentScoped: true,
+      headers: { 'If-Match': `"rev-${revision}"` },
+      body: JSON.stringify({ activation }),
+    },
+  )
+}
+
+export function removePluginActivation(
+  scope: PluginActivationScope,
+  pluginId: string,
+  revision: number,
+) {
+  return apiRequest<PluginSettings>(
+    `/api/v1/plugin-settings/activation/${scope}/${encodeURIComponent(pluginId)}`,
+    {
+      method: 'DELETE',
+      environmentScoped: true,
+      headers: { 'If-Match': `"rev-${revision}"` },
+    },
+  )
+}
+
+export function savePluginOrder(
+  list: PluginOrderList,
+  pluginIds: string[],
+  revision: number,
+) {
+  return apiRequest<PluginSettings>(
+    `/api/v1/plugin-settings/order/${list}`,
+    {
+      method: 'PUT',
+      environmentScoped: true,
+      headers: { 'If-Match': `"rev-${revision}"` },
+      body: JSON.stringify({ pluginIds }),
+    },
+  )
+}
+
 export function saveGatewayPluginConfiguration(
   pluginId: string,
   configuration: unknown,

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiRequest } from './client'
-import { getPluginCatalog, getPluginObservations, getPluginPackages, getPluginReferences, importPluginPackage } from './plugins'
+import { getPluginCatalog, getPluginObservations, getPluginPackages, getPluginReferences, getPluginSettings, importPluginPackage, removePluginActivation, savePluginOrder, setPluginActivation } from './plugins'
 
 vi.mock('./client', () => ({ apiRequest: vi.fn() }))
 const mockedRequest = vi.mocked(apiRequest)
@@ -35,6 +35,56 @@ describe('Plugin API resources', () => {
     expect((options?.body as FormData).get('package')).toBe(file)
     expect(options).not.toHaveProperty('headers')
   })
+  it('loads Environment Plugin settings', async () => {
+    mockedRequest.mockResolvedValueOnce({ revision: 3 })
+    await getPluginSettings()
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/v1/plugin-settings',
+      { signal: undefined, environmentScoped: true },
+    )
+  })
+
+  it('sets Global activation with the current settings revision', async () => {
+    mockedRequest.mockResolvedValueOnce({ revision: 4 })
+    await setPluginActivation('global', 'plugin-a', 'Enabled', 3)
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/v1/plugin-settings/activation/global/plugin-a',
+      {
+        method: 'PUT',
+        environmentScoped: true,
+        headers: { 'If-Match': '"rev-3"' },
+        body: JSON.stringify({ activation: 'Enabled' }),
+      },
+    )
+  })
+
+  it('removes a Gateway override to restore inherited activation', async () => {
+    mockedRequest.mockResolvedValueOnce({ revision: 4 })
+    await removePluginActivation('gateway', 'plugin-a', 3)
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/v1/plugin-settings/activation/gateway/plugin-a',
+      {
+        method: 'DELETE',
+        environmentScoped: true,
+        headers: { 'If-Match': '"rev-3"' },
+      },
+    )
+  })
+
+  it('saves ServiceRoute order independently with optimistic concurrency', async () => {
+    mockedRequest.mockResolvedValueOnce({ revision: 4 })
+    await savePluginOrder('service-route', ['plugin-a', 'plugin-b'], 3)
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/v1/plugin-settings/order/service-route',
+      {
+        method: 'PUT',
+        environmentScoped: true,
+        headers: { 'If-Match': '"rev-3"' },
+        body: JSON.stringify({ pluginIds: ['plugin-a', 'plugin-b'] }),
+      },
+    )
+  })
+
   it('requests lifecycle references for a registered Plugin', async () => {
     mockedRequest.mockResolvedValueOnce({ pluginId: 'plugin-consumers', references: [] })
     await getPluginReferences('plugin-consumers')
