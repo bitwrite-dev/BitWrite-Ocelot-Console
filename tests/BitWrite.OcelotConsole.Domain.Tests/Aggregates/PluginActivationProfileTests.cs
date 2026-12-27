@@ -8,7 +8,7 @@ using FluentAssertions;
 namespace BitWrite.OcelotConsole.Domain.Tests.Aggregates;
 
 /// <summary>
-/// The activation profile is the Control Plane owner of Global/Gateway
+/// The activation profile is the Control Plane owner of root Gateway
 /// activation and both administrator order lists. It is not GlobalConfiguration.
 /// </summary>
 public class PluginActivationProfileTests
@@ -21,7 +21,6 @@ public class PluginActivationProfileTests
     {
         var profile = PluginActivationProfile.Create();
 
-        profile.GlobalBindings.Should().BeEmpty();
         profile.GatewayBindings.Should().BeEmpty();
         profile.GatewayPluginOrder.Should().BeEmpty();
         profile.ServiceRoutePluginOrder.Should().BeEmpty();
@@ -29,54 +28,54 @@ public class PluginActivationProfileTests
     }
 
     [Fact]
-    public void SetActivation_StoresGlobalAndGatewayDecisionsSeparately()
+    public void SetActivation_StoresTheGatewayRootDecision()
     {
         var profile = PluginActivationProfile.Create();
 
-        profile.SetActivation(PluginActivationScope.Global, RateLimiting, PluginActivation.Enabled);
-        profile.SetActivation(PluginActivationScope.Gateway, RateLimiting, PluginActivation.Disabled);
+        profile.SetActivation(PluginActivationScope.Gateway, RateLimiting, PluginActivation.Enabled);
 
-        profile.Find(PluginActivationScope.Global, RateLimiting)!.Activation
-            .Should().Be(PluginActivation.Enabled);
         profile.Find(PluginActivationScope.Gateway, RateLimiting)!.Activation
-            .Should().Be(PluginActivation.Disabled);
+            .Should().Be(PluginActivation.Enabled);
     }
 
     [Fact]
     public void SetActivation_ReplacesAnExistingDecisionAtTheSameScope()
     {
         var profile = PluginActivationProfile.Create();
-        profile.SetActivation(PluginActivationScope.Global, RateLimiting, PluginActivation.Enabled);
+        profile.SetActivation(PluginActivationScope.Gateway, RateLimiting, PluginActivation.Enabled);
 
-        profile.SetActivation(PluginActivationScope.Global, RateLimiting, PluginActivation.Disabled);
+        profile.SetActivation(PluginActivationScope.Gateway, RateLimiting, PluginActivation.Disabled);
 
-        profile.GlobalBindings.Should().ContainSingle()
+        profile.GatewayBindings.Should().ContainSingle()
             .Which.Activation.Should().Be(PluginActivation.Disabled);
     }
 
     [Fact]
-    public void SetActivation_RejectsInheritAtGlobal()
+    public void SetActivation_RejectsInheritAtGatewayRoot()
     {
         var profile = PluginActivationProfile.Create();
 
         var act = () => profile.SetActivation(
-            PluginActivationScope.Global,
+            PluginActivationScope.Gateway,
             RateLimiting,
             PluginActivation.Inherit);
 
         act.Should().Throw<DomainException>()
-            .Which.ErrorCode.Should().Be("INVALID_GLOBAL_ACTIVATION");
+            .Which.ErrorCode.Should().Be("INVALID_GATEWAY_ACTIVATION");
     }
 
     [Fact]
-    public void SetActivation_AllowsInheritAtGateway()
+    public void SetActivation_RejectsInheritAtGateway()
     {
         var profile = PluginActivationProfile.Create();
 
-        profile.SetActivation(PluginActivationScope.Gateway, RateLimiting, PluginActivation.Inherit);
+        var act = () => profile.SetActivation(
+            PluginActivationScope.Gateway,
+            RateLimiting,
+            PluginActivation.Inherit);
 
-        profile.Find(PluginActivationScope.Gateway, RateLimiting)!.Activation
-            .Should().Be(PluginActivation.Inherit);
+        act.Should().Throw<DomainException>()
+            .Which.ErrorCode.Should().Be("INVALID_GATEWAY_ACTIVATION");
     }
 
     [Theory]
@@ -115,11 +114,10 @@ public class PluginActivationProfileTests
     }
 
     [Fact]
-    public void Reconstitute_RejectsInheritAtGlobal()
+    public void Reconstitute_RejectsInheritAtGatewayRoot()
     {
         var act = () => PluginActivationProfile.Reconstitute(
             [new PluginActivationBinding(RateLimiting, PluginActivation.Inherit)],
-            null,
             null,
             null,
             isDraft: false,
@@ -127,7 +125,7 @@ public class PluginActivationProfileTests
             DateTimeOffset.UtcNow);
 
         act.Should().Throw<DomainException>()
-            .Which.ErrorCode.Should().Be("INVALID_GLOBAL_ACTIVATION");
+            .Which.ErrorCode.Should().Be("INVALID_GATEWAY_ACTIVATION");
     }
 
     [Fact]

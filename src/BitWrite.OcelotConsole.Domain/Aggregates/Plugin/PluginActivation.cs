@@ -37,13 +37,13 @@ public enum PluginActivationScope
     Unspecified = 0,
 
     /// <summary>The Environment-wide root activation scope for the managed Gateway deployment.</summary>
-    Gateway = 1,
+    Gateway = 2,
 
     /// <summary>A Service.</summary>
-    Service = 2,
+    Service = 3,
 
     /// <summary>A Route.</summary>
-    Route = 3,
+    Route = 4,
 }
 
 /// <summary>
