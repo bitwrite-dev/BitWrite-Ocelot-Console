@@ -48,4 +48,10 @@ ConfigurationSubscriberPackageLifecycleTests builds and signs a temporary test p
 
 The test uses mocked Redis, Ocelot acknowledgement, lifecycle authorization, and Control Plane transport so it remains deterministic in CI. The temporary certificate proves package signature-verification mechanics; it is not the production Official Publisher identity.
 
-Existing PE-08.01/PE-08.02/PE-08.03 tests continue to cover package import/storage, publisher trust, package verification, isolated loading, and fail-closed cases individually. The new test does not claim to be a full HTTP/Redis deployment test of the Control Plane import, Plugin registration/configuration UI, Snapshot creation, or Publication APIs. Those real-service composition checks remain the outstanding boundary before closing the issue. Exact historical-package rollback with a Runtime Plugin is covered by the dedicated ConfigurationSubscriber rollback test.
+The automated proof is deliberately split at the Control Plane / Gateway process boundary:
+
+- `PluginReleaseLifecycleHttpTests` uses the real API host and Redis-backed repositories to import a signed package, approve its publisher, register the Plugin, enable and order it, create a Snapshot, inspect the exact Plugin Lock, publish the Snapshot, and download the exact immutable package bytes through the package API.
+- `ConfigurationSubscriberPackageLifecycleTests` exercises the Gateway Runtime path independently: two Gateway Nodes retrieve and activate the same exact package identity through the session-aware Runtime contract, execute the sample Middleware, and roll back to the exact historical package bytes through the same activation path.
+- Existing PE-08.01/PE-08.02/PE-08.03 tests cover package storage integrity, publisher trust, signature verification, isolated loading, and fail-closed behavior.
+
+The HTTP test does not claim to run Gateway Runtime inside the Control Plane process; the two-node Runtime test remains a separate process-boundary test, as it is in production. Together, the tests cover the Control Plane HTTP/Redis lifecycle and the Gateway activation lifecycle without introducing a parallel runtime or an additional deployment framework.
