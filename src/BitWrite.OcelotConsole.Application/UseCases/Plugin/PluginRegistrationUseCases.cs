@@ -11,6 +11,62 @@ public sealed record ListPluginRegistrationsQuery(int Page = 1, int PageSize = 2
 
 public sealed record GetPluginRegistrationQuery(string PluginId);
 
+public sealed record GetPluginReferencesQuery(string PluginId);
+
+public sealed record PluginReferenceResponse(
+    string Type,
+    string Id,
+    string? Environment,
+    string? Location,
+    string? State);
+
+public sealed record PluginReferencesResponse(
+    string PluginId,
+    IReadOnlyList<PluginReferenceResponse> References);
+
+public sealed class GetPluginReferencesQueryHandler
+{
+    private readonly IPluginRepository _plugins;
+    private readonly IPluginReferenceInspector _references;
+
+    public GetPluginReferencesQueryHandler(
+        IPluginRepository plugins,
+        IPluginReferenceInspector references)
+    {
+        _plugins = plugins;
+        _references = references;
+    }
+
+    public async Task<PluginReferencesResponse> HandleAsync(
+        GetPluginReferencesQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var id = DomainPluginId.From(query.PluginId);
+        if (await _plugins.GetAsync(id, cancellationToken) is null)
+        {
+            throw new DomainException(
+                $"Plugin '{query.PluginId}' is not registered.",
+                "PLUGIN_NOT_REGISTERED");
+        }
+
+        var references = await _references.InspectAsync(id, cancellationToken);
+        return new PluginReferencesResponse(
+            id.Value,
+            references
+                .OrderBy(reference => reference.Environment, StringComparer.Ordinal)
+                .ThenBy(reference => reference.Type, StringComparer.Ordinal)
+                .ThenBy(reference => reference.Id, StringComparer.Ordinal)
+                .Select(reference => new PluginReferenceResponse(
+                    reference.Type,
+                    reference.Id,
+                    reference.Environment,
+                    reference.Location,
+                    reference.State))
+                .ToArray());
+    }
+}
+
+
 public sealed record RegisterPluginCommand(
     string PluginId,
     string InitiatedBy = "",
