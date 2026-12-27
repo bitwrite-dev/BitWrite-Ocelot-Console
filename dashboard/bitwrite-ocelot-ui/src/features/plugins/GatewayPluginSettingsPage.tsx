@@ -43,7 +43,7 @@ function parseObject(value: string | null | undefined): Record<string, unknown> 
 }
 
 export function isGatewayPluginGroup(value: string | number | null | undefined): boolean {
-  const normalized = String(value ?? '').toLowerCase().replace(/[\\s_-]/g, '')
+  const normalized = String(value ?? '').toLowerCase().replace(/[\s_-]/g, '')
   return normalized === '1' || normalized === 'gateway'
 }
 
