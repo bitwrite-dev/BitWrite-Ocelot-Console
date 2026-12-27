@@ -2275,3 +2275,23 @@ body { background: var(--canvas); color: var(--text-primary); }
 @media(max-width:900px){.registration-row-detail-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:680px){.registration-row-mainline{align-items:flex-start;flex-wrap:wrap}.registration-row-main{min-width:calc(100% - 55px)}.registration-row-actions{width:100%;justify-content:flex-start;padding-left:50px}.registration-row-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.registration-row-title{align-items:flex-start;flex-direction:column;gap:4px}.registration-row-actions{padding-left:0}.registration-row-detail-grid{grid-template-columns:1fr 1fr}}
+
+
+/* Keep Available Plugin cards information-dense without losing hierarchy */
+.registration-plugin-card{min-height:258px;border-radius:13px}
+.registration-plugin-card-header{gap:10px;padding:15px 15px 0}
+.registration-plugin-mark{width:41px;height:41px;flex-basis:41px;border-radius:11px}
+.registration-plugin-mark svg{width:18px;height:18px}
+.registration-plugin-heading h3{font-size:14px}
+.registration-plugin-description{min-height:30px;margin:9px 15px 8px;font-size:9px;line-height:1.6}
+.registration-plugin-identity{margin-inline:15px;padding:7px 9px}
+.registration-plugin-facts{margin:11px 15px 0;gap:8px}
+.registration-plugin-facts span{font-size:6.5px}
+.registration-plugin-facts strong{font-size:8.5px}
+.registration-plugin-versions{margin:10px 15px 0}
+.registration-plugin-card-footer{padding:10px 15px}
+.registration-plugin-action{height:32px;min-width:122px}
+.registration-plugin-diagnostics{margin:9px 15px 0;padding:7px 8px}
+.registration-plugin-progress{margin:10px 15px 0;padding:9px 10px 8px}
+@media(max-width:760px){.registration-plugin-card{min-height:245px}}
+@media(max-width:520px){.registration-plugin-card-header{padding-inline:13px}.registration-plugin-description{margin-inline:13px}.registration-plugin-identity{margin-inline:13px}.registration-plugin-facts{margin-inline:13px}.registration-plugin-versions{margin-inline:13px}.registration-plugin-card-footer{padding-inline:13px}.registration-plugin-progress{margin-inline:13px}}
