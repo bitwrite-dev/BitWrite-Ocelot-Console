@@ -74,7 +74,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             node.ActiveExecution.Runtime.Should().NotBeNull();
 
             var runtime = node.ActiveExecution.Runtime!;
-            runtime.Packages.Should().ContainSingle().Which.ContentDigest.Should().Be(contentDigest);
+            runtime.Packages.Should().ContainSingle().Which.ContentDigest.Should().Be(contentDigest.ToUpperInvariant());
             runtime.Packages.Single().Manifest.Id.Should().Be(PluginIdValue);
             runtime.Packages.Single().Manifest.Version.Should().Be(PackageVersion);
             runtime.GetLifecycleSnapshot().Should().ContainSingle()
