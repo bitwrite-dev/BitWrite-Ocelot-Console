@@ -107,13 +107,13 @@ public static class PluginRegistrationProjection
 public sealed class RegisterPluginCommandHandler
 {
     private readonly IPluginRepository _plugins;
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _catalog;
     private readonly IDomainEventDispatcher _events;
     private readonly IFencedDistributedLock _fencedLock;
 
     public RegisterPluginCommandHandler(
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog,
+        IPluginManifestCatalog catalog,
         IDomainEventDispatcher events,
         IFencedDistributedLock fencedLock)
     {
@@ -127,7 +127,7 @@ public sealed class RegisterPluginCommandHandler
         RegisterPluginCommand command,
         CancellationToken cancellationToken = default)
     {
-        var manifest = _catalog.Find(command.PluginId)?.Manifest
+        var manifest = await _catalog.FindAsync(command.PluginId, cancellationToken)
             ?? throw new DomainException(
                 $"Plugin Manifest '{command.PluginId}' is not available.",
                 "PLUGIN_MANIFEST_NOT_AVAILABLE");
@@ -213,13 +213,13 @@ public sealed class RegisterPluginCommandHandler
 public sealed class ReplacePluginRegistrationCommandHandler
 {
     private readonly IPluginRepository _plugins;
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _catalog;
     private readonly IDomainEventDispatcher _events;
     private readonly IFencedDistributedLock _fencedLock;
 
     public ReplacePluginRegistrationCommandHandler(
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog,
+        IPluginManifestCatalog catalog,
         IDomainEventDispatcher events,
         IFencedDistributedLock fencedLock)
     {
@@ -234,7 +234,7 @@ public sealed class ReplacePluginRegistrationCommandHandler
         CancellationToken cancellationToken = default)
     {
         var id = DomainPluginId.From(command.PluginId);
-        var manifest = _catalog.Find(command.PluginId)?.Manifest
+        var manifest = await _catalog.FindAsync(command.PluginId, cancellationToken)
             ?? throw new DomainException(
                 $"Plugin Manifest '{command.PluginId}' is not available.",
                 "PLUGIN_MANIFEST_NOT_AVAILABLE");
@@ -433,11 +433,11 @@ public sealed class UnregisterPluginCommandHandler
 public sealed class ListPluginRegistrationsQueryHandler
 {
     private readonly IPluginRepository _plugins;
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _catalog;
 
     public ListPluginRegistrationsQueryHandler(
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog)
+        IPluginManifestCatalog catalog)
     {
         _plugins = plugins;
         _catalog = catalog;
@@ -474,18 +474,18 @@ public sealed class ListPluginRegistrationsQueryHandler
             PluginRegistrationProjection.ToManifest(plugin.Id, plugin.Metadata),
             plugin.RegisteredAt,
             plugin.UpdatedAt,
-            _catalog.Find(plugin.Id.Value) is null ? "Unavailable" : "Available",
+            await _catalog.FindAsync(plugin.Id.Value, cancellationToken) is null ? "Unavailable" : "Available",
             plugin.Metadata.Deprecation?.IsDeprecated == true);
 }
 
 public sealed class GetPluginRegistrationQueryHandler
 {
     private readonly IPluginRepository _plugins;
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _catalog;
 
     public GetPluginRegistrationQueryHandler(
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog)
+        IPluginManifestCatalog catalog)
     {
         _plugins = plugins;
         _catalog = catalog;
@@ -511,7 +511,7 @@ public sealed class GetPluginRegistrationQueryHandler
             PluginRegistrationProjection.ToManifest(plugin.Id, plugin.Metadata),
             plugin.RegisteredAt,
             plugin.UpdatedAt,
-            _catalog.Find(plugin.Id.Value) is null ? "Unavailable" : "Available",
+            await _catalog.FindAsync(plugin.Id.Value, cancellationToken) is null ? "Unavailable" : "Available",
             plugin.Metadata.Deprecation?.IsDeprecated == true);
     }
 }

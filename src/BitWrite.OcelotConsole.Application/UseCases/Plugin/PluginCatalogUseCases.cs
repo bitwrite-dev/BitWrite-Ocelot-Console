@@ -28,11 +28,11 @@ public sealed record PluginCatalogResponse(
 
 public sealed class GetPluginCatalogQueryHandler
 {
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _catalog;
     private readonly IPluginRepository _registrations;
 
     public GetPluginCatalogQueryHandler(
-        IConfigurationPluginCatalog catalog,
+        IPluginManifestCatalog catalog,
         IPluginRepository registrations)
     {
         _catalog = catalog;
@@ -55,7 +55,7 @@ public sealed class GetPluginCatalogQueryHandler
         }
 
         var entries = new List<PluginCatalogEntryResponse>();
-        foreach (var entry in _catalog.Discovery.Entries)
+        foreach (var entry in (await _catalog.GetDiscoveryAsync(cancellationToken)).Entries)
         {
             if (state is not null && entry.State != state)
                 continue;
@@ -97,11 +97,11 @@ public sealed class GetPluginCatalogQueryHandler
 
 public sealed class GetPluginCatalogEntryQueryHandler
 {
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _catalog;
     private readonly IPluginRepository _registrations;
 
     public GetPluginCatalogEntryQueryHandler(
-        IConfigurationPluginCatalog catalog,
+        IPluginManifestCatalog catalog,
         IPluginRepository registrations)
     {
         _catalog = catalog;
@@ -112,7 +112,7 @@ public sealed class GetPluginCatalogEntryQueryHandler
         GetPluginCatalogEntryQuery query,
         CancellationToken cancellationToken = default)
     {
-        var entry = _catalog.Discovery.Entries.FirstOrDefault(candidate =>
+        var entry = (await _catalog.GetDiscoveryAsync(cancellationToken)).Entries.FirstOrDefault(candidate =>
             string.Equals(candidate.PluginId, query.PluginId, StringComparison.Ordinal));
 
         if (entry is null)
