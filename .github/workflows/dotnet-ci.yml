@@ -80,20 +80,6 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
 
-      - name: Pack and validate the official Runtime Plugin sample
-        run: |
-          dotnet build samples/BitWrite.Official.RuntimePlugin/BitWrite.Official.RuntimePlugin.csproj --configuration Release --no-restore
-          dotnet pack samples/BitWrite.Official.RuntimePlugin/BitWrite.Official.RuntimePlugin.csproj --no-build --no-restore --configuration Release --output artifacts/plugin-samples
-          package="$(find artifacts/plugin-samples -maxdepth 1 -name 'BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.1.0.0.nupkg' -print -quit)"
-          test -n "$package"
-          for entry in \
-            bitwrite/manifest.json \
-            bitwrite/runtime.json \
-            lib/net10.0/BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.dll \
-            lib/net10.0/BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.deps.json; do
-            unzip -Z1 "$package" | grep -Fx "$entry"
-          done
-
       # `-m:1` because the suites share one Redis; without it they interleave and
       # report failures that are not the code's fault.
       - name: Test

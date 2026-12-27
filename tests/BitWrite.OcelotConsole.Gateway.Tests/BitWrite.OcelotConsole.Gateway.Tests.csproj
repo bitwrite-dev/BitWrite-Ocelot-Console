@@ -30,25 +30,9 @@
     <ProjectReference Include="..\..\nodes\ocelot.gateway.node-3\ocelot.gateway.node-3.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Ocelot\BitWrite.OcelotConsole.Gateway.Ocelot.csproj" />
-    <!-- Test-only reference: the Gateway Node projects must never reference this sample. -->
-    <ProjectReference Include="..\..\samples\BitWrite.Official.RuntimePlugin\BitWrite.Official.RuntimePlugin.csproj" />
+    <!-- Compile the official sample source into the test fixture only; no Gateway Host references it. -->
+    <Compile Include="..\..\samples\BitWrite.Official.RuntimePlugin\ReleaseLifecycleSamplePlugin.cs"
+             Link="Fixtures\ReleaseLifecycleSamplePlugin.cs" />
   </ItemGroup>
-
-
-  <!--
-    The package loader validates the Runtime Plugin's own dependency graph.
-    Project references copy the sample DLL but not its .deps.json, so copy the
-    sample's build output beside the test assembly for the signed package fixture.
-  -->
-  <Target Name="CopyOfficialSampleRuntimeDependencyFile" AfterTargets="Build">
-    <PropertyGroup>
-      <OfficialSampleDepsFile>$(MSBuildProjectDirectory)/../../samples/BitWrite.Official.RuntimePlugin/bin/$(Configuration)/net10.0/BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.deps.json</OfficialSampleDepsFile>
-    </PropertyGroup>
-    <Error Condition="!Exists('$(OfficialSampleDepsFile)')"
-           Text="The official Runtime Plugin sample dependency file was not produced: $(OfficialSampleDepsFile)" />
-    <Copy SourceFiles="$(OfficialSampleDepsFile)"
-          DestinationFolder="$(OutDir)"
-          SkipUnchangedFiles="true" />
-  </Target>
 
 </Project>

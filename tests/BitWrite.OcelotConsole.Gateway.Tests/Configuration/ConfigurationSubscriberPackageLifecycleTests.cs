@@ -172,7 +172,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
 
     private static async Task<byte[]> CreateSignedPackageAsync(X509Certificate2 certificate)
     {
-        var assemblyPath = typeof(ReleaseLifecycleSamplePlugin).Assembly.Location;
+        var assemblyPath = Assembly.GetExecutingAssembly().Location;
         var assemblyName = Path.GetFileName(assemblyPath);
         var depsPath = Path.ChangeExtension(assemblyPath, ".deps.json");
         var entryType = typeof(ReleaseLifecycleSamplePlugin).FullName
@@ -215,12 +215,13 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                 await input.CopyToAsync(output);
             }
 
-            WriteEntry(
-                archive,
-                $"lib/net10.0/{assemblyName}",
-                await File.ReadAllBytesAsync(assemblyPath));
-
-
+            foreach (var runtimeAssemblyPath in Directory.EnumerateFiles(AppContext.BaseDirectory, "*.dll"))
+            {
+                WriteEntry(
+                    archive,
+                    $"lib/net10.0/{Path.GetFileName(runtimeAssemblyPath)}",
+                    await File.ReadAllBytesAsync(runtimeAssemblyPath));
+            }
         }
 
         unsigned.Position = 0;
