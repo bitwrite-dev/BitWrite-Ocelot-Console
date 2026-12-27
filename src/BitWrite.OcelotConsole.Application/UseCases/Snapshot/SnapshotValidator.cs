@@ -70,7 +70,11 @@ public sealed class SnapshotValidator : ISnapshotValidator
         SnapshotAggregate snapshot,
         OcelotVersion ocelotVersion,
         IReadOnlyDictionary<string, ConfigurationSchema?>? capturedGatewaySchemas = null) =>
-        ValidateCore(snapshot, ocelotVersion, sealing: true, capturedGatewaySchemas);
+        ValidateCore(
+            snapshot,
+            ocelotVersion,
+            sealing: true,
+            capturedGatewaySchemas: capturedGatewaySchemas);
 
     private SnapshotValidationOutcome ValidateCore(
         SnapshotAggregate snapshot,

@@ -7,6 +7,7 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Services;
 using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
 using FluentAssertions;
 using Moq;
