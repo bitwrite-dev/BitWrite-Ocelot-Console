@@ -106,8 +106,8 @@ public sealed class PluginActivationProfileFencingIntegrationTests : IAsyncLifet
         using var saved = JsonDocument.Parse(savedJson.ToString());
         saved.RootElement.TryGetProperty("globalBindings", out _).Should().BeFalse();
         saved.RootElement.GetProperty("gatewayBindings").EnumerateArray()
-            .Should().OnlyContain(binding =>
-                binding.GetProperty("activation").GetString() is "Enabled" or "Disabled");
+            .Select(binding => binding.GetProperty("activation").GetString())
+            .Should().OnlyContain(activation => activation is "Enabled" or "Disabled");
     }
 
     [Fact]
