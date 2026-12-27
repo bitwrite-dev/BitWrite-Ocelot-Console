@@ -158,7 +158,8 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                 group == PluginGroup.ServiceRoute ? implementation?.GetSchema(ConfigurationScope.Service) : null,
                 gatewaySchema,
                 metadata.Provides,
-                metadata.Requires));
+                metadata.Requires,
+                metadata.Compatibility.SupportedOcelotVersions));
         }
 
         return Array.AsReadOnly(captured.ToArray());

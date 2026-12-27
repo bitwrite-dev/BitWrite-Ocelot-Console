@@ -33,7 +33,8 @@ public sealed record CapturedPlugin(
     ConfigurationSchema? ServiceSchema,
     ConfigurationSchema? GatewaySchema,
     IReadOnlyList<string> Provides,
-    IReadOnlyList<string> Requires);
+    IReadOnlyList<string> Requires,
+    IReadOnlyList<string> SupportedOcelotVersions);
 
 /// <summary>
 /// One immutable capture of every input the Execution Plan builder needs.
