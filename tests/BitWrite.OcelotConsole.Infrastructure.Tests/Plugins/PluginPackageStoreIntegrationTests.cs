@@ -103,6 +103,16 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
         schema.JsonSchema.Should().Contain("\"source\"");
         schema.DefaultConfiguration.Should().Be("""{"source":"Header","headerName":"X-Consumer-Id"}""");
         schema.ConfigurationRequirement.Should().Be(ConfigurationRequirement.Optional);
+        ConfigurationSchemaValidator.Validate(
+            schema,
+            ConfigurationScope.Gateway,
+            PluginId.Create(_pluginId)).IsValid.Should().BeTrue();
+        ConfigurationDocument.TryFromJson(schema.DefaultConfiguration, out var defaultDocument, out _).Should().BeTrue();
+        ConfigurationSchemaValidator.ValidateConfiguration(
+            schema,
+            defaultDocument,
+            ConfigurationScope.Gateway,
+            PluginId.Create(_pluginId)).IsValid.Should().BeTrue();
 
         var wrongDigest = await _store.GetSchemaAsync(
             _pluginId,
