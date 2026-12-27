@@ -106,13 +106,13 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
         ConfigurationSchemaValidator.Validate(
             schema,
             ConfigurationScope.Gateway,
-            DomainPluginId.From(_pluginId)).IsValid.Should().BeTrue();
+            BitWrite.OcelotConsole.Plugin.Abstractions.PluginId.Create(_pluginId)).IsValid.Should().BeTrue();
         ConfigurationDocument.TryFromJson(schema.DefaultConfiguration, out var defaultDocument, out _).Should().BeTrue();
         ConfigurationSchemaValidator.ValidateConfiguration(
             schema,
             defaultDocument,
             ConfigurationScope.Gateway,
-            DomainPluginId.From(_pluginId)).IsValid.Should().BeTrue();
+            BitWrite.OcelotConsole.Plugin.Abstractions.PluginId.Create(_pluginId)).IsValid.Should().BeTrue();
 
         var wrongDigest = await _store.GetSchemaAsync(
             _pluginId,
