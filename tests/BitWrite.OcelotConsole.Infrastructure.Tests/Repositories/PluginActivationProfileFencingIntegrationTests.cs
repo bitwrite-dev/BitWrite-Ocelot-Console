@@ -61,7 +61,7 @@ public sealed class PluginActivationProfileFencingIntegrationTests : IAsyncLifet
     public async Task LegacyGlobalActivationIsPromotedToGatewayAndNewWritesOmitGlobalBindings()
     {
         var now = DateTimeOffset.UtcNow.ToString("O");
-        var legacyProfile = $"""
+        var legacyProfile = $$"""
             {
               "globalBindings": [
                 { "pluginId": "plugin-a", "activation": "Enabled" },
