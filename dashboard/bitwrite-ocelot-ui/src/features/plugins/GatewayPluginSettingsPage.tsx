@@ -25,6 +25,11 @@ type JsonSchema = {
   default?: unknown
 }
 
+type ConditionalSchemaRule = {
+  if?: { properties?: Record<string, { const?: unknown }> }
+  then?: { required?: string[] }
+}
+
 function parseObject(value: string | null | undefined): Record<string, unknown> {
   if (!value) return {}
   try {
@@ -44,7 +49,16 @@ export function isGatewayPluginGroup(value: string | number | null | undefined):
 
 function supportedForm(schema: JsonSchema): boolean {
   if (schema.type !== 'object' || !schema.properties || schema.additionalProperties === true) return false
-  return Object.values(schema.properties).every(property =>
+  const rules = (schema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
+  const supportedRules = rules.every(rule => {
+    const conditions = rule.if?.properties
+    return Boolean(conditions && Object.keys(conditions).length === 1 &&
+      typeof conditions.source?.const === 'string' &&
+      Array.isArray(rule.then?.required) &&
+      rule.then.required.length > 0 &&
+      rule.then.required.every(key => Object.prototype.hasOwnProperty.call(schema.properties, key)))
+  })
+  return supportedRules && Object.values(schema.properties).every(property =>
     ['string', 'number', 'integer', 'boolean'].includes(property.type ?? '') &&
     !property.properties && !property.enum?.some(value => typeof value === 'object'),
   )
@@ -90,7 +104,17 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
   function validateFields() {
     const errors: Record<string, string> = {}
     if (!parsedSchema) return errors
-    for (const key of parsedSchema.required || []) {
+    const conditionalRules = (parsedSchema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
+    const activeRequired = new Set([
+      ...(parsedSchema.required || []),
+      ...conditionalRules
+        .filter(rule => {
+          const expected = rule.if?.properties?.source?.const
+          return expected !== undefined && value.source === expected
+        })
+        .flatMap(rule => rule.then?.required ?? []),
+    ])
+    for (const key of activeRequired) {
       if (value[key] === undefined || value[key] === null || value[key] === '') errors[key] = 'This field is required.'
     }
     for (const [key, property] of Object.entries(parsedSchema.properties || {})) {
@@ -140,14 +164,31 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
       <div className="settings-current"><ShieldCheck size={15} /><span>{schemaResult.configurationRequirement} configuration</span><strong>Schema v{schemaResult.schemaVersion || '—'}</strong></div>
       <p className="plugin-config-source">{source}</p>
       {useForm ? <div className="plugin-config-fields">
-        {Object.entries(parsedSchema!.properties || {}).map(([key, property]) => {
+        {Object.entries(parsedSchema!.properties || {}).filter(([key]) => {
+          const rules = (parsedSchema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
+          const condition = rules.find(rule => rule.then?.required?.includes(key))
+          if (!condition) return true
+          const expected = condition.if?.properties?.source?.const
+          return expected === undefined || value.source === expected
+        }).map(([key, property]) => {
           const current = value[key] ?? property.default ?? ''
-          const required = parsedSchema!.required?.includes(key) ?? false
+          const rules = (parsedSchema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
+          const required = (parsedSchema!.required?.includes(key) ?? false) ||
+            rules.some(rule => value.source === rule.if?.properties?.source?.const && rule.then?.required?.includes(key))
           return <div className="settings-field" key={key}>
             <label htmlFor={`plugin-${pluginId}-${key}`}>{property.title || key}{required ? ' *' : ''}</label>
             {property.enum ? <select id={`plugin-${pluginId}-${key}`} value={String(current)} onChange={event => {
               const selected = property.enum!.find(item => String(item) === event.target.value)
-              updateField(key, selected)
+              if (key === 'source') {
+                const next = { ...value, source: selected }
+                delete next.headerName
+                delete next.claimType
+                setJson(JSON.stringify(next, null, 2))
+                setFieldErrors({})
+                setMessage(null)
+              } else {
+                updateField(key, selected)
+              }
             }}><option value="">Select…</option>{property.enum.map(item => <option key={String(item)} value={String(item)}>{String(item)}</option>)}</select>
               : property.type === 'boolean' ? <select id={`plugin-${pluginId}-${key}`} value={String(current)} onChange={event => updateField(key, event.target.value === 'true')}><option value="">Select…</option><option value="true">True</option><option value="false">False</option></select>
                 : <input id={`plugin-${pluginId}-${key}`} type={property.type === 'number' || property.type === 'integer' ? 'number' : 'text'} value={String(current)} min={property.minimum} max={property.maximum} onChange={event => updateField(key, property.type === 'number' || property.type === 'integer' ? (event.target.value === '' ? '' : Number(event.target.value)) : event.target.value)} />}
