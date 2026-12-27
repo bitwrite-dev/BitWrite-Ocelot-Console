@@ -123,32 +123,62 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         string contentDigest,
         string snapshotId)
     {
-        var extensionsJson =
-            $$$"""
-            {"kind":"bitwrite.extensions","schemaVersion":"1.0","plan":{
-              "contractVersion":1,
-              "gatewayDeploymentId":"gateway-deployment-1",
-              "gatewayPlugins":[
-                {"pluginId":"{{{PluginIdValue}}}","packageVersion":"{{{PackageVersion}}}","contentDigest":"{{{contentDigest}}}","configuration":null}
-              ],
-              "serviceRoutePlans":{}
-            }}
-            """;
+        var extensionsJson = JsonSerializer.Serialize(new
+        {
+            kind = "bitwrite.extensions",
+            schemaVersion = "1.0",
+            plan = new
+            {
+                contractVersion = 1,
+                gatewayDeploymentId = "gateway-deployment-1",
+                gatewayPlugins = new[]
+                {
+                    new
+                    {
+                        pluginId = PluginIdValue,
+                        packageVersion = PackageVersion,
+                        contentDigest,
+                        configuration = (object?)null,
+                    },
+                },
+                serviceRoutePlans = new Dictionary<string, object>(),
+            },
+        }, JsonOptions());
 
         var ocelotDigest = Digest(ocelotJson);
         var extensionsDigest = Digest(extensionsJson);
-        var manifestJson =
-            $$$"""
-            {"kind":"bitwrite.manifest","schemaVersion":"1.0","formatVersion":1,
-             "planContractVersion":1,"gatewayDeploymentId":"gateway-deployment-1",
-             "artifacts":[
-               {"fileName":"ocelot.json","sha256":"{{{ocelotDigest}}}","byteLength":{{{Encoding.UTF8.GetByteCount(ocelotJson)}}},
-               {"fileName":"bitwrite.extensions.json","sha256":"{{{extensionsDigest}}}","byteLength":{{{Encoding.UTF8.GetByteCount(extensionsJson)}}}
-             ],
-             "plugins":[
-               {"pluginId":"{{{PluginIdValue}}}","packageVersion":"{{{PackageVersion}}}","contentDigest":"{{{contentDigest}}}"}
-             ]}
-            """;
+        var manifestJson = JsonSerializer.Serialize(new
+        {
+            kind = "bitwrite.manifest",
+            schemaVersion = "1.0",
+            formatVersion = 1,
+            planContractVersion = 1,
+            gatewayDeploymentId = "gateway-deployment-1",
+            artifacts = new[]
+            {
+                new
+                {
+                    fileName = "ocelot.json",
+                    sha256 = ocelotDigest,
+                    byteLength = Encoding.UTF8.GetByteCount(ocelotJson),
+                },
+                new
+                {
+                    fileName = "bitwrite.extensions.json",
+                    sha256 = extensionsDigest,
+                    byteLength = Encoding.UTF8.GetByteCount(extensionsJson),
+                },
+            },
+            plugins = new[]
+            {
+                new
+                {
+                    pluginId = PluginIdValue,
+                    packageVersion = PackageVersion,
+                    contentDigest,
+                },
+            },
+        }, JsonOptions());
 
         return JsonSerializer.Serialize(new
         {
@@ -416,7 +446,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                 new GatewayPluginPackageLoader(cacheRoot, new GatewayPluginPackageVerifier()));
 
             await subscriber.HandleAsync(
-                $$$"""{"Version":"2","PublicationId":"{{{publicationId}}}"}""",
+                JsonSerializer.Serialize(new { Version = "2", PublicationId = publicationId }),
                 CancellationToken.None);
 
             var active = releases.Current;
