@@ -126,10 +126,11 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                 !string.IsNullOrWhiteSpace(metadata.PackageDigest);
 
             // Disabled Gateway Plugins are not part of the Execution Plan and
-            // therefore must not make Snapshot creation depend on their package
-            // schema being available. Active package-backed Plugins use only the
-            // exact immutable package selected by registration.
-            var implementation = group == PluginGroup.Gateway
+            // must not make Snapshot creation depend on package availability.
+            // Registered package-backed Plugins never fall back to the local
+            // catalog, whether active or inactive.
+            var implementation = group == PluginGroup.Gateway &&
+                                 (hasExactGatewayPackage || !isGatewayEnabled)
                 ? null
                 : _pluginCatalog.Find(plugin.Id.Value);
             ConfigurationSchema? gatewaySchema;
