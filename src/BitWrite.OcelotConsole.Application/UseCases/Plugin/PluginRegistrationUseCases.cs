@@ -107,18 +107,18 @@ public static class PluginRegistrationProjection
 public sealed class RegisterPluginCommandHandler
 {
     private readonly IPluginRepository _plugins;
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _manifests;
     private readonly IDomainEventDispatcher _events;
     private readonly IFencedDistributedLock _fencedLock;
 
     public RegisterPluginCommandHandler(
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog,
+        IPluginManifestCatalog manifests,
         IDomainEventDispatcher events,
         IFencedDistributedLock fencedLock)
     {
         _plugins = plugins;
-        _catalog = catalog;
+        _manifests = manifests;
         _events = events;
         _fencedLock = fencedLock;
     }
@@ -127,7 +127,7 @@ public sealed class RegisterPluginCommandHandler
         RegisterPluginCommand command,
         CancellationToken cancellationToken = default)
     {
-        var manifest = _catalog.Find(command.PluginId)?.Manifest
+        var manifest = await _manifests.FindAsync(command.PluginId, cancellationToken)
             ?? throw new DomainException(
                 $"Plugin Manifest '{command.PluginId}' is not available.",
                 "PLUGIN_MANIFEST_NOT_AVAILABLE");
@@ -213,18 +213,18 @@ public sealed class RegisterPluginCommandHandler
 public sealed class ReplacePluginRegistrationCommandHandler
 {
     private readonly IPluginRepository _plugins;
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _manifests;
     private readonly IDomainEventDispatcher _events;
     private readonly IFencedDistributedLock _fencedLock;
 
     public ReplacePluginRegistrationCommandHandler(
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog,
+        IPluginManifestCatalog manifests,
         IDomainEventDispatcher events,
         IFencedDistributedLock fencedLock)
     {
         _plugins = plugins;
-        _catalog = catalog;
+        _manifests = manifests;
         _events = events;
         _fencedLock = fencedLock;
     }
@@ -234,7 +234,7 @@ public sealed class ReplacePluginRegistrationCommandHandler
         CancellationToken cancellationToken = default)
     {
         var id = DomainPluginId.From(command.PluginId);
-        var manifest = _catalog.Find(command.PluginId)?.Manifest
+        var manifest = await _manifests.FindAsync(command.PluginId, cancellationToken)
             ?? throw new DomainException(
                 $"Plugin Manifest '{command.PluginId}' is not available.",
                 "PLUGIN_MANIFEST_NOT_AVAILABLE");
@@ -433,14 +433,14 @@ public sealed class UnregisterPluginCommandHandler
 public sealed class ListPluginRegistrationsQueryHandler
 {
     private readonly IPluginRepository _plugins;
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _manifests;
 
     public ListPluginRegistrationsQueryHandler(
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog)
+        IPluginManifestCatalog manifests)
     {
         _plugins = plugins;
-        _catalog = catalog;
+        _manifests = manifests;
     }
 
     public async Task<PluginRegistrationListResponse> HandleAsync(
@@ -448,6 +448,10 @@ public sealed class ListPluginRegistrationsQueryHandler
         CancellationToken cancellationToken = default)
     {
         var all = await _plugins.GetAllAsync(cancellationToken);
+        var availableIds = (await _manifests.ListAsync(cancellationToken))
+            .Where(manifest => !string.IsNullOrWhiteSpace(manifest.Id))
+            .Select(manifest => manifest.Id!)
+            .ToHashSet(StringComparer.Ordinal);
         var ordered = all
             .OrderBy(plugin => plugin.Id.Value, StringComparer.Ordinal)
             .ToArray();
@@ -456,39 +460,27 @@ public sealed class ListPluginRegistrationsQueryHandler
             ordered
                 .Skip((query.Page - 1) * query.PageSize)
                 .Take(query.PageSize)
-                .Select(plugin => ToResponse(plugin))
+                .Select(plugin => RegisterPluginCommandHandler.ToResponse(
+                    plugin,
+                    availableIds.Contains(plugin.Id.Value) ? "Available" : "Unavailable"))
                 .ToArray(),
             ordered.Length,
             query.Page,
             query.PageSize);
     }
-
-    private PluginRegistrationResponse ToResponse(DomainPlugin plugin) =>
-        new(
-            plugin.Id.Value,
-            plugin.RegistrationIncarnation
-                ?? throw new DomainException(
-                    "Registration incarnation is not assigned.",
-                    "INVALID_REGISTRATION_INCARNATION"),
-            plugin.RegistrationRevision,
-            PluginRegistrationProjection.ToManifest(plugin.Id, plugin.Metadata),
-            plugin.RegisteredAt,
-            plugin.UpdatedAt,
-            _catalog.Find(plugin.Id.Value) is null ? "Unavailable" : "Available",
-            plugin.Metadata.Deprecation?.IsDeprecated == true);
 }
 
 public sealed class GetPluginRegistrationQueryHandler
 {
     private readonly IPluginRepository _plugins;
-    private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _manifests;
 
     public GetPluginRegistrationQueryHandler(
         IPluginRepository plugins,
-        IConfigurationPluginCatalog catalog)
+        IPluginManifestCatalog manifests)
     {
         _plugins = plugins;
-        _catalog = catalog;
+        _manifests = manifests;
     }
 
     public async Task<PluginRegistrationResponse?> HandleAsync(
@@ -501,17 +493,9 @@ public sealed class GetPluginRegistrationQueryHandler
         if (plugin is null)
             return null;
 
-        return new PluginRegistrationResponse(
-            plugin.Id.Value,
-            plugin.RegistrationIncarnation
-                ?? throw new DomainException(
-                    "Registration incarnation is not assigned.",
-                    "INVALID_REGISTRATION_INCARNATION"),
-            plugin.RegistrationRevision,
-            PluginRegistrationProjection.ToManifest(plugin.Id, plugin.Metadata),
-            plugin.RegisteredAt,
-            plugin.UpdatedAt,
-            _catalog.Find(plugin.Id.Value) is null ? "Unavailable" : "Available",
-            plugin.Metadata.Deprecation?.IsDeprecated == true);
+        var available = await _manifests.FindAsync(plugin.Id.Value, cancellationToken) is not null;
+        return RegisterPluginCommandHandler.ToResponse(
+            plugin,
+            available ? "Available" : "Unavailable");
     }
 }

@@ -140,6 +140,24 @@ public class PluginConfigurationResolverTests
             PluginGroup.ServiceRoute, Plugin, schema: null);
 
         result.Source.Should().Be(PluginConfigurationSource.None);
+        result.Requirement.Should().Be(ConfigurationRequirement.None);
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Resolve_ExplicitConfigurationWithoutSchemaIsRejected()
+    {
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.Gateway,
+            Plugin,
+            gatewaySchema: null,
+            serviceSchema: null,
+            routeSchema: null,
+            gatewayConfiguration: """{"limit":5}""");
+
+        result.Schema.Should().BeNull();
+        result.Requirement.Should().Be(ConfigurationRequirement.Unspecified);
+        result.Json.Should().Be("""{"limit":5}""");
         result.Diagnostics.Should().Contain(PluginConfigurationResolver.SchemaUnavailable);
     }
 

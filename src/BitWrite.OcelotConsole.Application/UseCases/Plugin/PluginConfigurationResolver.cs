@@ -87,10 +87,19 @@ public static class PluginConfigurationResolver
 
         if (selectedSchema is null)
         {
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return new EffectivePluginConfiguration(
+                    PluginConfigurationSource.None,
+                    null,
+                    ConfigurationRequirement.None,
+                    diagnostics);
+            }
+
             diagnostics.Add(SchemaUnavailable);
             return new EffectivePluginConfiguration(
-                PluginConfigurationSource.None,
-                null,
+                source,
+                json,
                 ConfigurationRequirement.Unspecified,
                 diagnostics);
         }

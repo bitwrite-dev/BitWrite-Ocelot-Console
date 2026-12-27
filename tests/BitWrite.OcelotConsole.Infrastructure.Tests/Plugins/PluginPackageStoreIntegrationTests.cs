@@ -2,7 +2,28 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
+using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
+using BitWrite.OcelotConsole.Application.UseCases.Publication;
+using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
+using BitWrite.OcelotConsole.Domain.Events;
+using BitWrite.OcelotConsole.Domain.Services;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
+using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
+using BitWrite.OcelotConsole.Plugin.Configuration;
+using BitWrite.OcelotConsole.Infrastructure.Services;
+using Moq;
 using FluentAssertions;
+using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
+using DomainEvent = BitWrite.OcelotConsole.Domain.Events.DomainEvent;
+using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
+using DomainPublication = BitWrite.OcelotConsole.Domain.Aggregates.Publication.Publication;
+using DomainEnvironmentName = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName;
+using DomainSnapshotVersion = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.SnapshotVersion;
+using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 using StackExchange.Redis;
 using Xunit;
 
@@ -74,6 +95,238 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
 
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*already exists with different content*");
+    }
+
+    [Fact]
+    public async Task ImportedPackage_CanBeRegisteredCapturedLockedIntoSnapshotAndPublished()
+    {
+        var imported = await _store.ImportAsync(
+            new MemoryStream(CreatePackage("release-lifecycle-build")),
+            "integration-test");
+        var localCatalog = new EmptyConfigurationPluginCatalog();
+        var manifestCatalog = new PluginManifestCatalog(_store, localCatalog);
+
+        DomainPlugin? registeredPlugin = null;
+        var pluginRepository = new Mock<IPluginRepository>();
+        pluginRepository.Setup(repository => repository.AddFencedAsync(
+                It.IsAny<DomainPlugin>(),
+                "test-fencing-token",
+                It.IsAny<CancellationToken>()))
+            .Callback<DomainPlugin, string, CancellationToken>((plugin, _, _) => registeredPlugin = plugin)
+            .ReturnsAsync(new PluginRegistrationLifecycleToken(7, 1));
+        var events = new TestDomainEventDispatcher();
+        var fencedLock = new TestFencedDistributedLock();
+
+        var registration = await new RegisterPluginCommandHandler(
+            pluginRepository.Object,
+            manifestCatalog,
+            events,
+            fencedLock).HandleAsync(new RegisterPluginCommand(_pluginId, "integration-test"));
+
+        registration.PluginId.Should().Be(_pluginId);
+        registration.Manifest.PackageDigest.Should().Be(imported.ContentDigest);
+        registeredPlugin.Should().NotBeNull();
+        registeredPlugin!.Metadata.Version.Should().Be(imported.PackageVersion);
+        registeredPlugin.Metadata.PackageDigest.Should().Be(imported.ContentDigest);
+
+        var profile = PluginActivationProfile.Create();
+        var domainPluginId = DomainPluginId.From(_pluginId);
+        profile.SetActivation(PluginActivationScope.Gateway, domainPluginId, PluginActivation.Enabled);
+        profile.SetGatewayPluginOrder([domainPluginId]);
+        pluginRepository.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([registeredPlugin]);
+
+        var activationProfiles = new Mock<IPluginActivationProfileRepository>();
+        activationProfiles.Setup(repository => repository.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profile);
+        var revisionStore = new Mock<IConfigurationRevisionStore>();
+        revisionStore.Setup(store => store.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(4));
+        var routes = new Mock<IRouteRepository>();
+        routes.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var services = new Mock<IServiceRepository>();
+        services.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var captureProvider = new PluginExecutionConfigurationCaptureProvider(
+            routes.Object,
+            services.Object,
+            pluginRepository.Object,
+            activationProfiles.Object,
+            localCatalog,
+            new FixedEnvironmentContext(DomainEnvironmentName.From("Production")),
+            revisionStore.Object);
+
+        var capture = await captureProvider.CaptureAsync();
+        capture.Plugins.Should().ContainSingle()
+            .Which.ContentDigest.Should().Be(imported.ContentDigest);
+
+        var plan = PluginExecutionPlanBuilder.Build(capture);
+        plan.IsValid.Should().BeTrue(plan.Diagnostics.Select(item => item.Message).FirstOrDefault());
+        plan.Plan.Should().NotBeNull();
+        plan.Plan!.GatewayPlugins.Should().ContainSingle();
+        plan.Plan.GatewayPlugins[0].PackageVersion.ToString().Should().Be(imported.PackageVersion);
+        plan.Plan.GatewayPlugins[0].ContentDigest.Should().Be(imported.ContentDigest);
+        plan.Plan.GatewayPlugins[0].Configuration.Should().Be(RuntimeConfiguration.Empty);
+
+        const string ocelotJson = """{"GlobalConfiguration":{},"Routes":[]}""";
+        var artifacts = SnapshotArtifactFactory.Create(
+            ocelotJson,
+            plan.Plan,
+            new SnapshotManifestContext(capture.SourceRevision, "integration-test"));
+        var snapshot = DomainSnapshot.Create(
+            ocelotJson,
+            ConfigurationHash.FromBytes(SHA256.HashData(Encoding.UTF8.GetBytes(ocelotJson))),
+            DomainSnapshotVersion.From(2),
+            "integration-test",
+            validationResults: [new BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.ValidationResult
+            {
+                Rule = "Integration",
+                IsValid = true,
+            }],
+            artifacts: artifacts);
+
+        SnapshotArtifactVerifier.Verify(
+            snapshot.Artifacts,
+            expectedOcelotContent: snapshot.Content).IsValid.Should().BeTrue();
+        var lockEntry = SnapshotManifestBuilder.LockPlugins(plan.Plan).Should().ContainSingle().Subject;
+        lockEntry.PluginId.Should().Be(_pluginId);
+        lockEntry.PackageVersion.Should().Be(imported.PackageVersion);
+        lockEntry.ContentDigest.Should().Be(imported.ContentDigest);
+
+        var snapshotRepository = new Mock<ISnapshotRepository>();
+        snapshotRepository.Setup(repository => repository.GetAsync(
+                DomainSnapshotVersion.From(2),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(snapshot);
+        snapshotRepository.Setup(repository => repository.UpdateMetadataAsync(
+                snapshot,
+                It.IsAny<long>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var publications = new Mock<IPublicationRepository>();
+        publications.Setup(repository => repository.RegisterCurrentAsync(
+                It.IsAny<DomainPublication>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainPublication publication, CancellationToken _) =>
+                new PublicationRegistrationResult(
+                    PublicationRegistrationOutcome.Registered,
+                    publication.Id));
+        var gateways = new Mock<IGatewayRepository>();
+        var distributedLock = new Mock<IDistributedLock>();
+        distributedLock.Setup(lockService => lockService.AcquireAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LockResult(true, "publish-lock", null));
+
+        var publicationId = await new PublishSnapshotCommandHandler(
+            snapshotRepository.Object,
+            publications.Object,
+            gateways.Object,
+            new TestSnapshotIntegrityVerifier(),
+            distributedLock.Object,
+            new TestRedisPublisher(),
+            events,
+            Mock.Of<StackExchange.Redis.IConnectionMultiplexer>()).HandleAsync(
+                new PublishSnapshotCommand(
+                    snapshot.Version.Value.ToString(),
+                    "integration-test",
+                    DomainEnvironmentName.From("Production")));
+
+        publicationId.Should().NotBeNull();
+        snapshot.Status.ToString().Should().Be("Published");
+        publications.Verify(repository => repository.RegisterCurrentAsync(
+            It.Is<DomainPublication>(publication =>
+                publication.SnapshotId == snapshot.Id &&
+                publication.SnapshotVersion == snapshot.Version &&
+                publication.Environment == DomainEnvironmentName.From("Production")),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private sealed class EmptyConfigurationPluginCatalog : IConfigurationPluginCatalog
+    {
+        public IReadOnlyList<PluginManifest> Manifests => [];
+        public PluginDiscoveryResult Discovery { get; } = new([], []);
+        public IConfigurationPlugin? Find(string pluginId) => null;
+    }
+
+    private sealed class TestFencedDistributedLock : IFencedDistributedLock
+    {
+        public Task<FencedLockResult> AcquireFencedAsync(
+            string resource,
+            TimeSpan expiry,
+            TimeSpan? waitTimeout = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new FencedLockResult(true, "test-fencing-token", null));
+
+        public Task<bool> RenewFencedAsync(
+            string resource,
+            string token,
+            TimeSpan expiry,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task ReleaseAsync(
+            string resource,
+            string token,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class TestDomainEventDispatcher : IDomainEventDispatcher
+    {
+        public Task DispatchAsync<TEvent>(
+            TEvent domainEvent,
+            CancellationToken cancellationToken = default)
+            where TEvent : DomainEvent =>
+            Task.CompletedTask;
+
+        public Task DispatchAsync(
+            IEnumerable<DomainEvent> domainEvents,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class TestRedisPublisher : IRedisPublisher
+    {
+        public Task PublishAsync(
+            string channel,
+            string message,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task PublishAsync<T>(
+            string channel,
+            T message,
+            CancellationToken cancellationToken = default)
+            where T : class =>
+            Task.CompletedTask;
+    }
+
+    private sealed class TestSnapshotIntegrityVerifier : ISnapshotIntegrityVerifier
+    {
+        public ConfigurationHash ComputeHash(string content) =>
+            ConfigurationHash.FromBytes(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+
+        public bool VerifyHash(string content, ConfigurationHash expectedHash) =>
+            ComputeHash(content) == expectedHash;
+
+        public bool VerifyImmutability(string content, ConfigurationHash originalHash) =>
+            VerifyHash(content, originalHash);
+
+        public void ValidateIntegrity(
+            string content,
+            ConfigurationHash expectedHash,
+            DomainSnapshotVersion version)
+        {
+            if (!VerifyHash(content, expectedHash))
+                throw new InvalidOperationException($"Snapshot {version} integrity verification failed.");
+        }
     }
 
     [Fact]
