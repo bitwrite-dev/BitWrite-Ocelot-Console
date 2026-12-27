@@ -1,0 +1,18 @@
+{
+  "manifestVersion": "1.0",
+  "id": "com.bitwrite.release-lifecycle-sample",
+  "name": "BitWrite Release Lifecycle Sample",
+  "description": "A minimal Gateway Plugin used to verify package activation through the existing Release lifecycle.",
+  "version": "1.0.0-preview.1",
+  "publisher": "BitWrite",
+  "packageId": "BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample",
+  "group": "Gateway",
+  "provides": [
+    "bitwrite.release-lifecycle.sample"
+  ],
+  "compatibility": {
+    "minimumBitWriteVersion": "1.0.0",
+    "supportedTargetFrameworks": ["net10.0"],
+    "supportedOcelotVersions": ["20.0.0"]
+  }
+}

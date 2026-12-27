@@ -29,13 +29,16 @@ public sealed record PluginCatalogResponse(
 public sealed class GetPluginCatalogQueryHandler
 {
     private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _manifests;
     private readonly IPluginRepository _registrations;
 
     public GetPluginCatalogQueryHandler(
         IConfigurationPluginCatalog catalog,
+        IPluginManifestCatalog manifests,
         IPluginRepository registrations)
     {
         _catalog = catalog;
+        _manifests = manifests;
         _registrations = registrations;
     }
 
@@ -54,12 +57,9 @@ public sealed class GetPluginCatalogQueryHandler
             state = parsed;
         }
 
-        var entries = new List<PluginCatalogEntryResponse>();
+        var entriesById = new Dictionary<string, PluginCatalogEntryResponse>(StringComparer.Ordinal);
         foreach (var entry in _catalog.Discovery.Entries)
         {
-            if (state is not null && entry.State != state)
-                continue;
-
             bool? registered = null;
             if (!string.IsNullOrWhiteSpace(entry.PluginId))
             {
@@ -68,16 +68,38 @@ public sealed class GetPluginCatalogQueryHandler
                     cancellationToken) is not null;
             }
 
-            if (query.Registered is { } required && registered != required)
+            if (entry.PluginId is { Length: > 0 } pluginId)
+            {
+                entriesById[pluginId] = new PluginCatalogEntryResponse(
+                    pluginId,
+                    entry.Manifest,
+                    entry.State.ToString(),
+                    registered,
+                    entry.Diagnostics);
+            }
+        }
+
+        foreach (var manifest in await _manifests.ListAsync(cancellationToken))
+        {
+            if (string.IsNullOrWhiteSpace(manifest.Id))
                 continue;
 
-            entries.Add(new PluginCatalogEntryResponse(
-                entry.PluginId,
-                entry.Manifest,
-                entry.State.ToString(),
+            var registered = await _registrations.GetAsync(
+                Domain.ValueObjects.Identity.PluginId.From(manifest.Id),
+                cancellationToken) is not null;
+            entriesById[manifest.Id] = new PluginCatalogEntryResponse(
+                manifest.Id,
+                manifest,
+                PluginDiscoveryState.Available.ToString(),
                 registered,
-                entry.Diagnostics));
+                []);
         }
+
+        var entries = entriesById.Values
+            .Where(entry => state is null ||
+                string.Equals(entry.DiscoveryState, state.Value.ToString(), StringComparison.Ordinal))
+            .Where(entry => query.Registered is null || entry.Registered == query.Registered)
+            .ToList();
 
         var ordered = entries
             .OrderBy(entry => entry.PluginId ?? string.Empty, StringComparer.Ordinal)
@@ -98,13 +120,16 @@ public sealed class GetPluginCatalogQueryHandler
 public sealed class GetPluginCatalogEntryQueryHandler
 {
     private readonly IConfigurationPluginCatalog _catalog;
+    private readonly IPluginManifestCatalog _manifests;
     private readonly IPluginRepository _registrations;
 
     public GetPluginCatalogEntryQueryHandler(
         IConfigurationPluginCatalog catalog,
+        IPluginManifestCatalog manifests,
         IPluginRepository registrations)
     {
         _catalog = catalog;
+        _manifests = manifests;
         _registrations = registrations;
     }
 
@@ -112,6 +137,20 @@ public sealed class GetPluginCatalogEntryQueryHandler
         GetPluginCatalogEntryQuery query,
         CancellationToken cancellationToken = default)
     {
+        var manifest = await _manifests.FindAsync(query.PluginId, cancellationToken);
+        if (manifest is not null)
+        {
+            var registeredPackage = await _registrations.GetAsync(
+                Domain.ValueObjects.Identity.PluginId.From(query.PluginId),
+                cancellationToken) is not null;
+            return new PluginCatalogEntryResponse(
+                manifest.Id,
+                manifest,
+                PluginDiscoveryState.Available.ToString(),
+                registeredPackage,
+                []);
+        }
+
         var entry = _catalog.Discovery.Entries.FirstOrDefault(candidate =>
             string.Equals(candidate.PluginId, query.PluginId, StringComparison.Ordinal));
 

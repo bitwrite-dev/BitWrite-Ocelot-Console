@@ -1,6 +1,7 @@
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Route;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Abstractions.Diagnostics;
 using BitWrite.OcelotConsole.Plugin.Configuration;
@@ -238,6 +239,43 @@ public class PluginExecutionPlanBuilderTests
         result.Plan.Should().BeNull();
         result.Diagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == PluginPlanBuildDiagnosticCodes.ContentDigestMissing);
+    }
+
+    [Fact]
+    public void Build_RuntimeOnlyGatewayPluginWithoutConfigurationSchema_ProducesEmptyConfiguration()
+    {
+        var profile = Profile();
+        EnableAt(profile, PluginActivationScope.Gateway, "runtime-only-plugin");
+        profile.SetGatewayPluginOrder([DomainPluginId.From("runtime-only-plugin")]);
+
+        const string digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var capture = Capture(
+            profile,
+            routes: [],
+            services: [],
+            plugins:
+            [
+                new CapturedPlugin(
+                    PluginId.Create("runtime-only-plugin"),
+                    PluginGroup.Gateway,
+                    "1.0.0-preview.1",
+                    digest,
+                    null,
+                    null,
+                    null,
+                    null,
+                    [],
+                    []),
+            ]);
+
+        var result = PluginExecutionPlanBuilder.Build(capture);
+
+        result.IsValid.Should().BeTrue();
+        result.Plan.Should().NotBeNull();
+        result.Plan!.GatewayPlugins.Should().ContainSingle();
+        result.Plan.GatewayPlugins[0].PackageVersion.ToString().Should().Be("1.0.0-preview.1");
+        result.Plan.GatewayPlugins[0].ContentDigest.Should().Be(digest);
+        result.Plan.GatewayPlugins[0].Configuration.Should().Be(RuntimeConfiguration.Empty);
     }
 
     [Fact]

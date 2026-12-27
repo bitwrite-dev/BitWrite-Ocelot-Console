@@ -48,7 +48,10 @@ public class PluginCatalogUseCasesTests
                 It.IsAny<BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((DomainPlugin?)null);
-        var handler = new GetPluginCatalogQueryHandler(catalog.Object, registrations.Object);
+        var manifests = new Mock<IPluginManifestCatalog>();
+        manifests.Setup(source => source.ListAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([fake.Manifest]);
+        var handler = new GetPluginCatalogQueryHandler(catalog.Object, manifests.Object, registrations.Object);
 
         var result = await handler.HandleAsync(new PluginCatalogQuery());
 

@@ -110,12 +110,35 @@ public class SnapshotValidatorTests
     }
 
     [Fact]
-    public void Validate_UnregisteredPlugin_IsRejected()
+    public void Validate_RuntimeOnlyPackagePluginWithoutConfiguration_IsAllowedWhenSealing()
+    {
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("runtime-plugin"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:runtime",
+                    RuntimeConfiguration.Empty),
+            ],
+            [new ServiceRoutePluginPlan("orders", [])]);
+        var snapshot = SnapshotFrom(OcelotJson, plan);
+
+        var outcome = CreateValidator(catalog: EmptyCatalog())
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0);
+
+        outcome.IsValid.Should().BeTrue(
+            string.Join("; ", outcome.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Fact]
+    public void Validate_PackagePluginConfigurationWithoutSchema_IsRejected()
     {
         var outcome = CreateValidator(catalog: EmptyCatalog())
             .ValidateForSealing(ValidSnapshot(), OcelotVersion.V20_0);
 
-        outcome.Diagnostics.Should().Contain(d => d.Code == "SNAPSHOT_PLUGIN_NOT_REGISTERED");
+        outcome.Diagnostics.Should().Contain(d => d.Code == "SNAPSHOT_PLUGIN_SCHEMA_MISSING");
     }
 
     [Fact]
@@ -225,6 +248,29 @@ public class SnapshotValidatorTests
 
         var outcome = CreateValidator(catalog: EmptyCatalog())
             .Validate(snapshot, OcelotVersion.V20_0);
+
+        outcome.IsValid.Should().BeTrue(
+            string.Join("; ", outcome.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Fact]
+    public void Validate_CanonicalCamelCaseOcelotDocumentWithNoRoutes_IsValid()
+    {
+        // Snapshot creation uses CanonicalizeJson, which writes camelCase
+        // ("routes" and "globalConfiguration"). Ocelot accepts those names,
+        // so Snapshot validation must read them case-insensitively as well.
+        var canonicalOcelot = new ConfigurationCanonicalizer()
+            .CanonicalizeJson(new OcelotConfiguration());
+        canonicalOcelot.Should().Contain("\"routes\":[]");
+
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [],
+            []);
+
+        var outcome = CreateValidator()
+            .Validate(SnapshotFrom(canonicalOcelot, plan), OcelotVersion.V20_0);
 
         outcome.IsValid.Should().BeTrue(
             string.Join("; ", outcome.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));

@@ -265,7 +265,7 @@ public static class PluginExecutionPlanBuilder
                 plugin.PluginId));
         }
 
-        if (effective.Schema is null || effective.Requirement == ConfigurationRequirement.Unspecified)
+        if (effective.Requirement == ConfigurationRequirement.Unspecified)
         {
             return null;
         }
@@ -297,6 +297,43 @@ public static class PluginExecutionPlanBuilder
                 $"Plugin '{plugin.PluginId.Value}' requires configuration but none was resolved.",
                 plugin.PluginId));
             return null;
+        }
+
+        if (effective.Schema is null)
+        {
+            if (effective.Requirement != ConfigurationRequirement.None || !document.IsEmpty)
+            {
+                diagnostics.Add(new PluginPlanDiagnostic(
+                    PluginPlanBuildDiagnosticCodes.ConfigurationNotAccepted,
+                    $"Plugin '{plugin.PluginId.Value}' has configuration but no configuration schema is available.",
+                    plugin.PluginId));
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(plugin.PackageVersion) ||
+                !SemanticVersion.TryParse(plugin.PackageVersion, out var schemaLessVersion))
+            {
+                diagnostics.Add(new PluginPlanDiagnostic(
+                    PluginPlanBuildDiagnosticCodes.PackageVersionInvalid,
+                    $"Plugin '{plugin.PluginId.Value}' has no valid exact package version.",
+                    plugin.PluginId));
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(plugin.ContentDigest))
+            {
+                diagnostics.Add(new PluginPlanDiagnostic(
+                    PluginPlanBuildDiagnosticCodes.ContentDigestMissing,
+                    $"Plugin '{plugin.PluginId.Value}' has no package content digest.",
+                    plugin.PluginId));
+                return null;
+            }
+
+            return new PluginExecutionEntry(
+                plugin.PluginId,
+                schemaLessVersion!,
+                plugin.ContentDigest,
+                RuntimeConfiguration.Empty);
         }
 
         if (effective.Requirement != ConfigurationRequirement.None)

@@ -104,7 +104,8 @@ done
 for sample in \
   "ThirdParty.Plugin.Abstractions.Sample" \
   "ThirdParty.ConfigurationPlugin" \
-  "ThirdParty.RuntimePlugin"; do
+  "ThirdParty.RuntimePlugin" \
+  "BitWrite.Official.RuntimePlugin"; do
   cp -R "samples/$sample" "$samples_dir/"
 done
 
@@ -125,7 +126,8 @@ EOF
 for sample in \
   "ThirdParty.Plugin.Abstractions.Sample" \
   "ThirdParty.ConfigurationPlugin" \
-  "ThirdParty.RuntimePlugin"; do
+  "ThirdParty.RuntimePlugin" \
+  "BitWrite.Official.RuntimePlugin"; do
   echo "Restoring clean sample $sample"
   dotnet restore "$samples_dir/$sample/$sample.csproj" \
     --packages "$global_packages" \
@@ -135,6 +137,29 @@ for sample in \
     --no-restore \
     --configuration "$configuration" \
     --verbosity minimal
+
+  if [[ "$sample" == "BitWrite.Official.RuntimePlugin" ]]; then
+    sample_packages="$samples_dir/packages"
+    mkdir -p "$sample_packages"
+    dotnet pack "$samples_dir/$sample/$sample.csproj" \
+      --no-build \
+      --no-restore \
+      --configuration "$configuration" \
+      --output "$sample_packages"
+
+    sample_nupkg="$(find "$sample_packages" -maxdepth 1 -type f -name 'BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.1.0.0-preview.1.nupkg' -print -quit)"
+    [[ -n "$sample_nupkg" ]] || fail "official Runtime Plugin sample package was not produced"
+
+    sample_entries="$(unzip -Z1 "$sample_nupkg")"
+    for required in \
+      "BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.nuspec" \
+      "bitwrite/manifest.json" \
+      "bitwrite/runtime.json" \
+      "lib/net10.0/BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.dll" \
+      "lib/net10.0/BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample.deps.json"; do
+      printf '%s\n' "$sample_entries" | grep -Fxq "$required" || fail "official Runtime Plugin sample is missing $required"
+    done
+  fi
 done
 
 mkdir -p "$samples_dir/SdkConsumer"

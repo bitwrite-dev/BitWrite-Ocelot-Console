@@ -30,6 +30,9 @@
     <ProjectReference Include="..\..\nodes\ocelot.gateway.node-3\ocelot.gateway.node-3.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Ocelot\BitWrite.OcelotConsole.Gateway.Ocelot.csproj" />
+    <!-- Compile the official sample source into the test fixture only; no Gateway Host references it. -->
+    <Compile Include="..\..\samples\BitWrite.Official.RuntimePlugin\ReleaseLifecycleSamplePlugin.cs"
+             Link="Fixtures\ReleaseLifecycleSamplePlugin.cs" />
   </ItemGroup>
 
 </Project>
