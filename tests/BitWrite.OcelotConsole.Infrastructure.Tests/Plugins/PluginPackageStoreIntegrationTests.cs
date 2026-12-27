@@ -18,13 +18,13 @@ using FluentAssertions;
 using Moq;
 using StackExchange.Redis;
 using Xunit;
-using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
-using DomainEvent = BitWrite.OcelotConsole.Domain.Events.DomainEvent;
-using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
-using DomainPublication = BitWrite.OcelotConsole.Domain.Aggregates.Publication.Publication;
 using DomainEnvironmentName = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.EnvironmentName;
-using DomainSnapshotVersion = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.SnapshotVersion;
+using DomainEvent = BitWrite.OcelotConsole.Domain.Events.DomainEvent;
+using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
+using DomainPublication = BitWrite.OcelotConsole.Domain.Aggregates.Publication.Publication;
+using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
+using DomainSnapshotVersion = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.SnapshotVersion;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 
