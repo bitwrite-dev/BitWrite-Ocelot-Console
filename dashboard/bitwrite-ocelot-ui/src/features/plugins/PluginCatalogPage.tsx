@@ -37,7 +37,7 @@ function shortDigest(value: string): string {
 
 function stateTone(value: string): string {
   const state = value.toLowerCase()
-  if (state.includes('invalid') || state.includes('error') || state.includes('failed')) return 'danger'
+  if (state.includes('rejected') || state.includes('loadfailed') || state.includes('error') || state.includes('failed')) return 'danger'
   if (state.includes('warning') || state.includes('incompatible')) return 'warning'
   if (state === 'available' || state === 'valid') return 'success'
   return 'neutral'
@@ -220,8 +220,8 @@ export function PluginCatalogPage() {
           <span className="plugin-section-count">{catalogQuery.data?.totalCount ?? '—'} entries</span>
         </div>
         <div className="plugin-catalog-filters">
-          <label className="plugin-search"><span>Search</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Plugin name, ID, publisher…" /></label>
-          <label><span>Discovery state</span><select value={discoveryState} onChange={event => { setDiscoveryState(event.target.value); setPage(1) }}><option value="">All states</option><option value="Available">Available</option><option value="Invalid">Invalid</option><option value="Incompatible">Incompatible</option></select></label>
+          <label className="plugin-search"><span>Search this page</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Plugin name, ID, publisher…" /></label>
+          <label><span>Discovery state</span><select value={discoveryState} onChange={event => { setDiscoveryState(event.target.value); setPage(1) }}><option value="">All states</option><option value="Available">Available</option><option value="Rejected">Rejected</option><option value="LoadFailed">Load failed</option></select></label>
           <label><span>Registration</span><select value={registrationFilter} onChange={event => { setRegistrationFilter(event.target.value); setPage(1) }}><option value="all">All</option><option value="registered">Registered</option><option value="not-registered">Not registered</option></select></label>
         </div>
         {catalogQuery.isPending ? <div className="plugin-catalog-state" role="status"><span className="gateway-loader" /> Loading Plugin catalog…</div>
