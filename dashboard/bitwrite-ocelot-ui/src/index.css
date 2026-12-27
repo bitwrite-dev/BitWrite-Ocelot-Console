@@ -2704,4 +2704,12 @@ body { background: var(--canvas); color: var(--text-primary); }
   line-height:1.55;
 }
 .plugin-config-json-note svg { flex:0 0 auto; margin-top:1px; color:#537bb4; }
-.plugin-config-editor-body 
+
+@media (max-width:560px) {
+  .plugin-config-modebar {
+    align-items:flex-start;
+    flex-direction:column;
+  }
+  .plugin-config-mode-switch { width:100%; }
+  .plugin-config-mode-switch button { flex:1; }
+}
