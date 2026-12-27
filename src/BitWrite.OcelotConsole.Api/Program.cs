@@ -300,6 +300,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddScoped<UnregisterPluginCommandHandler>();
             builder.Services.AddScoped<ListPluginRegistrationsQueryHandler>();
             builder.Services.AddScoped<GetPluginRegistrationQueryHandler>();
+            builder.Services.AddScoped<GetPluginReferencesQueryHandler>();
             builder.Services.AddScoped<GetPluginSettingsQueryHandler>();
             builder.Services.AddScoped<PluginSettingsCommandHandler>();
             builder.Services.AddScoped<ServicePluginBindingCommandHandler>();
