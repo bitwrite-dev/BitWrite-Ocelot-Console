@@ -21,6 +21,11 @@ public static class PluginDiagnosticCodes
     public const string InvalidPluginGroup = "plugin.manifest.group.invalid";
 
     /// <summary>
+    /// The optional Plugin icon name is malformed.
+    /// </summary>
+    public const string InvalidPluginIcon = "plugin.manifest.icon.invalid";
+
+    /// <summary>
     /// A Manifest runtime declaration (Provides/Requires) is empty.
     /// </summary>
     public const string InvalidRuntimeDeclaration = "plugin.manifest.runtimeDeclaration.invalid";

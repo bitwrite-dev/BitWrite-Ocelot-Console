@@ -176,6 +176,34 @@ public sealed class PluginManifestValidatorTests
     }
 
     [Fact]
+    public void Validate_AcceptsOptionalLucideIconName()
+    {
+        var manifest = CreateValidManifest();
+        manifest.Icon = "users";
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("../icon.svg")]
+    [InlineData("Users")]
+    [InlineData("users--round")]
+    public void Validate_RejectsMalformedIconName(string icon)
+    {
+        var manifest = CreateValidManifest();
+        manifest.Icon = icon;
+
+        var result = PluginManifestValidator.Validate(manifest);
+
+        result.Diagnostics.Should().ContainSingle(
+            diagnostic => diagnostic.Code == PluginDiagnosticCodes.InvalidPluginIcon &&
+                          diagnostic.Path == "icon");
+    }
+
+    [Fact]
     public void Validate_RejectsWhitespaceLicense()
     {
         var manifest = CreateValidManifest();

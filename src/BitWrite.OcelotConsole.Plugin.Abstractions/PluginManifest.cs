@@ -44,6 +44,12 @@ public sealed record PluginManifest
     public string? Description { get; set; }
 
     /// <summary>
+    /// Gets or sets an optional Lucide icon name used by the Control Plane UI.
+    /// The value is a semantic icon key, not executable markup or an external URL.
+    /// </summary>
+    public string? Icon { get; set; }
+
+    /// <summary>
     /// Gets or sets the publisher or owner identity.
     /// </summary>
     public string? Publisher { get; set; }
