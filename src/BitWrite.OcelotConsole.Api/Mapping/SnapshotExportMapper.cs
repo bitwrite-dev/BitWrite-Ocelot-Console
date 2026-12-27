@@ -25,18 +25,15 @@ public static class SnapshotExportMapper
             result.Content,
             result.Format,
             artifacts?.AggregateHash.Value,
-            MapArtifacts(artifacts));
+            artifacts is null
+                ? null
+                : new ApiDtos.SnapshotArtifactSetResponse(
+                    artifacts.FormatVersion,
+                    artifacts.AggregateHash.Value,
+                    ToResponse(artifacts.OcelotJson),
+                    ToResponse(artifacts.ExtensionsJson),
+                    ToResponse(artifacts.ManifestJson)));
     }
-
-    public static ApiDtos.SnapshotArtifactSetResponse? MapArtifacts(SnapshotArtifactSet? artifacts) =>
-        artifacts is null
-            ? null
-            : new ApiDtos.SnapshotArtifactSetResponse(
-                artifacts.FormatVersion,
-                artifacts.AggregateHash.Value,
-                ToResponse(artifacts.OcelotJson),
-                ToResponse(artifacts.ExtensionsJson),
-                ToResponse(artifacts.ManifestJson));
 
     private static ApiDtos.SnapshotArtifactResponse ToResponse(SnapshotArtifact artifact) =>
         new(artifact.FileName, artifact.Hash.Value, artifact.ByteLength, artifact.Content);
