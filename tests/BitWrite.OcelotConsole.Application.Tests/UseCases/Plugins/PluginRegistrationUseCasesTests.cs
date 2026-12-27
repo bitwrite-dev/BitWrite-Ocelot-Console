@@ -14,7 +14,7 @@ namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Plugins;
 public class PluginRegistrationUseCasesTests
 {
     private readonly Mock<IPluginRepository> _plugins = new();
-    private readonly Mock<IPluginManifestCatalog> _catalog = new();
+    private readonly Mock<IConfigurationPluginCatalog> _catalog = new();
     private readonly Mock<IPluginReferenceInspector> _references = new();
     private readonly Mock<IDomainEventDispatcher> _events = new();
 
@@ -31,8 +31,7 @@ public class PluginRegistrationUseCasesTests
     {
         var fake = new FakePlugin();
         fake.Manifest.Id = "Com.Example_Plugin";
-        fake.Manifest.PackageDigest = new string('a', 64);
-        _catalog.Setup(catalog => catalog.FindAsync("Com.Example_Plugin", It.IsAny<CancellationToken>())).ReturnsAsync(fake.Manifest);
+        _catalog.Setup(catalog => catalog.Find("Com.Example_Plugin")).Returns(fake);
         _plugins.Setup(repository => repository.AddFencedAsync(
                 It.IsAny<DomainPlugin>(),
                 "epoch:1:owner",
@@ -60,7 +59,6 @@ public class PluginRegistrationUseCasesTests
 
         result.PluginId.Should().Be("Com.Example_Plugin");
         result.Manifest.Id.Should().Be("Com.Example_Plugin");
-        result.Manifest.PackageDigest.Should().Be(new string('a', 64));
         result.RegistrationRevision.Should().Be(1);
         _plugins.Verify(repository => repository.AddFencedAsync(
             It.Is<DomainPlugin>(plugin =>
@@ -78,7 +76,7 @@ public class PluginRegistrationUseCasesTests
     {
         var fake = new FakePlugin();
         fake.Manifest.Id = "Com.Example_Plugin";
-        _catalog.Setup(catalog => catalog.FindAsync("Com.Example_Plugin2", It.IsAny<CancellationToken>())).ReturnsAsync(fake.Manifest);
+        _catalog.Setup(catalog => catalog.Find("Com.Example_Plugin2")).Returns(fake);
         var fenced = new Mock<IFencedDistributedLock>();
         var handler = new RegisterPluginCommandHandler(
             _plugins.Object,
@@ -121,7 +119,7 @@ public class PluginRegistrationUseCasesTests
             DomainPluginId.From(fake.Manifest.Id!),
             PluginRegistrationMapper.FromManifest(fake.Manifest));
         existing.AssignRegistrationIncarnation(1);
-        _catalog.Setup(catalog => catalog.FindAsync(fake.Manifest.Id!, It.IsAny<CancellationToken>())).ReturnsAsync(fake.Manifest);
+        _catalog.Setup(catalog => catalog.Find(fake.Manifest.Id!)).Returns(fake);
         _plugins.Setup(repository => repository.GetAsync(
                 existing.Id,
                 It.IsAny<CancellationToken>()))
@@ -165,7 +163,7 @@ public class PluginRegistrationUseCasesTests
             DomainPluginId.From(fake.Manifest.Id!),
             PluginRegistrationMapper.FromManifest(fake.Manifest));
         existing.AssignRegistrationIncarnation(1);
-        _catalog.Setup(catalog => catalog.FindAsync(fake.Manifest.Id!, It.IsAny<CancellationToken>())).ReturnsAsync(fake.Manifest);
+        _catalog.Setup(catalog => catalog.Find(fake.Manifest.Id!)).Returns(fake);
         _plugins.Setup(repository => repository.GetAsync(
                 existing.Id,
                 It.IsAny<CancellationToken>()))
@@ -204,7 +202,7 @@ public class PluginRegistrationUseCasesTests
                 Group = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute,
             });
         existing.AssignRegistrationIncarnation(1);
-        _catalog.Setup(catalog => catalog.FindAsync(fake.Manifest.Id!, It.IsAny<CancellationToken>())).ReturnsAsync(fake.Manifest);
+        _catalog.Setup(catalog => catalog.Find(fake.Manifest.Id!)).Returns(fake);
         _plugins.Setup(repository => repository.GetAsync(
                 existing.Id,
                 It.IsAny<CancellationToken>()))

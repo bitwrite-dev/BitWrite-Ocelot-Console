@@ -1,9 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Infrastructure.Plugins;
-using BitWrite.OcelotConsole.Plugin.Configuration;
 using FluentAssertions;
 using StackExchange.Redis;
 using Xunit;
@@ -65,25 +63,6 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
         var duplicate = await _store.ImportAsync(new MemoryStream(bytes), "second-import");
         duplicate.ContentDigest.Should().Be(imported.ContentDigest);
         duplicate.ImportedBy.Should().Be("integration-test");
-    }
-
-    [Fact]
-    public async Task ImportedRuntimePackage_IsAvailableThroughManifestCatalogWithoutLoadingItsAssembly()
-    {
-        var imported = await _store.ImportAsync(new MemoryStream(CreatePackage("runtime-plugin")), "integration-test");
-        var configurationCatalog = new ConfigurationPluginCatalog(Array.Empty<IConfigurationPlugin>());
-        var catalog = new PluginManifestCatalog(configurationCatalog, _store);
-
-        var manifest = await catalog.FindAsync(_pluginId);
-        var discovery = await catalog.GetDiscoveryAsync();
-
-        manifest.Should().NotBeNull();
-        manifest!.Id.Should().Be(_pluginId);
-        manifest.PackageId.Should().Be(_packageId);
-        manifest.PackageDigest.Should().Be(imported.ContentDigest);
-        discovery.Available.Should().ContainSingle(entry =>
-            entry.PluginId == _pluginId &&
-            entry.Manifest!.PackageDigest == imported.ContentDigest);
     }
 
     [Fact]
