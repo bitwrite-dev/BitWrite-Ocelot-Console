@@ -142,8 +142,8 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             {"kind":"bitwrite.manifest","schemaVersion":"1.0","formatVersion":1,
              "planContractVersion":1,"gatewayDeploymentId":"gateway-deployment-1",
              "artifacts":[
-               {"fileName":"ocelot.json","sha256":"{{{ocelotDigest}}}","byteLength":{{Encoding.UTF8.GetByteCount(ocelotJson)}}},
-               {"fileName":"bitwrite.extensions.json","sha256":"{{{extensionsDigest}}}","byteLength":{{Encoding.UTF8.GetByteCount(extensionsJson)}}}
+               {"fileName":"ocelot.json","sha256":"{{{ocelotDigest}}}","byteLength":{{{Encoding.UTF8.GetByteCount(ocelotJson)}}},
+               {"fileName":"bitwrite.extensions.json","sha256":"{{{extensionsDigest}}}","byteLength":{{{Encoding.UTF8.GetByteCount(extensionsJson)}}}
              ],
              "plugins":[
                {"pluginId":"{{{PluginIdValue}}}","packageVersion":"{{{PackageVersion}}}","contentDigest":"{{{contentDigest}}}"}
