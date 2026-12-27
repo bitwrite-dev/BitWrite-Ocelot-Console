@@ -30,6 +30,8 @@
     <ProjectReference Include="..\..\nodes\ocelot.gateway.node-3\ocelot.gateway.node-3.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Domain\BitWrite.OcelotConsole.Domain.csproj" />
     <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Ocelot\BitWrite.OcelotConsole.Gateway.Ocelot.csproj" />
+    <!-- Test-only reference: the Gateway Node projects must never reference this sample. -->
+    <ProjectReference Include="..\..\samples\BitWrite.Official.RuntimePlugin\BitWrite.Official.RuntimePlugin.csproj" />
   </ItemGroup>
 
 </Project>

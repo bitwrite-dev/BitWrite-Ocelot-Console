@@ -1,0 +1,533 @@
+using System.IO.Compression;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using BitWrite.OcelotConsole.Gateway.Abstractions;
+using BitWrite.OcelotConsole.Gateway.Ocelot;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
+using BitWrite.Official.RuntimePlugin;
+using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Moq;
+using NuGet.Packaging.Signing;
+using ocelot.gateway.node1.Activation;
+using ocelot.gateway.node1.Configuration;
+using StackExchange.Redis;
+using Xunit;
+using CryptoHashAlgorithmName = System.Security.Cryptography.HashAlgorithmName;
+
+namespace BitWrite.OcelotConsole.Gateway.Tests.Configuration;
+
+/// <summary>
+/// Runs two independent ConfigurationSubscribers against the same immutable
+/// Snapshot and signed Plugin package. This covers the existing CurrentVersion,
+/// package resolution, verification, Runtime preparation/start, dispatch-cache,
+/// Ocelot acknowledgement, and Request Gate activation path.
+/// </summary>
+public sealed class ConfigurationSubscriberPackageLifecycleTests
+{
+    private const string PluginIdValue = "com.bitwrite.release-lifecycle-sample";
+    private const string PackageId = "BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample";
+    private const string PackageVersion = "1.0.0";
+    private const string MiddlewareHeader = "X-BitWrite-Release-Lifecycle-Sample";
+
+    [Fact]
+    public async Task PublishedSnapshot_ActivatesTheSameVerifiedPackageThroughBothGatewaySubscribers()
+    {
+        using var publisher = CreatePublisherCertificate();
+        var publisherFingerprint = Fingerprint(publisher);
+        var packageBytes = await CreateSignedPackageAsync(publisher);
+        var contentDigest = Convert.ToHexString(SHA256.HashData(packageBytes)).ToLowerInvariant();
+        var publicationId = Guid.NewGuid().ToString();
+        var snapshotId = Guid.NewGuid().ToString();
+        var ocelotJson = """{"globalConfiguration":{"baseUrl":"http://orders:5000","requestIdKey":"X-Request-Id"},"routes":[]}""";
+        var snapshot = CreateSnapshotDocument(ocelotJson, contentDigest, snapshotId);
+
+        await using var node1 = await GatewayNodeHarness.StartAsync(
+            "gateway-node-1",
+            "11111111-1111-1111-1111-111111111111",
+            packageBytes,
+            publisherFingerprint,
+            snapshot,
+            publicationId,
+            snapshotId);
+        await using var node2 = await GatewayNodeHarness.StartAsync(
+            "gateway-node-2",
+            "22222222-2222-2222-2222-222222222222",
+            packageBytes,
+            publisherFingerprint,
+            snapshot,
+            publicationId,
+            snapshotId);
+
+        foreach (var node in new[] { node1, node2 })
+        {
+            node.ActiveExecution.Release.PublicationId.Should().Be(publicationId);
+            node.ActiveExecution.Release.SnapshotId.Should().Be(snapshotId);
+            node.ActiveExecution.Release.SnapshotVersion.Should().Be("2");
+            node.ActiveExecution.Runtime.Should().NotBeNull();
+
+            var runtime = node.ActiveExecution.Runtime!;
+            runtime.Packages.Should().ContainSingle().Which.ContentDigest.Should().Be(contentDigest);
+            runtime.Packages.Single().Manifest.Id.Should().Be(PluginIdValue);
+            runtime.Packages.Single().Manifest.Version.Should().Be(PackageVersion);
+            runtime.GetLifecycleSnapshot().Should().ContainSingle()
+                .Which.Start.Should().Be(RuntimeStartPhase.Started);
+            runtime.Extensions.Middleware.Should().ContainSingle();
+
+            node.Gate.IsOpen.Should().BeTrue();
+            File.ReadAllText(node.ConfigurationPath).Should().Contain("http://orders:5000");
+
+            var marker = await ExecutePluginMiddlewareAsync(node.ActiveExecution);
+            marker.Should().Be("active");
+        }
+
+        node1.ActiveExecution.Runtime!.Packages.Single().ContentDigest
+            .Should().Be(node2.ActiveExecution.Runtime!.Packages.Single().ContentDigest);
+        node1.ActiveExecution.Runtime.Packages.Single().LoadContext
+            .Should().NotBeSameAs(node2.ActiveExecution.Runtime.Packages.Single().LoadContext);
+
+        node1.ControlPlane.LastDownload.Should().Be((PluginIdValue, PackageVersion, contentDigest));
+        node2.ControlPlane.LastDownload.Should().Be((PluginIdValue, PackageVersion, contentDigest));
+        node1.ControlPlane.LastGatewayId.Should().Be("11111111-1111-1111-1111-111111111111");
+        node2.ControlPlane.LastGatewayId.Should().Be("22222222-2222-2222-2222-222222222222");
+    }
+
+    private static async Task<string> ExecutePluginMiddlewareAsync(ActiveReleaseExecution execution)
+    {
+        var stage = execution.Chains.For(GatewayPipelineStage.PreErrorResponder)
+            ?? throw new InvalidOperationException("The Release has no PreErrorResponder dispatch chain.");
+        var chain = stage.GatewayChain;
+        var context = new DefaultHttpContext();
+        await using var response = new MemoryStream();
+        context.Response.Body = response;
+
+        var continuationItem = typeof(PluginDispatchChainFactory)
+            .GetField("ContinuationItem", BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetValue(null)!;
+        context.Items[continuationItem] = (Func<Task>)(() => Task.CompletedTask);
+
+        await chain(context);
+
+        return context.Response.Headers[MiddlewareHeader].ToString();
+    }
+
+    private static string CreateSnapshotDocument(
+        string ocelotJson,
+        string contentDigest,
+        string snapshotId)
+    {
+        var extensionsJson =
+            $$"""
+            {"kind":"bitwrite.extensions","schemaVersion":"1.0","plan":{
+              "contractVersion":1,
+              "gatewayDeploymentId":"gateway-deployment-1",
+              "gatewayPlugins":[
+                {"pluginId":"{{PluginIdValue}}","packageVersion":"{{PackageVersion}}","contentDigest":"{{contentDigest}}","configuration":null}
+              ],
+              "serviceRoutePlans":{}
+            }}
+            """;
+
+        var ocelotDigest = Digest(ocelotJson);
+        var extensionsDigest = Digest(extensionsJson);
+        var manifestJson =
+            $$"""
+            {"kind":"bitwrite.manifest","schemaVersion":"1.0","formatVersion":1,
+             "planContractVersion":1,"gatewayDeploymentId":"gateway-deployment-1",
+             "artifacts":[
+               {"fileName":"ocelot.json","sha256":"{{ocelotDigest}}","byteLength":{{Encoding.UTF8.GetByteCount(ocelotJson)}}},
+               {"fileName":"bitwrite.extensions.json","sha256":"{{extensionsDigest}}","byteLength":{{Encoding.UTF8.GetByteCount(extensionsJson)}}}
+             ],
+             "plugins":[
+               {"pluginId":"{{PluginIdValue}}","packageVersion":"{{PackageVersion}}","contentDigest":"{{contentDigest}}"}
+             ]}
+            """;
+
+        return JsonSerializer.Serialize(new
+        {
+            id = snapshotId,
+            version = 2,
+            hash = Digest(ocelotJson),
+            content = ocelotJson,
+            artifacts = new
+            {
+                formatVersion = 1,
+                ocelotJson,
+                extensionsJson,
+                manifestJson,
+                aggregateHash = new string('a', 64),
+            },
+        });
+    }
+
+    private static string Digest(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+
+    private static async Task<byte[]> CreateSignedPackageAsync(X509Certificate2 certificate)
+    {
+        var assemblyPath = typeof(ReleaseLifecycleSamplePlugin).Assembly.Location;
+        var assemblyName = Path.GetFileName(assemblyPath);
+        var depsPath = Path.ChangeExtension(assemblyPath, ".deps.json");
+        var entryType = typeof(ReleaseLifecycleSamplePlugin).FullName
+            ?? throw new InvalidOperationException("The official sample Plugin entry type has no full name.");
+        var manifest = new ReleaseLifecycleSamplePlugin().Manifest;
+
+        var runtime = new
+        {
+            schemaVersion = "1.0",
+            runtimeContractVersion = "1.0",
+            targetFramework = "net10.0",
+            entryAssembly = $"lib/net10.0/{assemblyName}",
+            entryType,
+        };
+
+        using var unsigned = new MemoryStream();
+        using (var archive = new ZipArchive(unsigned, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteEntry(
+                archive,
+                $"{PackageId}.nuspec",
+                $"""
+                <?xml version="1.0"?>
+                <package>
+                  <metadata>
+                    <id>{PackageId}</id>
+                    <version>{PackageVersion}</version>
+                    <authors>BitWrite Tests</authors>
+                    <description>Gateway subscriber package lifecycle integration test</description>
+                  </metadata>
+                </package>
+                """);
+            WriteEntry(archive, "bitwrite/manifest.json", JsonSerializer.Serialize(manifest, JsonOptions()));
+            WriteEntry(archive, "bitwrite/runtime.json", JsonSerializer.Serialize(runtime, JsonOptions()));
+
+            var depsEntry = archive.CreateEntry($"lib/net10.0/{Path.GetFileNameWithoutExtension(assemblyName)}.deps.json");
+            await using (var output = depsEntry.Open())
+            await using (var input = File.OpenRead(depsPath))
+            {
+                await input.CopyToAsync(output);
+            }
+
+            WriteEntry(
+                archive,
+                $"lib/net10.0/{assemblyName}",
+                await File.ReadAllBytesAsync(assemblyPath));
+
+
+        }
+
+        unsigned.Position = 0;
+        using var signed = new MemoryStream();
+        using var request = new AuthorSignPackageRequest(certificate, NuGet.Common.HashAlgorithmName.SHA256)
+        {
+            AllowUntrustedRoot = true,
+        };
+        using var options = new SigningOptions(
+            new Lazy<Stream>(() => unsigned),
+            new Lazy<Stream>(() => signed),
+            overwrite: false,
+            new X509SignatureProvider(timestampProvider: null),
+            NuGet.Common.NullLogger.Instance);
+
+        await SigningUtility.SignAsync(options, request, CancellationToken.None);
+        return signed.ToArray();
+    }
+
+    private static JsonSerializerOptions JsonOptions() => new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private static void WriteEntry(ZipArchive archive, string path, string content) =>
+        WriteEntry(archive, path, Encoding.UTF8.GetBytes(content));
+
+    private static void WriteEntry(ZipArchive archive, string path, byte[] content)
+    {
+        var entry = archive.CreateEntry(path);
+        using var output = entry.Open();
+        output.Write(content);
+    }
+
+    private static X509Certificate2 CreatePublisherCertificate()
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(
+            new X500DistinguishedName("CN=BitWrite Subscriber Test Publisher, O=BitWrite Tests"),
+            rsa,
+            CryptoHashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        var usages = new OidCollection { new("1.3.6.1.5.5.7.3.3") };
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(usages, critical: true));
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(
+            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        return request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-1),
+            DateTimeOffset.UtcNow.AddDays(30));
+    }
+
+    private static string Fingerprint(X509Certificate2 certificate) =>
+        Convert.ToHexString(SHA256.HashData(certificate.RawData));
+
+    private sealed class GatewayNodeHarness : IAsyncDisposable
+    {
+        private readonly ServiceProvider _services;
+        private readonly RuntimePluginReleaseRuntime _runtime;
+        private readonly string _cacheRoot;
+        private readonly string _directory;
+
+        private GatewayNodeHarness(
+            string nodeName,
+            string gatewayId,
+            ServiceProvider services,
+            RuntimePluginReleaseRuntime runtime,
+            ReleaseDispatchCache releases,
+            RequestGate gate,
+            ControlPlaneClientStub controlPlane,
+            string configurationPath,
+            string cacheRoot,
+            string directory)
+        {
+            NodeName = nodeName;
+            GatewayId = gatewayId;
+            _services = services;
+            _runtime = runtime;
+            Releases = releases;
+            Gate = gate;
+            ControlPlane = controlPlane;
+            ConfigurationPath = configurationPath;
+            _cacheRoot = cacheRoot;
+            _directory = directory;
+        }
+
+        public string NodeName { get; }
+
+        public string GatewayId { get; }
+
+        public ReleaseDispatchCache Releases { get; }
+
+        public RequestGate Gate { get; }
+
+        public ControlPlaneClientStub ControlPlane { get; }
+
+        public string ConfigurationPath { get; }
+
+        public ActiveReleaseExecution ActiveExecution =>
+            Releases.Current ?? throw new InvalidOperationException($"{GatewayId} did not activate its Release.");
+
+        public static async Task<GatewayNodeHarness> StartAsync(
+            string nodeName,
+            string gatewayId,
+            byte[] packageBytes,
+            string publisherFingerprint,
+            string snapshotDocument,
+            string publicationId,
+            string snapshotId)
+        {
+            var directory = Directory.CreateTempSubdirectory("plugin-release-subscriber-").FullName;
+            var cacheRoot = Path.Combine(Path.GetTempPath(), $"plugin-release-subscriber-cache-{Guid.NewGuid():N}");
+            var environment = PublishedEnvironment.For("Production", gatewayId);
+
+            var database = new Mock<IDatabase>();
+            database.Setup(item => item.StringGetAsync(
+                    environment.RuntimeCurrentKey(),
+                    It.IsAny<CommandFlags>()))
+                .ReturnsAsync((RedisValue)publicationId);
+            database.Setup(item => item.KeyPersistAsync(
+                    environment.RuntimeCurrentKey(),
+                    It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+            database.Setup(item => item.HashGetAllAsync(
+                    environment.PublicationKey(publicationId),
+                    It.IsAny<CommandFlags>()))
+                .ReturnsAsync(
+                [
+                    new HashEntry("Id", publicationId),
+                    new HashEntry("Environment", environment.KeySegment),
+                    new HashEntry("SnapshotId", snapshotId),
+                    new HashEntry("SnapshotVersion", "2"),
+                ]);
+            database.Setup(item => item.StringGetAsync(
+                    environment.SnapshotKey("2"),
+                    It.IsAny<CommandFlags>()))
+                .ReturnsAsync((RedisValue)snapshotDocument);
+            database.Setup(item => item.StringGetAsync(
+                    $"ocelot:gateway:registration:{environment.KeySegment}:{nodeName}",
+                    It.IsAny<CommandFlags>()))
+                .ReturnsAsync((RedisValue)gatewayId);
+            database.Setup(item => item.ListRightPushAsync(
+                    environment.ActivationResultsKey(),
+                    It.IsAny<RedisValue>(),
+                    It.IsAny<When>(),
+                    It.IsAny<CommandFlags>()))
+                .ReturnsAsync(1);
+
+            var multiplexer = new Mock<IConnectionMultiplexer>();
+            multiplexer.Setup(item => item.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
+                .Returns(database.Object);
+            multiplexer.Setup(item => item.GetSubscriber(It.IsAny<object>()))
+                .Returns(Mock.Of<ISubscriber>());
+
+            var session = new GatewaySessionCredentials($"session-{gatewayId}", 1001, 1);
+            var sessionLease = new GatewaySessionLease();
+            sessionLease.Update(session);
+            var controlPlane = new ControlPlaneClientStub(packageBytes, publisherFingerprint);
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton(new GatewayIdentity(gatewayId, "Production", "1.0.0", "20.0.0"));
+            var serviceProvider = services.BuildServiceProvider();
+            var releases = new ReleaseDispatchCache();
+            var holder = new ActiveGatewayReleaseHolder(releases);
+            var gate = new RequestGate();
+            var extensions = new RuntimeExtensionRegistry();
+            var writer = new OcelotConfigurationWriter(directory, environment.FileBaseName);
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Gateway:NodeName"] = nodeName,
+                })
+                .Build();
+
+            var subscriber = new ConfigurationSubscriber(
+                multiplexer.Object,
+                writer,
+                environment,
+                Mock.Of<ILogger<ConfigurationSubscriber>>(),
+                configuration,
+                new GatewayReleaseVerifier(),
+                holder,
+                new RequestGateOptions(gate, TimeSpan.FromSeconds(2)),
+                releases,
+                extensions,
+                new AcknowledgingOcelotActivation(),
+                new ActiveGatewayLifecycleGate(),
+                serviceProvider,
+                sessionLease,
+                controlPlane,
+                new GatewayPluginPackageLoader(cacheRoot, new GatewayPluginPackageVerifier()));
+
+            await subscriber.HandleAsync(
+                $$"""{"Version":"2","PublicationId":"{{publicationId}}"}""",
+                CancellationToken.None);
+
+            var active = releases.Current;
+            if (active?.Runtime is null)
+            {
+                await serviceProvider.DisposeAsync();
+                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+                if (Directory.Exists(cacheRoot)) Directory.Delete(cacheRoot, recursive: true);
+                throw new InvalidOperationException(
+                    $"{gatewayId} failed to activate the signed package through ConfigurationSubscriber.");
+            }
+
+            return new GatewayNodeHarness(
+                nodeName,
+                gatewayId,
+                serviceProvider,
+                active.Runtime,
+                releases,
+                gate,
+                controlPlane,
+                writer.ConfigPath,
+                cacheRoot,
+                directory);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _runtime.DisposeAsync();
+            await _services.DisposeAsync();
+
+            if (Directory.Exists(_directory))
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+
+            if (Directory.Exists(_cacheRoot))
+            {
+                Directory.Delete(_cacheRoot, recursive: true);
+            }
+        }
+    }
+
+    private sealed class ControlPlaneClientStub(byte[] packageBytes, string publisherFingerprint)
+        : IControlPlaneClient
+    {
+        public (string PluginId, string PackageVersion, string Digest)? LastDownload { get; private set; }
+
+        public string? LastGatewayId { get; private set; }
+
+        public Task<string> RegisterAsync(
+            string nodeName,
+            string? description,
+            string gatewayId,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<string?> FindGatewayByNameAsync(
+            string nodeName,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<GatewaySessionCredentials> AcquireSessionAsync(
+            string gatewayId,
+            long registrationGeneration,
+            string nonce,
+            string sessionId,
+            string bootstrapSecret,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<byte[]> DownloadPluginPackageAsync(
+            string gatewayId,
+            string pluginId,
+            string packageVersion,
+            string contentDigest,
+            GatewaySessionCredentials session,
+            CancellationToken cancellationToken)
+        {
+            LastGatewayId = gatewayId;
+            LastDownload = (pluginId, packageVersion, contentDigest);
+            return Task.FromResult(packageBytes);
+        }
+
+        public Task<IReadOnlyList<string>> GetTrustedPublisherFingerprintsAsync(
+            string gatewayId,
+            GatewaySessionCredentials session,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<string>>([publisherFingerprint]);
+
+        public Task ReportSessionStatusAsync(
+            string gatewayId,
+            string status,
+            GatewaySessionCredentials session,
+            GatewayInventoryWire? inventory,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class AcknowledgingOcelotActivation : IOcelotConfigurationActivation
+    {
+        public Task<bool> WaitForActiveConfigurationAsync(
+            Ocelot.Configuration.File.FileConfiguration expected,
+            TimeSpan timeout,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
+
+    private sealed class ActiveGatewayLifecycleGate : IGatewayLifecycleGate
+    {
+        public Task<GatewayLifecycleState> CheckAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(GatewayLifecycleState.Active);
+    }
+
+
+}

@@ -104,7 +104,8 @@ done
 for sample in \
   "ThirdParty.Plugin.Abstractions.Sample" \
   "ThirdParty.ConfigurationPlugin" \
-  "ThirdParty.RuntimePlugin"; do
+  "ThirdParty.RuntimePlugin" \
+  "BitWrite.Official.RuntimePlugin"; do
   cp -R "samples/$sample" "$samples_dir/"
 done
 
@@ -125,7 +126,8 @@ EOF
 for sample in \
   "ThirdParty.Plugin.Abstractions.Sample" \
   "ThirdParty.ConfigurationPlugin" \
-  "ThirdParty.RuntimePlugin"; do
+  "ThirdParty.RuntimePlugin" \
+  "BitWrite.Official.RuntimePlugin"; do
   echo "Restoring clean sample $sample"
   dotnet restore "$samples_dir/$sample/$sample.csproj" \
     --packages "$global_packages" \

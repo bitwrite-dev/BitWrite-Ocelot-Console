@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <PackageId>BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample</PackageId>
+    <PackageVersion>1.0.0</PackageVersion>
+    <Authors>BitWrite</Authors>
+    <Description>Official sample Runtime Plugin used to verify independent package activation through the Gateway Release lifecycle.</Description>
+    <AssemblyName>BitWrite.OcelotConsole.Plugin.ReleaseLifecycleSample</AssemblyName>
+    <GenerateDependencyFile>true</GenerateDependencyFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BitWrite.OcelotConsole.Gateway.Abstractions" Version="1.0.0-preview.1" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="bitwrite/manifest.json" Pack="true" PackagePath="bitwrite/manifest.json" />
+    <None Update="bitwrite/runtime.json" Pack="true" PackagePath="bitwrite/runtime.json" />
+    <None Update="README.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
+
+  <Target Name="IncludeRuntimeDependencyFile" BeforeTargets="Pack">
+    <ItemGroup>
+      <None Include="$(TargetDir)$(AssemblyName).deps.json"
+            Pack="true"
+            PackagePath="lib/net10.0/$(AssemblyName).deps.json"
+            Visible="false" />
+    </ItemGroup>
+  </Target>
+
+</Project>
