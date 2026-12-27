@@ -112,7 +112,6 @@ namespace BitWrite.OcelotConsole.Api
                     sp.GetService<ILogger<ConfigurationPluginCatalog>>()));
             builder.Services.AddSingleton<AppInterfaces.IConfigurationPluginCatalog>(sp =>
                 sp.GetRequiredService<ConfigurationPluginCatalog>());
-            builder.Services.AddScoped<AppInterfaces.IPluginManifestCatalog, PluginManifestCatalog>();
 
             // Domain Services (registered as concrete for internal use)
             builder.Services.AddScoped<DomainServices.ConfigurationBuilder>();

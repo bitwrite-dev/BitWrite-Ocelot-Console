@@ -452,18 +452,24 @@ public sealed class ListPluginRegistrationsQueryHandler
             .OrderBy(plugin => plugin.Id.Value, StringComparer.Ordinal)
             .ToArray();
 
+        var responses = new List<PluginRegistrationResponse>();
+        foreach (var plugin in ordered
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize))
+        {
+            responses.Add(await ToResponseAsync(plugin, cancellationToken));
+        }
+
         return new PluginRegistrationListResponse(
-            ordered
-                .Skip((query.Page - 1) * query.PageSize)
-                .Take(query.PageSize)
-                .Select(plugin => ToResponse(plugin))
-                .ToArray(),
+            responses,
             ordered.Length,
             query.Page,
             query.PageSize);
     }
 
-    private PluginRegistrationResponse ToResponse(DomainPlugin plugin) =>
+    private async Task<PluginRegistrationResponse> ToResponseAsync(
+        DomainPlugin plugin,
+        CancellationToken cancellationToken) =>
         new(
             plugin.Id.Value,
             plugin.RegistrationIncarnation

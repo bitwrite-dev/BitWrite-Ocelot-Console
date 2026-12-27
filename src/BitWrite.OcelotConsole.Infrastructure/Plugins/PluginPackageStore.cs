@@ -84,7 +84,7 @@ public sealed class PluginPackageStore
             var metadata = new PluginPackageMetadata(
                 inspected.PackageId, inspected.PackageVersion, inspected.PluginId, inspected.PluginName,
                 inspected.Group.ToString(), inspected.ContentDigest, inspected.PackageSize, importedBy,
-                DateTimeOffset.UtcNow, inspected.Manifest with { PackageDigest = inspected.ContentDigest }, inspected.Runtime);
+                DateTimeOffset.UtcNow, inspected.Manifest, inspected.Runtime);
 
             var identity = Identity(inspected.PackageId, inspected.PackageVersion);
             var result = (long)await _database.ScriptEvaluateAsync(
