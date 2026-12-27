@@ -356,7 +356,7 @@ function RegistrationCard({ item, configurationEntry, configuration, revision, c
   const [configurationExpanded, setConfigurationExpanded] = useState(false)
   const gatewayPlugin = isGatewayPluginGroup(manifest.group) && Boolean(configurationEntry)
   const configurationSchema = useQuery({
-    queryKey: ['plugin-configuration-schema', item.pluginId, 'Gateway'],
+    queryKey: ['plugin-configuration-schema', environment, item.pluginId, 'Gateway'],
     queryFn: ({ signal }) => getPluginConfigurationSchema(item.pluginId, 'Gateway', signal),
     enabled: gatewayPlugin,
     retry: false,
