@@ -223,7 +223,6 @@ export function PluginRegistrationsPage() {
           const configurationEntry = registeredCatalog.data?.plugins.find(entry =>
             entry.pluginId === item.pluginId && entry.registered === true,
           )
-          const configuration = pluginSettings.data?.gatewayConfiguration.find(value => value.pluginId === item.pluginId)?.configuration ?? null
           return <RegistrationCard
             key={item.pluginId}
             item={item}
