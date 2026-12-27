@@ -132,7 +132,7 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
                         parts.Length > 3 ? parts[3] : key.ToString(),
                         parts.Length > 2 ? parts[2] : null,
                         key.ToString(),
-                        isDraft ? "Draft" : "Current"));
+                        isDraft ? "Draft" : "Captured"));
                     break;
                 }
             }
