@@ -194,13 +194,15 @@ public class SnapshotValidatorTests
             ],
             []);
         var snapshot = SnapshotFrom("""{"GlobalConfiguration":{},"Routes":[]}""", plan);
-        var capturedSchemas = new Dictionary<string, ConfigurationSchema?>
+        var capturedGatewayPlugins = new Dictionary<string, CapturedGatewayPluginValidationMetadata>
         {
-            ["plugin-consumers"] = schema,
+            ["plugin-consumers"] = new CapturedGatewayPluginValidationMetadata(
+                schema,
+                ["20.0.0"]),
         };
 
         var outcome = CreateValidator(catalog: EmptyCatalog())
-            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedSchemas);
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
 
         outcome.IsValid.Should().BeTrue(
             string.Join("; ", outcome.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
@@ -238,18 +240,49 @@ public class SnapshotValidatorTests
             ],
             []);
         var snapshot = SnapshotFrom("""{"GlobalConfiguration":{},"Routes":[]}""", plan);
-        var capturedSchemas = new Dictionary<string, ConfigurationSchema?>
+        var capturedGatewayPlugins = new Dictionary<string, CapturedGatewayPluginValidationMetadata>
         {
-            ["plugin-consumers"] = schema,
+            ["plugin-consumers"] = new CapturedGatewayPluginValidationMetadata(
+                schema,
+                ["20.0.0"]),
         };
 
         var outcome = CreateValidator(catalog: EmptyCatalog())
-            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedSchemas);
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
 
         outcome.Diagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == "SNAPSHOT_CONFIGURATION_INVALID");
         outcome.Diagnostics.Should().NotContain(diagnostic =>
             diagnostic.Code == "SNAPSHOT_PLUGIN_SCHEMA_MISSING");
+    }
+
+    [Fact]
+    public void ValidateForSealing_RejectsGatewayPluginWithUnsupportedCapturedOcelotVersion()
+    {
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("plugin-consumers"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:consumers",
+                    RuntimeConfiguration.Empty),
+            ],
+            []);
+        var snapshot = SnapshotFrom("""{"GlobalConfiguration":{},"Routes":[]}""", plan);
+        var capturedGatewayPlugins = new Dictionary<string, CapturedGatewayPluginValidationMetadata>
+        {
+            ["plugin-consumers"] = new CapturedGatewayPluginValidationMetadata(
+                null,
+                ["19.0.0"]),
+        };
+
+        var outcome = CreateValidator(catalog: EmptyCatalog())
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
+
+        outcome.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "SNAPSHOT_PLUGIN_OCELOT_INCOMPATIBLE");
     }
 
     [Fact]

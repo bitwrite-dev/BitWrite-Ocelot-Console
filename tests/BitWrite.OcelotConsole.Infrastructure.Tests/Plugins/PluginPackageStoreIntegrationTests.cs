@@ -235,14 +235,19 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
                 It.IsAny<string>(),
                 It.IsAny<BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.OcelotVersion>()))
             .Returns(true);
-        var capturedGatewaySchemas = capture.Plugins
+        var capturedGatewayPlugins = capture.Plugins
             .Where(plugin => plugin.Group == PluginGroup.Gateway)
-            .ToDictionary(plugin => plugin.PluginId.Value, plugin => plugin.GatewaySchema, StringComparer.Ordinal);
+            .ToDictionary(
+                plugin => plugin.PluginId.Value,
+                plugin => new CapturedGatewayPluginValidationMetadata(
+                    plugin.GatewaySchema,
+                    plugin.SupportedOcelotVersions),
+                StringComparer.Ordinal);
         var snapshotValidation = new SnapshotValidator(
                 localCatalog,
                 consistencyValidator.Object,
                 featureResolver.Object)
-            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewaySchemas);
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
         snapshotValidation.IsValid.Should().BeTrue(
             string.Join("; ", snapshotValidation.Diagnostics.Select(diagnostic => diagnostic.Message)));
 
