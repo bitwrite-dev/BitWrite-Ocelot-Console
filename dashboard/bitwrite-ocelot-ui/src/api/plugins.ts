@@ -138,3 +138,23 @@ export function getPluginObservations(pluginId: string, signal?: AbortSignal) {
     { signal },
   )
 }
+
+export interface PluginReference {
+  type: string
+  id: string
+  environment: string | null
+  location: string | null
+  state: string | null
+}
+
+export interface PluginReferencesResponse {
+  pluginId: string
+  references: PluginReference[]
+}
+
+export function getPluginReferences(pluginId: string, signal?: AbortSignal) {
+  return apiRequest<PluginReferencesResponse>(
+    `/api/v1/plugin-registrations/${encodeURIComponent(pluginId)}/references`,
+    { signal },
+  )
+}
