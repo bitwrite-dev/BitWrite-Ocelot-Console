@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isGatewayPluginGroup } from './GatewayPluginSettingsPage'
+import { isGatewayPluginGroup } from './PluginConfigurationEditor'
 
 describe('isGatewayPluginGroup', () => {
   it.each([1, '1', 'Gateway', 'gateway', ' GATEWAY '])('recognizes Gateway group %s', value => {
