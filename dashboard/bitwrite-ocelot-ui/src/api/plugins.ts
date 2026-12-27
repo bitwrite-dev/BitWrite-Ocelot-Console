@@ -87,7 +87,7 @@ export function getPluginCatalog(
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   if (state) params.set('state', state)
   if (registered !== undefined) params.set('registered', String(registered))
-  return apiRequest<PluginCatalogResponse>(\`/api/v1/plugin-catalog?\${params.toString()}\`, { signal })
+  return apiRequest<PluginCatalogResponse>(`/api/v1/plugin-catalog?${params.toString()}`, { signal })
 }
 
 export function getPluginPackages(signal?: AbortSignal) {
