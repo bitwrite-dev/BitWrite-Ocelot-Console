@@ -1395,12 +1395,15 @@ body { background: var(--canvas); color: var(--text-primary); }
   white-space: pre;
 }
 .ocelot-json-editor-surface > pre {
+  overflow: hidden;
   pointer-events: none;
   color: #C9D6F2;
 }
 .ocelot-json-editor-input {
   z-index: 1;
   display: block;
+  white-space: pre;
+  overflow-wrap: normal;
   resize: none;
   outline: 0;
   color: transparent;
