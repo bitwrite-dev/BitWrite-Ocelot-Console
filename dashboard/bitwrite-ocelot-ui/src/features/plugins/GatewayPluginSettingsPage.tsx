@@ -1,0 +1,190 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertCircle, Braces, Check, Code2, FileJson, Save, ShieldCheck } from 'lucide-react'
+
+import { useEnvironment } from '../../app/environment-context'
+import {
+  getPluginCatalog, getPluginConfigurationSchema, getPluginSettings, saveGatewayPluginConfiguration,
+  type PluginCatalogEntry, type PluginConfigurationSchema,
+} from '../../api/plugins'
+
+type JsonSchema = {
+  type?: string
+  title?: string
+  description?: string
+  properties?: Record<string, JsonSchema>
+  required?: string[]
+  additionalProperties?: boolean
+  enum?: (string | number | boolean)[]
+  minimum?: number
+  maximum?: number
+  minLength?: number
+  maxLength?: number
+  pattern?: string
+  default?: unknown
+}
+
+function parseObject(value: string | null | undefined): Record<string, unknown> {
+  if (!value) return {}
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function supportedForm(schema: JsonSchema): boolean {
+  if (schema.type !== 'object' || !schema.properties || schema.additionalProperties === true) return false
+  return Object.values(schema.properties).every(property =>
+    ['string', 'number', 'integer', 'boolean'].includes(property.type ?? '') &&
+    !property.properties && !property.enum?.some(value => typeof value === 'object'),
+  )
+}
+
+function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: {
+  entry: PluginCatalogEntry
+  configuration: string | null
+  revision: number
+  onSaved: () => void
+}) {
+  const pluginId = entry.pluginId || entry.manifest?.id || ''
+  const schemaQuery = useQuery({
+    queryKey: ['plugin-configuration-schema', pluginId, 'Gateway'],
+    queryFn: ({ signal }) => getPluginConfigurationSchema(pluginId, 'Gateway', signal),
+    enabled: Boolean(pluginId),
+    retry: false,
+  })
+  const [json, setJson] = useState(configuration || '{}')
+  const [message, setMessage] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+
+  useEffect(() => setJson(configuration || '{}'), [configuration])
+
+  const schemaResult = schemaQuery.data
+  const parsedSchema = useMemo(() => {
+    if (!schemaResult?.isValid) return null
+    try { return JSON.parse(schemaResult.jsonSchema) as JsonSchema } catch { return null }
+  }, [schemaResult])
+  const useForm = Boolean(parsedSchema && supportedForm(parsedSchema))
+  const value = useMemo(() => parseObject(json), [json])
+  const save = useMutation({
+    mutationFn: () => saveGatewayPluginConfiguration(pluginId, JSON.parse(json), revision),
+    onSuccess: () => { setMessage('Configuration saved as desired state. A new Snapshot and Publication are required before Gateway Nodes apply it.'); onSaved() },
+  })
+
+  function updateField(key: string, next: unknown) {
+    setJson(JSON.stringify({ ...value, [key]: next }, null, 2))
+    setFieldErrors(current => ({ ...current, [key]: '' }))
+    setMessage(null)
+  }
+
+  function validateFields() {
+    const errors: Record<string, string> = {}
+    if (!parsedSchema) return errors
+    for (const key of parsedSchema.required || []) {
+      if (value[key] === undefined || value[key] === null || value[key] === '') errors[key] = 'This field is required.'
+    }
+    for (const [key, property] of Object.entries(parsedSchema.properties || {})) {
+      const current = value[key]
+      if (current === undefined || current === null) continue
+      if (property.type === 'string' && typeof current !== 'string') errors[key] = 'Enter text.'
+      if (property.type === 'number' || property.type === 'integer') {
+        if (typeof current !== 'number' || !Number.isFinite(current)) errors[key] = 'Enter a valid number.'
+        else if (property.type === 'integer' && !Number.isInteger(current)) errors[key] = 'Enter a whole number.'
+        else if (property.minimum !== undefined && current < property.minimum) errors[key] = `Minimum: ${property.minimum}.`
+        else if (property.maximum !== undefined && current > property.maximum) errors[key] = `Maximum: ${property.maximum}.`
+      }
+      if (property.type === 'boolean' && typeof current !== 'boolean') errors[key] = 'Choose true or false.'
+      if (property.type === 'string' && typeof current === 'string') {
+        if (property.minLength !== undefined && current.length < property.minLength) errors[key] = `Minimum length: ${property.minLength}.`
+        else if (property.maxLength !== undefined && current.length > property.maxLength) errors[key] = `Maximum length: ${property.maxLength}.`
+        else if (property.pattern) {
+          try { if (!new RegExp(property.pattern).test(current)) errors[key] = 'Value does not match the required format.' } catch { errors[key] = 'This field requires JSON editor mode.' }
+        }
+      }
+      if (property.enum && !property.enum.includes(current as string | number | boolean)) errors[key] = 'Choose one of the declared values.'
+    }
+    return errors
+  }
+
+  function submit() {
+    setMessage(null)
+    let parsed: unknown
+    try { parsed = JSON.parse(json) } catch { setMessage('Enter valid JSON before saving.'); return }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { setMessage('Plugin configuration must be a JSON object.'); return }
+    const errors = validateFields()
+    setFieldErrors(errors)
+    if (Object.values(errors).some(Boolean)) return
+    save.mutate()
+  }
+
+  const source = schemaResult?.defaultConfiguration ? 'Schema defaults are available. Explicit Gateway settings take precedence over defaults.' : 'No schema default is declared.'
+  return <article className="settings-section plugin-config-editor">
+    <div className="settings-section-heading">
+      <div className="settings-section-icon"><Braces size={18} /></div>
+      <div><h2>{entry.manifest?.name || pluginId}</h2><p><code>{pluginId}</code> · Gateway Plugin · Environment-wide configuration</p></div>
+    </div>
+    {schemaQuery.isPending && <p>Loading configuration schema…</p>}
+    {schemaQuery.isError && <div className="settings-error"><AlertCircle size={18} /><div><strong>Schema unavailable</strong><p>{schemaQuery.error instanceof Error ? schemaQuery.error.message : 'This Plugin does not expose a Gateway configuration schema through the Control Plane.'} You can still inspect the stored configuration in JSON mode only when a schema is available.</p></div></div>}
+    {schemaResult && !schemaResult.isValid && <div className="settings-error" role="alert"><AlertCircle size={18} /><div><strong>Plugin schema is invalid</strong>{schemaResult.diagnostics.map((item, index) => <p key={item.code + index}>{item.path || 'schema'}: {item.message}</p>)}</div></div>}
+    {schemaResult?.isValid && <>
+      <div className="settings-current"><ShieldCheck size={15} /><span>{schemaResult.configurationRequirement} configuration</span><strong>Schema v{schemaResult.schemaVersion || '—'}</strong></div>
+      <p className="plugin-config-source">{source}</p>
+      {useForm ? <div className="plugin-config-fields">
+        {Object.entries(parsedSchema!.properties || {}).map(([key, property]) => {
+          const current = value[key] ?? property.default ?? ''
+          const required = parsedSchema!.required?.includes(key) ?? false
+          return <div className="settings-field" key={key}>
+            <label htmlFor={`plugin-${pluginId}-${key}`}>{property.title || key}{required ? ' *' : ''}</label>
+            {property.enum ? <select id={`plugin-${pluginId}-${key}`} value={String(current)} onChange={event => {
+              const selected = property.enum!.find(item => String(item) === event.target.value)
+              updateField(key, selected)
+            }}><option value="">Select…</option>{property.enum.map(item => <option key={String(item)} value={String(item)}>{String(item)}</option>)}</select>
+              : property.type === 'boolean' ? <select id={`plugin-${pluginId}-${key}`} value={String(current)} onChange={event => updateField(key, event.target.value === 'true')}><option value="">Select…</option><option value="true">True</option><option value="false">False</option></select>
+                : <input id={`plugin-${pluginId}-${key}`} type={property.type === 'number' || property.type === 'integer' ? 'number' : 'text'} value={String(current)} min={property.minimum} max={property.maximum} onChange={event => updateField(key, property.type === 'number' || property.type === 'integer' ? (event.target.value === '' ? '' : Number(event.target.value)) : event.target.value)} />}
+            {property.description && <small>{property.description}</small>}
+            {fieldErrors[key] && <span className="settings-field-error">{fieldErrors[key]}</span>}
+          </div>
+        })}
+      </div> : <div className="settings-field settings-field--wide">
+        <label htmlFor={`plugin-json-${pluginId}`}>Advanced JSON configuration</label>
+        <textarea id={`plugin-json-${pluginId}`} rows={10} spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} />
+        <small>This schema contains constructs not supported by the generated form. The complete JSON editor is used to avoid dropping or misrepresenting fields.</small>
+      </div>}
+      <details className="plugin-config-raw"><summary><FileJson size={14} /> Edit raw JSON</summary><textarea rows={10} spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} /></details>
+      <div className="settings-savebar"><span>{message || (save.error instanceof Error ? save.error.message : 'Saving updates desired configuration only; it does not immediately change Gateway Runtime state.')}</span><button type="button" className="settings-button settings-button--primary" disabled={save.isPending || !json.trim()} onClick={submit}><Save size={14} />{save.isPending ? 'Saving…' : 'Save configuration'}</button></div>
+    </>}
+    {message && save.isSuccess && <p role="status" className="plugin-config-success"><Check size={14} />{message}</p>}
+  </article>
+}
+
+export function GatewayPluginSettingsPage() {
+  const { environment } = useEnvironment()
+  const queryClient = useQueryClient()
+  const catalog = useQuery({
+    queryKey: ['plugin-catalog', 'gateway-settings'],
+    queryFn: ({ signal }) => getPluginCatalog({ page: 1, pageSize: 100, registered: true }, signal),
+  })
+  const settings = useQuery({
+    queryKey: ['plugin-settings'],
+    queryFn: ({ signal }) => getPluginSettings(signal),
+  })
+  const registeredGatewayPlugins = (catalog.data?.plugins || []).filter(entry =>
+    entry.registered === true && String(entry.manifest?.group).toLowerCase() === 'gateway',
+  )
+  const configurations = new Map((settings.data?.gatewayConfiguration || []).map(item => [item.pluginId, item.configuration]))
+
+  if (!environment) return <div className="page-content"><div className="page-heading"><div><div className="eyebrow">PLUGIN ECOSYSTEM / CONFIGURATION</div><h1>Gateway Plugin settings</h1><p>Select an Environment before editing Plugin configuration.</p></div></div></div>
+  if (catalog.isPending || settings.isPending) return <div className="page-content"><div className="page-heading"><h1>Gateway Plugin settings</h1></div><p>Loading registered Gateway Plugins…</p></div>
+  if (catalog.isError || settings.isError) return <div className="page-content"><div className="page-heading"><h1>Gateway Plugin settings</h1></div><div className="settings-error"><AlertCircle size={18} /><div><strong>Could not load Plugin settings</strong><p>{catalog.error?.message || settings.error?.message}</p></div></div></div>
+
+  return <div className="page-content">
+    <div className="page-heading"><div><div className="eyebrow">PLUGIN ECOSYSTEM / CONFIGURATION</div><h1>Gateway Plugin settings</h1><p>Configure registered Gateway Plugins for the selected Environment.</p></div><span className="updated-label">{settings.data.isDraft ? 'Draft changes' : 'No unpublished changes'}</span></div>
+    <div className="gc-notice"><ShieldCheck size={18} /><div><strong>Environment-wide desired configuration</strong><p>These settings are shared by all Gateway Nodes. Saving does not apply changes immediately; create and publish a new Snapshot. Route and Service Plugins are configured in their respective resource editors.</p></div></div>
+    {registeredGatewayPlugins.length === 0 ? <section className="settings-section"><strong>No registered Gateway Plugins</strong><p>Import a package and register its Plugin before configuring it here.</p></section>
+      : registeredGatewayPlugins.map(entry => <PluginConfigurationEditor key={entry.pluginId || entry.manifest?.id} entry={entry} configuration={configurations.get(entry.pluginId || entry.manifest?.id || '') || null} revision={settings.data.revision} onSaved={() => { void queryClient.invalidateQueries({ queryKey: ['plugin-settings'] }); void queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }) }} />)}
+  </div>
+}
