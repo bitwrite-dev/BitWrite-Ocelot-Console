@@ -46,6 +46,7 @@ export function PluginRegistrationsPage() {
   const [confirmingReplace, setConfirmingReplace] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState<RegistrationGroupFilter>('All')
+  const [configurationPluginId, setConfigurationPluginId] = useState<string | null>(null)
 
   const registrations = useQuery({
     queryKey: ['plugin-registrations', environment],
@@ -226,10 +227,6 @@ export function PluginRegistrationsPage() {
             key={item.pluginId}
             item={item}
             configurationEntry={configurationEntry}
-            configuration={configuration}
-            revision={pluginSettings.data?.revision ?? -1}
-            configurationReady={Boolean(pluginSettings.data)}
-            configurationError={pluginSettings.isError ? errorMessage(pluginSettings.error) : null}
             confirming={confirming === item.pluginId}
             confirmingReplace={confirmingReplace === item.pluginId}
             busy={busy}
@@ -239,15 +236,30 @@ export function PluginRegistrationsPage() {
             onConfirm={() => { setConfirmingReplace(null); setConfirming(item.pluginId) }}
             onCancel={() => setConfirming(null)}
             onUnregister={() => unregisterMutation.mutate(item)}
-            onConfigurationSaved={() => {
-              void client.invalidateQueries({ queryKey: ['plugin-settings'] })
-              void client.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
-            }}
+            onConfigure={() => setConfigurationPluginId(item.pluginId)}
           />
         })}</div>}
       {replaceMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(replaceMutation.error)}</div>}
       {unregisterMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(unregisterMutation.error)}</div>}
     </section>
+    {configurationPluginId !== null && (() => {
+      const selectedItem = registrations.data?.plugins.find(item => item.pluginId === configurationPluginId)
+      const selectedEntry = registeredCatalog.data?.plugins.find(entry => entry.pluginId === configurationPluginId && entry.registered === true)
+      if (!selectedItem || !selectedEntry) return null
+      return <PluginConfigurationDrawer
+        item={selectedItem}
+        entry={selectedEntry}
+        configuration={pluginSettings.data?.gatewayConfiguration.find(value => value.pluginId === configurationPluginId)?.configuration ?? null}
+        revision={pluginSettings.data?.revision ?? -1}
+        configurationReady={Boolean(pluginSettings.data)}
+        configurationError={pluginSettings.isError ? errorMessage(pluginSettings.error) : null}
+        onClose={() => setConfigurationPluginId(null)}
+        onSaved={() => {
+          void client.invalidateQueries({ queryKey: ['plugin-settings'] })
+          void client.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
+        }}
+      />
+    })()}
   </div>
 }
 
@@ -331,14 +343,48 @@ function catalogAvailabilityLabel(value: string | null | undefined): string {
   return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Unknown'
 }
 
-function RegistrationCard({ item, configurationEntry, configuration, revision, configurationReady, configurationError, confirming, confirmingReplace, busy, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister, onConfigurationSaved }: {
+function PluginConfigurationDrawer({ item, entry, configuration, revision, configurationReady, configurationError, onClose, onSaved }: {
   item: PluginRegistration
-  configurationEntry?: PluginCatalogEntry
+  entry: PluginCatalogEntry
   configuration: string | null
   revision: number
   configurationReady: boolean
   configurationError: string | null
-  onConfigurationSaved: () => void
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const closeOnBackdrop = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) onClose()
+  }
+  return <div className="snapshot-drawer-backdrop plugin-configuration-drawer-backdrop" onMouseDown={closeOnBackdrop}>
+    <aside className="snapshot-drawer plugin-configuration-drawer" role="dialog" aria-modal="true" aria-label={`Configure ${item.manifest.name || item.pluginId}`}>
+      <header className="snapshot-drawer-header">
+        <div>
+          <span className="eyebrow">GATEWAY PLUGIN · ENVIRONMENT CONFIGURATION</span>
+          <h2>{item.manifest.name || item.pluginId}</h2>
+          <p>{item.pluginId} · Desired configuration</p>
+        </div>
+        <button type="button" className="snapshot-icon-button" aria-label="Close configuration panel" onClick={onClose}><X size={18}/></button>
+      </header>
+      <div className="snapshot-drawer-body">
+        {!configurationReady && !configurationError && <div className="snapshot-loading">Loading Environment configuration…</div>}
+        {configurationError && <div className="settings-error" role="alert"><AlertCircle size={16}/><div><strong>Configuration unavailable</strong><p>{configurationError}</p></div></div>}
+        {configurationReady && <PluginConfigurationEditor
+          entry={entry}
+          configuration={configuration}
+          revision={revision}
+          onSaved={onSaved}
+          embedded
+        />}
+      </div>
+    </aside>
+  </div>
+}
+
+function RegistrationCard({ item, configurationEntry, confirming, confirmingReplace, busy, onConfigure, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister }: {
+  item: PluginRegistration
+  configurationEntry?: PluginCatalogEntry
+  onConfigure: () => void
   confirming: boolean
   confirmingReplace: boolean
   busy: boolean
@@ -354,7 +400,6 @@ function RegistrationCard({ item, configurationEntry, configuration, revision, c
   const group = groupLabel(manifest.group)
   const groupIcon = group === 'Gateway' ? <Network size={18}/> : group === 'ServiceRoute' ? <Boxes size={18}/> : <Package size={18}/>
   const availability = catalogAvailabilityLabel(item.catalogAvailability)
-  const [configurationExpanded, setConfigurationExpanded] = useState(false)
   const gatewayPlugin = isGatewayPluginGroup(manifest.group) && Boolean(configurationEntry)
   const configurationSchema = useQuery({
     queryKey: ['plugin-configuration-schema', environment, item.pluginId, 'Gateway'],
@@ -404,27 +449,9 @@ function RegistrationCard({ item, configurationEntry, configuration, revision, c
     </div>}
 
     {canConfigure && <div className="registration-configuration-action">
-      <button
-        type="button"
-        className={'registration-configuration-toggle' + (configurationExpanded ? ' is-active' : '')}
-        aria-expanded={configurationExpanded}
-        onClick={() => setConfigurationExpanded(current => !current)}
-      >
-        <Settings2 size={14} />
-        {configurationExpanded ? 'Close configuration' : 'Configuration'}
-        <span>{Object.keys(configuration ? (() => { try { return JSON.parse(configuration) as Record<string, unknown> } catch { return {} } })() : {}).length > 0 ? 'Custom settings' : 'Defaults'}</span>
+      <button type="button" className="registration-configuration-toggle" onClick={onConfigure}>
+        <Settings2 size={14} /> Configuration <ArrowRight size={13}/>
       </button>
-    </div>}
-    {canConfigure && configurationExpanded && <div className="registration-configuration-panel">
-      {!configurationReady && !configurationError && <p className="plugin-config-loading">Loading Environment configuration…</p>}
-      {configurationError && <div className="settings-error" role="alert"><AlertCircle size={16}/><div><strong>Configuration unavailable</strong><p>{configurationError}</p></div></div>}
-      {configurationReady && configurationEntry && <PluginConfigurationEditor
-        entry={configurationEntry}
-        configuration={configuration}
-        revision={revision}
-        onSaved={onConfigurationSaved}
-        embedded
-      />}
     </div>}
 
     <footer className="registration-registered-footer">
