@@ -62,11 +62,11 @@ describe('Plugin API resources', () => {
     )
   })
 
-  it('sets Global activation with the current settings revision', async () => {
+  it('sets the Gateway root activation with the current settings revision', async () => {
     mockedRequest.mockResolvedValueOnce({ revision: 4 })
-    await setPluginActivation('global', 'plugin-a', 'Enabled', 3)
+    await setPluginActivation('plugin-a', 'Enabled', 3)
     expect(mockedRequest).toHaveBeenCalledWith(
-      '/api/v1/plugin-settings/activation/global/plugin-a',
+      '/api/v1/plugin-settings/activation/gateway/plugin-a',
       {
         method: 'PUT',
         environmentScoped: true,

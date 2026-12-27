@@ -174,7 +174,6 @@ export interface PluginConfigurationSchema {
 
 export interface PluginSettings {
   revision: number
-  globalActivation: { pluginId: string; activation: string }[]
   gatewayActivation: { pluginId: string; activation: string }[]
   gatewayConfiguration: { pluginId: string; configuration: string }[]
   gatewayPluginOrder: string[]
@@ -200,17 +199,15 @@ export function getPluginSettings(signal?: AbortSignal) {
 }
 
 export type PluginActivationState = 'Inherit' | 'Enabled' | 'Disabled'
-export type PluginActivationScope = 'global' | 'gateway'
 export type PluginOrderList = 'gateway' | 'service-route'
 
 export function setPluginActivation(
-  scope: PluginActivationScope,
   pluginId: string,
-  activation: Exclude<PluginActivationState, 'Inherit'> | 'Inherit',
+  activation: Exclude<PluginActivationState, 'Inherit'>,
   revision: number,
 ) {
   return apiRequest<PluginSettings>(
-    `/api/v1/plugin-settings/activation/${scope}/${encodeURIComponent(pluginId)}`,
+    `/api/v1/plugin-settings/activation/gateway/${encodeURIComponent(pluginId)}`,
     {
       method: 'PUT',
       environmentScoped: true,

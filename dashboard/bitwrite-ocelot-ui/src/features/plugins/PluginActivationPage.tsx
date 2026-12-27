@@ -6,15 +6,13 @@ import {
 } from 'lucide-react'
 
 import {
-  getAllPluginRegistrations, getPluginSettings, removePluginActivation,
+  getAllPluginRegistrations, getPluginSettings,
   savePluginOrder, setPluginActivation,
 } from '../../api/plugins'
 import type {
   PluginActivationState, PluginOrderList, PluginRegistration,
 } from '../../api/plugins'
 import { useEnvironment } from '../../app/environment-context'
-
-type Scope = 'global' | 'gateway'
 
 function normalizedGroup(value: string | number | null | undefined): 'Gateway' | 'ServiceRoute' | 'Unknown' {
   const normalized = String(value ?? '').toLowerCase().replace(/[\s_-]/g, '')
@@ -34,10 +32,6 @@ function activationFor(
 ): PluginActivationState {
   const value = entries?.find(item => item.pluginId === pluginId)?.activation
   return value === 'Enabled' || value === 'Disabled' || value === 'Inherit' ? value : fallback
-}
-
-function effectiveActivation(global: PluginActivationState, gateway: PluginActivationState): 'Enabled' | 'Disabled' {
-  return gateway === 'Inherit' ? (global === 'Enabled' ? 'Enabled' : 'Disabled') : gateway
 }
 
 function OrderEditor({
@@ -161,8 +155,6 @@ function OrderEditor({
 export function PluginActivationPage() {
   const { environment } = useEnvironment()
   const queryClient = useQueryClient()
-  const [scope, setScope] = useState<Scope>('global')
-
   const registrationsQuery = useQuery({
     queryKey: ['plugin-registrations', environment, 'all', 100],
     queryFn: ({ signal }) => getAllPluginRegistrations(signal),
@@ -184,15 +176,9 @@ export function PluginActivationPage() {
   const serviceRoutePlugins = useMemo(() => sortedPlugins.filter(plugin => normalizedGroup(plugin.manifest.group) === 'ServiceRoute'), [sortedPlugins])
 
   const activationMutation = useMutation({
-    mutationFn: async (change: { scope: Scope; pluginId: string; activation: PluginActivationState }) => {
+    mutationFn: async (change: { pluginId: string; activation: Exclude<PluginActivationState, 'Inherit'> }) => {
       if (!settings) throw new Error('Plugin settings are not available.')
-      if (change.scope === 'gateway' && change.activation === 'Inherit') {
-        return removePluginActivation(change.scope, change.pluginId, settings.revision)
-      }
-      if (change.activation === 'Inherit') {
-        throw new Error('Global activation cannot inherit.')
-      }
-      return setPluginActivation(change.scope, change.pluginId, change.activation, settings.revision)
+      return setPluginActivation(change.pluginId, change.activation, settings.revision)
     },
     onSuccess: async result => {
       queryClient.setQueryData(['plugin-settings', environment], result)
@@ -220,12 +206,10 @@ export function PluginActivationPage() {
   const mutationError = activationMutation.error ?? orderMutation.error
   const busy = activationMutation.isPending || orderMutation.isPending
 
-  function changeActivation(pluginId: string, value: PluginActivationState) {
-    const global = activationFor(settings?.globalActivation, pluginId, 'Disabled')
-    const gateway = activationFor(settings?.gatewayActivation, pluginId, 'Inherit')
-    const current = scope === 'global' ? global : gateway
+  function changeActivation(pluginId: string, value: 'Enabled' | 'Disabled') {
+    const current = activationFor(settings?.gatewayActivation, pluginId, 'Disabled')
     if (current === value) return
-    activationMutation.mutate({ scope, pluginId, activation: value })
+    activationMutation.mutate({ pluginId, activation: value })
   }
 
   function saveOrder(list: PluginOrderList, order: string[]) {
@@ -288,23 +272,12 @@ export function PluginActivationPage() {
 
       <section className="activation-workspace">
         <div className="activation-section-heading">
-          <div><span className="activation-eyebrow">ACTIVATION SCOPE</span><h2>Environment-wide Plugin state</h2><p>Gateway scope is shared by every Gateway Node in this Environment; it is not a per-Node override.</p></div>
+          <div><span className="activation-eyebrow">ENVIRONMENT-WIDE ACTIVATION</span><h2>Gateway Plugin state</h2><p>This is the root activation decision shared by every Gateway Node in the selected Environment.</p></div>
           <span className="activation-revision">REVISION {settings?.revision ?? '—'}</span>
         </div>
 
-        <div className="activation-scope-tabs" role="tablist" aria-label="Plugin activation scope">
-          <button type="button" role="tab" aria-selected={scope === 'global'} className={scope === 'global' ? 'is-active' : ''} onClick={() => setScope('global')}>
-            <span>01</span><strong>Global</strong><small>Root activation decision</small>
-          </button>
-          <button type="button" role="tab" aria-selected={scope === 'gateway'} className={scope === 'gateway' ? 'is-active' : ''} onClick={() => setScope('gateway')}>
-            <span>02</span><strong>Gateway</strong><small>Environment-wide override</small>
-          </button>
-        </div>
-
         <div className="activation-scope-description">
-          {scope === 'global'
-            ? 'Global is the root of the activation hierarchy. A Plugin with no Global activation is Disabled by default.'
-            : 'Gateway overrides Global for every Gateway Node in the Environment. Inherit removes the Gateway override and uses the Global decision.'}
+          Plugins are Disabled by default. Service and Route bindings can override Gateway activation for ServiceRoute Plugins; Gateway Plugins apply only at this level.
         </div>
 
         {mutationError && <div className="activation-error" role="alert"><AlertCircle size={15} />{mutationError instanceof Error ? mutationError.message : 'The Activation change could not be saved.'}</div>}
@@ -314,11 +287,7 @@ export function PluginActivationPage() {
         ) : (
           <div className="activation-plugin-grid">
             {sortedPlugins.map(plugin => {
-              const global = activationFor(settings?.globalActivation, plugin.pluginId, 'Disabled')
-              const gateway = activationFor(settings?.gatewayActivation, plugin.pluginId, 'Inherit')
-              const selected = scope === 'global' ? global : gateway
-              const effective = scope === 'global' ? global : effectiveActivation(global, gateway)
-              const inherited = scope === 'gateway' && gateway === 'Inherit'
+              const gateway = activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled')
               return (
                 <article className="activation-plugin-card" key={plugin.pluginId}>
                   <div className="activation-plugin-main">
@@ -333,17 +302,15 @@ export function PluginActivationPage() {
                   </div>
                   <div className="activation-plugin-controls">
                     <label>
-                      <span>{scope === 'global' ? 'Global decision' : 'Gateway override'}</span>
-                      <select value={selected} disabled={busy} onChange={event => changeActivation(plugin.pluginId, event.target.value as PluginActivationState)}>
-                        {scope === 'gateway' && <option value="Inherit">Inherit</option>}
+                      <span>Activation</span>
+                      <select value={gateway} disabled={busy} onChange={event => changeActivation(plugin.pluginId, event.target.value as 'Enabled' | 'Disabled')}>
                         <option value="Enabled">Enabled</option>
                         <option value="Disabled">Disabled</option>
                       </select>
                     </label>
                     <div className="activation-effective">
-                      <span>Effective at {scope === 'global' ? 'Global' : 'Gateway'}</span>
-                      <strong className={effective === 'Enabled' ? 'is-enabled' : 'is-disabled'}>{effective}</strong>
-                      {inherited && <small>Inherited from Global</small>}
+                      <span>Effective Gateway state</span>
+                      <strong className={gateway === 'Enabled' ? 'is-enabled' : 'is-disabled'}>{gateway}</strong>
                     </div>
                   </div>
                   {plugin.deprecated && <div className="activation-plugin-warning"><CircleHelp size={13} /> Registration is deprecated; verify its replacement before activation.</div>}
