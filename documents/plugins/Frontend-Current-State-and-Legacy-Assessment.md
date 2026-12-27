@@ -206,7 +206,7 @@ The new catalog response exposes `PluginManifest` and diagnostics, but not the G
    - Separate catalog discovery from registration.
    - Remove install/enable/uninstall semantics from the Plugin page.
 3. **Build Environment Plugin settings UI.**
-   - Global/Gateway activation.
+   - Gateway-root activation.
    - Gateway configuration and order.
    - Gateway and ServiceRoute order lists.
 4. **Add Service and Route binding management.**

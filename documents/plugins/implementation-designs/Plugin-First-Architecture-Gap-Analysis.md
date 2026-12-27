@@ -47,9 +47,9 @@ The implementation must preserve all of the following:
 - Plugin is the only independently managed unit. Do not reintroduce Capability or an equivalent independently managed sub-Plugin concept.
 - A Plugin may contain Middleware, Handlers, services, and other internal implementation components. These are not separate installation, activation, configuration, or publication units.
 - Plugin groups are exactly `Gateway` and `ServiceRoute`.
-- Gateway Plugins are configured only in Gateway settings and use the `Global → Gateway` Activation hierarchy.
-- ServiceRoute Plugins use `Global → Gateway → Service → Route` Activation hierarchy.
-- Activation values are `Inherit`, `Enabled`, and `Disabled`; the nearest explicit applicable value wins. Missing Global activation means Disabled. Global cannot be Inherit.
+- Gateway Plugins use only the Environment-wide Gateway Activation root.
+- ServiceRoute Plugins use `Gateway → Service → Route` Activation hierarchy.
+- Activation values are `Inherit`, `Enabled`, and `Disabled`; Gateway accepts only `Enabled` or `Disabled`, while Service/Route can inherit from the nearest explicit parent. Missing Gateway activation means Disabled.
 - Activation and Configuration are independent.
 - Route Plugin Configuration fully replaces Service Plugin Configuration; it is not merged.
 - Gateway Plugin Configuration does not participate in Service/Route inheritance.
@@ -733,7 +733,7 @@ Add/adjust tests proving:
 - Plugin registration has no Plugin-wide Enabled state.
 - Manifest Group and version are persisted and stable.
 - Invalid Manifest metadata cannot be registered.
-- Global Activation cannot be Inherit.
+- Gateway root Activation cannot be Inherit.
 - Gateway Plugins reject Service/Route Activation bindings.
 - ServiceRoute Plugins accept the approved Activation hierarchy.
 - Route Activation overrides Service Activation according to the approved nearest-explicit rule.
