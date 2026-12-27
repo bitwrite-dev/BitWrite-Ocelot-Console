@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, AlertCircle, ArrowRight, BadgeCheck, Boxes, CheckCircle2,
+  AlertCircle, ArrowRight, BadgeCheck, Boxes, CheckCircle2,
   Code2, Fingerprint, Layers3, Network, Package, Plus, RefreshCw,
   Search, ShieldAlert, ShieldCheck, Trash2, Workflow, X,
 } from 'lucide-react'
@@ -30,16 +30,6 @@ function groupLabel(value: string | number | null | undefined): string {
   if (normalized === '0' || normalized === 'gateway') return 'Gateway'
   if (normalized === '1' || normalized === 'serviceroute') return 'ServiceRoute'
   return 'Plugin'
-}
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '—'
-  if (bytes < 1024) return `${bytes} B`
-  const units = ['KB', 'MB', 'GB']
-  let value = bytes / 1024
-  let unit = 0
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
-  return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unit]}`
 }
 
 function shortDigest(value: string | null | undefined): string {
@@ -92,10 +82,6 @@ export function PluginRegistrationsPage() {
       .sort((a, b) => (a.entry.manifest.name || a.entry.pluginId).localeCompare(b.entry.manifest.name || b.entry.pluginId))
   }, [catalog.data, packages.data])
 
-  const registeredIds = useMemo(
-    () => new Set((registrations.data?.plugins ?? []).map(item => item.pluginId)),
-    [registrations.data],
-  )
   const registerMutation = useMutation({
     mutationFn: registerPlugin,
     onSuccess: async () => {
