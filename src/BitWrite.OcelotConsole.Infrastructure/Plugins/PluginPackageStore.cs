@@ -1,11 +1,15 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
+using BitWrite.OcelotConsole.Plugin.Configuration;
 using StackExchange.Redis;
 
 namespace BitWrite.OcelotConsole.Infrastructure.Plugins;
 
-public sealed class PluginPackageStore
+public sealed class PluginPackageStore : IPluginConfigurationSchemaProvider
 {
     private const long MaximumPackageBytes = 100L * 1024 * 1024;
     private const string IndexKey = "ocelot:index:plugin-packages";
@@ -153,6 +157,63 @@ public sealed class PluginPackageStore
         if (!File.Exists(path)) throw new FileNotFoundException("Stored Plugin package content is missing.", path);
         await VerifyAsync(path, metadata.ContentDigest, cancellationToken);
         return path;
+    }
+
+    public async Task<ConfigurationSchema?> GetSchemaAsync(
+        string pluginId,
+        string packageId,
+        string packageVersion,
+        string packageDigest,
+        ConfigurationScope scope,
+        CancellationToken cancellationToken = default)
+    {
+        if (scope != ConfigurationScope.Gateway)
+            return null;
+
+        var metadata = await GetAsync(packageId, packageVersion, cancellationToken);
+        if (metadata is null ||
+            !string.Equals(metadata.PluginId, pluginId, StringComparison.Ordinal) ||
+            !string.Equals(metadata.ContentDigest, packageDigest, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var path = ContentPath(metadata.ContentDigest);
+        await VerifyAsync(path, metadata.ContentDigest, cancellationToken);
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+        var schemaJson = await ReadOptionalPackageTextAsync(
+            archive, "bitwrite/configuration.schema.json", cancellationToken);
+        if (schemaJson is null)
+            return null;
+
+        var defaultConfiguration = await ReadOptionalPackageTextAsync(
+            archive, "bitwrite/configuration.default.json", cancellationToken);
+
+        return new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Gateway,
+            SchemaVersion = "1.0",
+            JsonSchema = schemaJson,
+            DefaultConfiguration = defaultConfiguration,
+            ConfigurationRequirement = ConfigurationRequirement.Optional,
+        };
+    }
+
+    private static async Task<string?> ReadOptionalPackageTextAsync(
+        ZipArchive archive,
+        string entryPath,
+        CancellationToken cancellationToken)
+    {
+        var entry = archive.GetEntry(entryPath);
+        if (entry is null)
+            return null;
+        if (entry.Length > 1024 * 1024)
+            throw new InvalidDataException($"Package configuration metadata '{entryPath}' exceeds 1 MB.");
+
+        await using var input = entry.Open();
+        using var reader = new StreamReader(input, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return await reader.ReadToEndAsync(cancellationToken);
     }
 
     private string ContentPath(string digest)

@@ -86,6 +86,44 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetSchemaAsync_ReadsSchemaAndDefaultsFromExactImmutablePackage()
+    {
+        var imported = await _store.ImportAsync(new MemoryStream(CreatePackage("schema-build")), "integration-test");
+
+        var schema = await _store.GetSchemaAsync(
+            _pluginId,
+            _packageId,
+            "1.0.0",
+            imported.ContentDigest,
+            ConfigurationScope.Gateway);
+
+        schema.Should().NotBeNull();
+        schema!.Scope.Should().Be(ConfigurationScope.Gateway);
+        schema.SchemaVersion.Should().Be("1.0");
+        schema.JsonSchema.Should().Contain("\"source\"");
+        schema.DefaultConfiguration.Should().Be("""{"source":"Header","headerName":"X-Consumer-Id"}""");
+        schema.ConfigurationRequirement.Should().Be(ConfigurationRequirement.Optional);
+        ConfigurationSchemaValidator.Validate(
+            schema,
+            ConfigurationScope.Gateway,
+            BitWrite.OcelotConsole.Plugin.Abstractions.PluginId.Create(_pluginId)).IsValid.Should().BeTrue();
+        ConfigurationDocument.TryFromJson(schema.DefaultConfiguration, out var defaultDocument, out _).Should().BeTrue();
+        ConfigurationSchemaValidator.ValidateConfiguration(
+            schema,
+            defaultDocument,
+            ConfigurationScope.Gateway,
+            BitWrite.OcelotConsole.Plugin.Abstractions.PluginId.Create(_pluginId)).IsValid.Should().BeTrue();
+
+        var wrongDigest = await _store.GetSchemaAsync(
+            _pluginId,
+            _packageId,
+            "1.0.0",
+            new string('0', 64),
+            ConfigurationScope.Gateway);
+        wrongDigest.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ImportAsync_RejectsDifferentBytesForExistingPackageVersion()
     {
         await _store.ImportAsync(new MemoryStream(CreatePackage("first-build")), "integration-test");
@@ -375,6 +413,10 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
                   "entryType": "Sample.SamplePlugin"
                 }
                 """);
+            Add(archive, "bitwrite/configuration.schema.json",
+                """{"type":"object","properties":{"source":{"type":"string","enum":["Header","Claim"]}},"required":["source"]}""");
+            Add(archive, "bitwrite/configuration.default.json",
+                """{"source":"Header","headerName":"X-Consumer-Id"}""");
             Add(archive, "lib/net10.0/Sample.dll", assemblyMarker);
             Add(archive, "lib/net10.0/Sample.deps.json", "{}");
         }

@@ -4,6 +4,7 @@ using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Events;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
+using BitWrite.OcelotConsole.Plugin.Configuration;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -575,6 +576,51 @@ public class PluginSettingsUseCasesTests
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         released.Should().Equal("plugin-reference:plugin-a");
+    }
+
+    [Fact]
+    public async Task ConfigurationSchemaQuery_UsesExactRegisteredPackageMetadata()
+    {
+        var registered = Registered("plugin-consumers", PluginRegistrationGroup.Gateway);
+        _plugins.Setup(repository => repository.GetAsync(
+                DomainPluginId.From("plugin-consumers"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(registered);
+        var schemaProvider = new Mock<IPluginConfigurationSchemaProvider>();
+        schemaProvider.Setup(provider => provider.GetSchemaAsync(
+                "plugin-consumers",
+                "plugin-consumers.package",
+                "1.0.0",
+                "sha256:test",
+                ConfigurationScope.Gateway,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConfigurationSchema
+            {
+                Scope = ConfigurationScope.Gateway,
+                SchemaVersion = "1.0",
+                JsonSchema = """{"type":"object","properties":{"source":{"type":"string"}}}""",
+                DefaultConfiguration = """{"source":"Header"}""",
+                ConfigurationRequirement = ConfigurationRequirement.Optional,
+            });
+
+        var handler = new GetPluginConfigurationSchemaQueryHandler(
+            _catalog.Object, _plugins.Object, schemaProvider.Object);
+
+        var result = await handler.HandleAsync(new GetPluginConfigurationSchemaQuery(
+            "plugin-consumers", ConfigurationScope.Gateway));
+
+        result.PluginId.Should().Be("plugin-consumers");
+        result.Scope.Should().Be("Gateway");
+        result.JsonSchema.Should().Contain("\"source\"");
+        result.DefaultConfiguration.Should().Be("""{"source":"Header"}""");
+        result.IsValid.Should().BeTrue();
+        schemaProvider.Verify(provider => provider.GetSchemaAsync(
+            "plugin-consumers",
+            "plugin-consumers.package",
+            "1.0.0",
+            "sha256:test",
+            ConfigurationScope.Gateway,
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private PluginSettingsCommandHandler Handler(ILogger<PluginSettingsCommandHandler>? logger = null) =>

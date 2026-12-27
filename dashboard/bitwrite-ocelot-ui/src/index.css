@@ -1365,6 +1365,70 @@ body { background: var(--canvas); color: var(--text-primary); }
   min-height: 1.85em;
   white-space: pre;
 }
+
+/* Editable JSON uses the exact shared Route / Global Configuration code surface. */
+.ocelot-json-editor-surface {
+  position: relative;
+  height: 440px;
+  max-height: min(68vh, 620px);
+  min-height: 220px;
+  overflow: hidden;
+}
+.ocelot-json-editor-surface > pre,
+.ocelot-json-editor-input {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 14px 18px 4px;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.85;
+  tab-size: 2;
+  white-space: pre;
+}
+.ocelot-json-editor-surface > pre {
+  overflow: hidden;
+  pointer-events: none;
+  color: #C9D6F2;
+}
+.ocelot-json-editor-input {
+  z-index: 1;
+  display: block;
+  white-space: pre;
+  overflow-wrap: normal;
+  resize: none;
+  outline: 0;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: #7DB4FF;
+  text-shadow: none;
+  opacity: 1;
+}
+.ocelot-json-editor-input::selection {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background: rgba(91, 141, 240, .34);
+}
+.ocelot-json-editor-input:focus-visible {
+  outline: 2px solid rgba(125, 180, 255, .35);
+  outline-offset: -2px;
+}
+@media (max-width: 760px) {
+  .ocelot-json-editor-surface { height: 360px; }
+  .ocelot-json-editor-surface > pre,
+  .ocelot-json-editor-input {
+    padding: 12px 14px 4px;
+    font-size: 10px;
+  }
+}
 .route-editor-json-key { color: #7DB4FF; font-weight: 600; }
 .route-editor-json-string { color: #5EE0D0; font-weight: 500; }
 .route-editor-json-number,
@@ -2282,3 +2346,273 @@ body { background: var(--canvas); color: var(--text-primary); }
 @media(max-width:1050px){.registration-discovery-heading{align-items:flex-start;flex-direction:column}.registration-discovery-tools{width:100%;justify-content:space-between}.registration-search{flex:1;max-width:330px}}
 @media(max-width:760px){.registration-discovery{padding:17px 14px}.registration-plugin-card{min-height:235px}.registration-plugin-facts,.registration-registered-facts{grid-template-columns:1.1fr 1fr .8fr}.registration-registered-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.registration-discovery-heading h2{font-size:17px}.registration-discovery-tools{align-items:stretch;flex-direction:column}.registration-search{width:100%;max-width:none}.registration-filter{width:max-content}.registration-plugin-card-header,.registration-registered-header{gap:9px;padding-inline:13px}.registration-plugin-mark,.registration-registered-mark{width:38px;height:38px;flex-basis:38px}.registration-plugin-heading h3,.registration-registered-heading h3{font-size:13px}.registration-plugin-state,.registration-registered-state{padding:4px 6px;font-size:7px}.registration-plugin-description,.registration-registered-description{margin-inline:13px}.registration-plugin-identity{margin-inline:13px}.registration-plugin-facts,.registration-registered-facts{margin-inline:13px;gap:6px}.registration-plugin-facts>div+div,.registration-registered-facts>div+div{padding-left:6px}.registration-plugin-versions{align-items:flex-start;flex-direction:column;margin-inline:13px;gap:7px}.registration-plugin-card-footer,.registration-registered-footer{align-items:stretch;flex-direction:column;padding-inline:13px}.registration-plugin-action{width:100%}.registration-registered-meta{margin-inline:13px;gap:8px}.registration-registered-confirm{margin-inline:13px;flex-direction:column}.registration-registered-confirm>div{align-self:flex-end}.registration-registered-details{margin-inline:13px}.registration-registered-detail-grid{grid-template-columns:1fr 1fr}}
+
+
+/* Gateway Plugin configuration: mutually exclusive Visual / JSON editors */
+.plugin-config-modebar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin:2px 0 14px;
+}
+.plugin-config-mode-label {
+  color:var(--text-muted);
+  font-size:9px;
+  font-weight:750;
+  letter-spacing:.08em;
+}
+.plugin-config-mode-switch {
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  padding:3px;
+  border:1px solid #dce5ef;
+  border-radius:9px;
+  background:#f3f6fb;
+}
+.plugin-config-mode-switch button {
+  display:inline-flex;
+  min-height:31px;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  padding:0 11px;
+  border:1px solid transparent;
+  border-radius:6px;
+  background:transparent;
+  color:#718198;
+  font:inherit;
+  font-size:10px;
+  font-weight:650;
+  cursor:pointer;
+  transition:background .15s ease,color .15s ease,box-shadow .15s ease;
+}
+.plugin-config-mode-switch button:hover:not(.is-active) {
+  color:#38516d;
+  background:#e9eef7;
+}
+.plugin-config-mode-switch button.is-active {
+  border-color:#dbe5f1;
+  background:#fff;
+  color:#244b83;
+  box-shadow:0 1px 3px rgba(27,55,80,.09);
+}
+.plugin-config-mode-switch button:focus-visible {
+  outline:3px solid rgba(59,130,246,.25);
+  outline-offset:2px;
+}
+.plugin-config-json-note {
+  display:flex;
+  align-items:flex-start;
+  gap:9px;
+  margin:3px 0 12px;
+  padding:10px 12px;
+  border:1px solid #d9e5f4;
+  border-radius:8px;
+  background:#f5f8fd;
+  color:#5f7189;
+  font-size:10px;
+  line-height:1.55;
+}
+.plugin-config-json-note svg { flex:0 0 auto; margin-top:1px; color:#537bb4; }
+
+@media (max-width:560px) {
+  .plugin-config-modebar {
+    align-items:flex-start;
+    flex-direction:column;
+  }
+  .plugin-config-mode-switch { width:100%; }
+  .plugin-config-mode-switch button { flex:1; }
+}
+
+
+
+
+/* Configuration entry point remains compact on the Registered Plugin card. */
+.registration-configuration-action {
+  margin: 0 15px 9px;
+  padding-top: 9px;
+  border-top: 1px solid #edf1f6;
+}
+.registration-configuration-toggle {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid #dce5ef;
+  border-radius: 7px;
+  background: #f8faff;
+  color: #426a9e;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.registration-configuration-toggle:hover {
+  border-color: #b9cce6;
+  background: #eef4fd;
+  color: #315f9d;
+}
+@media (max-width:520px) {
+  .registration-configuration-action { margin-inline: 13px; }
+}
+
+/* Gateway Plugin configuration reuses the Snapshot side-drawer interaction pattern. */
+.plugin-configuration-drawer-backdrop {
+  top: 64px;
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
+  z-index: 10000;
+}
+.plugin-configuration-drawer {
+  width: min(620px, 94vw);
+  background: #f5f8fc;
+}
+.plugin-configuration-drawer .snapshot-drawer-header h2 {
+  max-width: 470px;
+  overflow-wrap: anywhere;
+  font-size: 19px;
+}
+.plugin-configuration-drawer .snapshot-drawer-header p {
+  overflow-wrap: anywhere;
+}
+.plugin-configuration-drawer .snapshot-drawer-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow-x: hidden;
+  padding: 18px 20px 24px;
+}
+.plugin-configuration-drawer .plugin-config-editor {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  flex: 1 0 auto;
+  flex-direction: column;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.plugin-configuration-drawer .plugin-config-editor-body {
+  padding: 0;
+}
+.plugin-configuration-drawer .plugin-config-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px 16px;
+}
+.plugin-configuration-drawer .plugin-config-fields .settings-field {
+  display: flex;
+  min-width: 0;
+  max-width: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+}
+.plugin-configuration-drawer .plugin-config-fields .settings-field label {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 650;
+}
+.plugin-configuration-drawer .plugin-config-fields .settings-field input,
+.plugin-configuration-drawer .plugin-config-fields .settings-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 39px;
+  padding: 0 11px;
+  border: 1px solid #cfdbed;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11px;
+}
+.plugin-configuration-drawer .plugin-config-fields .settings-field small {
+  color: var(--text-muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.plugin-configuration-drawer .plugin-config-modebar {
+  margin: 18px 0 13px;
+}
+.plugin-configuration-drawer .plugin-config-source {
+  margin: 10px 0 14px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.plugin-configuration-drawer .ocelot-json-editor-surface {
+  height: 300px;
+  min-height: 180px;
+  max-height: 48vh;
+}
+.plugin-configuration-drawer .settings-savebar {
+  position: static;
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 20px;
+  margin: 30px 0 4px;
+  padding: 16px 18px;
+  border: 1px solid #dce6f1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(20, 43, 73, .055);
+}
+.plugin-configuration-drawer .settings-savebar > span {
+  min-width: 0;
+  max-width: none;
+  flex: 1 1 auto;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.plugin-configuration-drawer .settings-savebar .settings-button {
+  display: inline-flex;
+  min-width: 154px;
+  min-height: 40px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+
+@media (max-width: 760px) {
+  .plugin-configuration-drawer { width: min(100vw, 620px); }
+  .plugin-configuration-drawer .snapshot-drawer-header { padding: 19px; }
+  .plugin-configuration-drawer .snapshot-drawer-body { padding: 15px 16px 22px; }
+  .plugin-configuration-drawer .plugin-config-fields { grid-template-columns: minmax(0, 1fr); }
+  .plugin-configuration-drawer .ocelot-json-editor-surface { height: 280px; max-height: 42vh; }
+  .plugin-configuration-drawer .settings-savebar {
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 24px;
+    padding: 14px;
+  }
+  .plugin-configuration-drawer .settings-savebar > span {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 430px) {
+  .plugin-configuration-drawer .settings-savebar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .plugin-configuration-drawer .settings-savebar .settings-button {
+    width: 100%;
+    min-width: 0;
+  }
+}
