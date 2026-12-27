@@ -349,6 +349,7 @@ function RegistrationCard({ item, configurationEntry, configuration, revision, c
   onCancel: () => void
   onUnregister: () => void
 }) {
+  const { environment } = useEnvironment()
   const manifest = item.manifest
   const group = groupLabel(manifest.group)
   const groupIcon = group === 'Gateway' ? <Network size={18}/> : group === 'ServiceRoute' ? <Boxes size={18}/> : <Package size={18}/>
