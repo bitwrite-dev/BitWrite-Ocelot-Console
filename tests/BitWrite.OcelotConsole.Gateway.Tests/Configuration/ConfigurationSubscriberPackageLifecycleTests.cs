@@ -124,7 +124,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         string snapshotId)
     {
         var extensionsJson =
-            $$"""
+            $$$"""
             {"kind":"bitwrite.extensions","schemaVersion":"1.0","plan":{
               "contractVersion":1,
               "gatewayDeploymentId":"gateway-deployment-1",
@@ -138,7 +138,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         var ocelotDigest = Digest(ocelotJson);
         var extensionsDigest = Digest(extensionsJson);
         var manifestJson =
-            $$"""
+            $$$"""
             {"kind":"bitwrite.manifest","schemaVersion":"1.0","formatVersion":1,
              "planContractVersion":1,"gatewayDeploymentId":"gateway-deployment-1",
              "artifacts":[
@@ -416,7 +416,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                 new GatewayPluginPackageLoader(cacheRoot, new GatewayPluginPackageVerifier()));
 
             await subscriber.HandleAsync(
-                $$"""{"Version":"2","PublicationId":"{{{publicationId}}}"}""",
+                $$$"""{"Version":"2","PublicationId":"{{{publicationId}}}"}""",
                 CancellationToken.None);
 
             var active = releases.Current;
