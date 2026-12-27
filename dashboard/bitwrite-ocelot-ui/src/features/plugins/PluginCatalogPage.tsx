@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 
 import {
-  getPluginCatalog, getPluginPackages, getPluginObservations, importPluginPackage,
+  getPluginCatalog, getPluginPackages, getPluginObservations, getPluginReferences, importPluginPackage,
   type PluginCatalogEntry, type PluginPackageMetadata,
 } from '../../api/plugins'
 
@@ -59,6 +59,11 @@ function CatalogCard({ entry, packages }: { entry: PluginCatalogEntry; packages:
   const pluginPackages = packages.filter(item => item.pluginId === pluginId)
   const diagnostics = entry.diagnostics || []
   const compatibility = manifest?.compatibility
+  const referencesQuery = useQuery({
+    queryKey: ['plugin-references', pluginId],
+    queryFn: ({ signal }) => getPluginReferences(pluginId, signal),
+    enabled: entry.registered === true && pluginId !== 'unknown',
+  })
   const observationsQuery = useQuery({
     queryKey: ['plugin-observations', pluginId],
     queryFn: ({ signal }) => getPluginObservations(pluginId, signal),
@@ -124,6 +129,18 @@ function CatalogCard({ entry, packages }: { entry: PluginCatalogEntry; packages:
               <small>{diagnostic.stage}{diagnostic.path ? ' · ' + diagnostic.path : ''}</small>
             </div>)}
           </section>}
+          {entry.registered === true && <section className="plugin-detail-section">
+            <h3><Fingerprint size={14} /> Configuration references</h3>
+            {referencesQuery.isPending ? <p>Loading configuration references…</p>
+              : referencesQuery.isError ? <p role="alert">Configuration references unavailable: {referencesQuery.error instanceof Error ? referencesQuery.error.message : 'Unknown error'}</p>
+              : referencesQuery.data.references.length === 0 ? <p>No Draft or Snapshot references were found.</p>
+              : referencesQuery.data.references.map((reference, index) => <div className="plugin-diagnostic" key={reference.type + ':' + reference.id + ':' + index}>
+                <div><strong>{reference.type}</strong><StateLabel value={reference.state || 'Unknown'} /></div>
+                <p>{reference.id}{reference.environment ? ' · Environment ' + reference.environment : ''}</p>
+                {reference.location && <small>{reference.location}</small>}
+              </div>)}
+          </section>}
+          {entry.registered !== true && <section className="plugin-detail-section"><h3><Fingerprint size={14} /> Configuration references</h3><p>References are available after Control Plane registration.</p></section>}
           {entry.registered === true && <section className="plugin-detail-section">
             <h3><Activity size={14} /> Gateway Runtime observations</h3>
             {observationsQuery.isPending ? <p>Loading Gateway observations…</p>
