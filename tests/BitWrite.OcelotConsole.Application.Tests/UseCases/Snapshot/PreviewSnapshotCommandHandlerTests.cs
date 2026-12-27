@@ -1,6 +1,12 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Services;
+using BitWrite.OcelotConsole.Plugin.Configuration;
+using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
+using RuntimePluginId = BitWrite.OcelotConsole.Plugin.Abstractions.PluginId;
+using PluginGroup = BitWrite.OcelotConsole.Plugin.Abstractions.PluginGroup;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using FluentAssertions;
@@ -74,6 +80,9 @@ public class PreviewSnapshotCommandHandlerTests
         public List<RouteAggregate> RouteList { get; } = [];
         public Mock<IServiceRepository> Services { get; } = new();
         public Mock<IGlobalConfigurationRepository> GlobalConfig { get; } = new();
+        public Mock<IPluginExecutionConfigurationCaptureProvider> CaptureProvider { get; } = new();
+        public Mock<ISnapshotValidator> SnapshotValidator { get; } = new();
+        public List<ServiceAggregate> ServiceList { get; } = [];
     }
 
     /// <summary>
@@ -129,7 +138,7 @@ public class PreviewSnapshotCommandHandlerTests
         harness.Routes.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => harness.RouteList);
         harness.Services.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ServiceAggregate>());
+            .ReturnsAsync(() => harness.ServiceList);
 
         var settings = new Mock<ISystemSettingsRepository>();
         settings.Setup(s => s.GetAsync(It.IsAny<CancellationToken>()))
@@ -153,6 +162,35 @@ public class PreviewSnapshotCommandHandlerTests
         pluginRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin>());
 
+        var capturedRoutes = harness.RouteList
+            .Select(route => new CapturedRoute(route.Key, route.ServiceId.Value.ToString(), route.PluginBindings))
+            .ToArray();
+        var capturedServices = harness.ServiceList
+            .Select(service => new CapturedService(service.Id.Value.ToString(), service.PluginBindings))
+            .ToList();
+        foreach (var route in harness.RouteList)
+        {
+            var serviceId = route.ServiceId.Value.ToString();
+            if (capturedServices.All(service => service.ServiceId != serviceId))
+                capturedServices.Add(new CapturedService(serviceId, []));
+        }
+
+        harness.CaptureProvider.Setup(provider => provider.CaptureAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PluginExecutionConfigurationCapture
+            {
+                SourceRevision = "1",
+                GatewayDeploymentId = "gateway-deployment-1",
+                ActivationProfile = PluginActivationProfile.Create(),
+                Routes = capturedRoutes,
+                Services = capturedServices,
+                Plugins = [],
+            });
+        harness.SnapshotValidator.Setup(validator => validator.ValidateForSealing(
+                It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>?>()))
+            .Returns(new SnapshotValidationOutcome(true, []));
+
         return new PreviewSnapshotCommandHandler(
             harness.GlobalConfig.Object,
             harness.Routes.Object,
@@ -164,7 +202,9 @@ public class PreviewSnapshotCommandHandlerTests
             integrityVerifier.Object,
             settings.Object,
             harness.Versions.Object,
-            pluginRepository.Object);
+            pluginRepository.Object,
+            harness.CaptureProvider.Object,
+            harness.SnapshotValidator.Object);
     }
 
     [Fact]
@@ -176,6 +216,61 @@ public class PreviewSnapshotCommandHandlerTests
 
         preview.Content.Should().NotBeNullOrEmpty();
         preview.Hash.Should().NotBeNullOrEmpty();
+        preview.Artifacts.Should().NotBeNull();
+        preview.Artifacts!.ExtensionsJson.Content.Should().Contain("bitwrite.extensions");
+        preview.Artifacts.ManifestJson.Content.Should().Contain("bitwrite.manifest");
+    }
+
+
+    [Fact]
+    public async Task IncludesCurrentGatewayActivationInThePreviewArtifacts()
+    {
+        var harness = new Harness();
+        var handler = BuildHandler(harness);
+        var domainPluginId = DomainPluginId.From("plugin-gateway");
+        var profile = PluginActivationProfile.Create();
+        profile.SetActivation(PluginActivationScope.Gateway, domainPluginId, PluginActivation.Enabled);
+        profile.SetGatewayPluginOrder([domainPluginId]);
+
+        var schema = new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Gateway,
+            SchemaVersion = "1.0",
+            JsonSchema = """{"type":"object"}""",
+            ConfigurationRequirement = ConfigurationRequirement.Optional,
+        };
+        var capture = new PluginExecutionConfigurationCapture
+        {
+            SourceRevision = "1",
+            GatewayDeploymentId = "gateway-deployment-1",
+            ActivationProfile = profile,
+            Routes = [],
+            Services = [],
+            Plugins =
+            [
+                new CapturedPlugin(
+                    RuntimePluginId.Create("plugin-gateway"),
+                    PluginGroup.Gateway,
+                    "1.2.3",
+                    "sha256:abc",
+                    """{"enabled":true}""",
+                    null,
+                    null,
+                    schema,
+                    [],
+                    [],
+                    ["20.0.0"]),
+            ],
+        };
+        harness.CaptureProvider.Setup(provider => provider.CaptureAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(capture);
+
+        var preview = await handler.HandleAsync(CancellationToken.None, "operator");
+
+        preview.Artifacts.Should().NotBeNull();
+        preview.Artifacts!.ExtensionsJson.Content.Should().Contain("plugin-gateway");
+        preview.Artifacts.ManifestJson.Content.Should().Contain("plugin-gateway");
+        preview.Composition.PluginVersions.Should().Contain("plugin-gateway 1.2.3");
     }
 
     [Fact]

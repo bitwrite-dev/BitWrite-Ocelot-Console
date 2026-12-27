@@ -29,6 +29,21 @@ export interface SnapshotListResponse {
   pageSize: number
 }
 
+export interface SnapshotArtifact {
+  fileName: string
+  sha256: string
+  byteLength: number
+  content: string
+}
+
+export interface SnapshotArtifactSet {
+  formatVersion: number
+  aggregateHash: string
+  ocelotJson: SnapshotArtifact
+  extensionsJson: SnapshotArtifact
+  manifestJson: SnapshotArtifact
+}
+
 export interface SnapshotPreview {
   content: string | null
   hash: string | null
@@ -39,13 +54,7 @@ export interface SnapshotPreview {
   isValid: boolean
   ocelotVersion: string
   nextVersion: number
-}
-
-export interface SnapshotArtifact {
-  fileName: string
-  sha256: string
-  byteLength: number
-  content: string
+  artifacts?: SnapshotArtifactSet | null
 }
 
 export interface SnapshotExport {
@@ -54,13 +63,7 @@ export interface SnapshotExport {
   content: string
   format: string
   artifactHash: string | null
-  artifacts: {
-    formatVersion: number
-    aggregateHash: string
-    ocelotJson: SnapshotArtifact
-    extensionsJson: SnapshotArtifact
-    manifestJson: SnapshotArtifact
-  } | null
+  artifacts: SnapshotArtifactSet | null
 }
 
 export interface SnapshotDeployment {
@@ -99,9 +102,12 @@ export function getSnapshots({ page, pageSize, status }: SnapshotPageParams, sig
   return apiRequest<SnapshotListResponse>(`/api/v1/snapshots?${params.toString()}`, { signal, environmentScoped: true })
 }
 
-export function previewSnapshot(signal?: AbortSignal) {
+export function previewSnapshot(initiatedBy: string, signal?: AbortSignal) {
   return apiRequest<SnapshotPreview>('/api/v1/snapshots/preview', {
-    method: 'POST', signal, environmentScoped: true,
+    method: 'POST',
+    signal,
+    environmentScoped: true,
+    body: JSON.stringify({ initiatedBy }),
   })
 }
 
