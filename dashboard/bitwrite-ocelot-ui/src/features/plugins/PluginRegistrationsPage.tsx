@@ -64,7 +64,7 @@ export function PluginRegistrationsPage() {
     queryFn: ({ signal }) => getPluginCatalog({ page: 1, pageSize: 100, registered: true }, signal),
   })
   const pluginSettings = useQuery({
-    queryKey: ['plugin-settings'],
+    queryKey: ['plugin-settings', environment],
     queryFn: ({ signal }) => getPluginSettings(signal),
   })
 
