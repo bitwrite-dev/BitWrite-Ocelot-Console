@@ -7,11 +7,12 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Services;
 using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
-using ConfigurationScope = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope;
 using BitWrite.OcelotConsole.Plugin.Configuration;
 using FluentAssertions;
 using Moq;
 using Xunit;
+using ConfigurationRequirement = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationRequirement;
+using ConfigurationScope = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope;
 using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
 using GatewayAggregate = BitWrite.OcelotConsole.Domain.Aggregates.Gateway.Gateway;
 using HttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
@@ -238,6 +239,7 @@ public class PluginExecutionConfigurationCaptureProviderTests
 
         var capturedPlugin = capture.Plugins.Should().ContainSingle().Subject;
         capturedPlugin.GatewaySchema.Should().BeSameAs(schema);
+        capturedPlugin.SupportedOcelotVersions.Should().Equal("20.0.0");
 
         var build = PluginExecutionPlanBuilder.Build(capture);
         build.IsValid.Should().BeTrue(
