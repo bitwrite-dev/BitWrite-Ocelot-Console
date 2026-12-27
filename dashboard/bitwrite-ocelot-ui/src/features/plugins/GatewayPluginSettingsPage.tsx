@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Braces, Check, Code2, FileJson, Save, ShieldCheck } from 'lucide-react'
+import { AlertCircle, ArrowRight, Braces, Check, Code2, FileJson, PackageCheck, Save, ShieldCheck } from 'lucide-react'
 
+import { Link } from 'react-router-dom'
 import { useEnvironment } from '../../app/environment-context'
 import {
   getPluginCatalog, getPluginConfigurationSchema, getPluginSettings, saveGatewayPluginConfiguration,
@@ -184,7 +185,18 @@ export function GatewayPluginSettingsPage() {
   return <div className="page-content">
     <div className="page-heading"><div><div className="eyebrow">PLUGIN ECOSYSTEM / CONFIGURATION</div><h1>Gateway Plugin settings</h1><p>Configure registered Gateway Plugins for the selected Environment.</p></div><span className="updated-label">{settings.data.isDraft ? 'Draft changes' : 'No unpublished changes'}</span></div>
     <div className="gc-notice"><ShieldCheck size={18} /><div><strong>Environment-wide desired configuration</strong><p>These settings are shared by all Gateway Nodes. Saving does not apply changes immediately; create and publish a new Snapshot. Route and Service Plugins are configured in their respective resource editors.</p></div></div>
-    {registeredGatewayPlugins.length === 0 ? <section className="settings-section"><strong>No registered Gateway Plugins</strong><p>Import a package and register its Plugin before configuring it here.</p></section>
+    {registeredGatewayPlugins.length === 0 ? <section className="placeholder-panel plugin-registration-empty" aria-labelledby="gateway-plugin-empty-title">
+      <div className="placeholder-symbol"><PackageCheck size={25} /></div>
+      <span className="eyebrow">GATEWAY PLUGIN CONFIGURATION</span>
+      <h2 id="gateway-plugin-empty-title">No Gateway Plugins registered yet</h2>
+      <p>Packages you import are added to the catalog, but they do not become configurable until you create a Plugin Registration. Registration gives the Control Plane a stable Plugin identity; it does not activate the Plugin or publish it to Gateway Nodes.</p>
+      <div className="plugin-registration-steps">
+        <div><span className="plugin-registration-step-number">01</span><strong>Import package</strong><small>Add and verify the Plugin package in the catalog.</small></div>
+        <ArrowRight className="plugin-registration-step-arrow" size={17} />
+        <div><span className="plugin-registration-step-number">02</span><strong>Register Plugin</strong><small>Create its managed identity in this Environment.</small></div>
+      </div>
+      <Link to="/plugins/registrations" className="primary-button plugin-registration-action">Go to Registrations <ArrowRight size={15} /></Link>
+    </section>
       : registeredGatewayPlugins.map(entry => <PluginConfigurationEditor key={entry.pluginId || entry.manifest?.id} entry={entry} configuration={configurations.get(entry.pluginId || entry.manifest?.id || '') || null} revision={settings.data.revision} onSaved={() => { void queryClient.invalidateQueries({ queryKey: ['plugin-settings'] }); void queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }) }} />)}
   </div>
 }
