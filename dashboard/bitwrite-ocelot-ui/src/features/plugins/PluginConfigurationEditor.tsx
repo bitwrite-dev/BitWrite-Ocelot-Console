@@ -8,6 +8,11 @@ import {
   type PluginCatalogEntry,
 } from '../../api/plugins'
 
+export function isGatewayPluginGroup(value: string | number | null | undefined): boolean {
+  const normalized = String(value ?? '').toLowerCase().replace(/[\\s_-]/g, '')
+  return normalized === '1' || normalized === 'gateway'
+}
+
 type JsonSchema = {
   type?: string
   title?: string
@@ -330,7 +335,7 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
 
               <div className="settings-savebar">
                 <span>{message || (save.error instanceof Error ? save.error.message : 'Saving updates desired configuration only; it does not immediately change Gateway Runtime state.')}</span>
-                <button type="button" className="settings-button settings-button--primary" disabled={save.isPending || !json.trim()} onClick={submit}>
+                <button type="button" className="settings-button settings-button--primary" disabled={revision < 0 || save.isPending || !json.trim()} onClick={submit}>
                   <Save size={14} />{save.isPending ? 'Saving…' : 'Save configuration'}
                 </button>
               </div>
