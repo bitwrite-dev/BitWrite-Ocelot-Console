@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiRequest } from './client'
-import { getPluginCatalog, getPluginObservations, getPluginPackages, importPluginPackage } from './plugins'
+import { getPluginCatalog, getPluginObservations, getPluginPackages, getPluginReferences, importPluginPackage } from './plugins'
 
 vi.mock('./client', () => ({ apiRequest: vi.fn() }))
 const mockedRequest = vi.mocked(apiRequest)
@@ -35,4 +35,13 @@ describe('Plugin API resources', () => {
     expect((options?.body as FormData).get('package')).toBe(file)
     expect(options).not.toHaveProperty('headers')
   })
+  it('requests lifecycle references for a registered Plugin', async () => {
+    mockedRequest.mockResolvedValueOnce({ pluginId: 'plugin-consumers', references: [] })
+    await getPluginReferences('plugin-consumers')
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/v1/plugin-registrations/plugin-consumers/references',
+      { signal: undefined },
+    )
+  })
+
 })
