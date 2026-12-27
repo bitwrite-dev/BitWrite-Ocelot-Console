@@ -305,6 +305,9 @@ public class CreateSnapshotCommandHandler
             .Where(plugin => plugin.Group == PluginGroup.Gateway)
             .ToDictionary(
                 plugin => plugin.PluginId.Value,
+                plugin => new CapturedGatewayPluginValidationMetadata(
+                    plugin.GatewaySchema,
+                    plugin.SupportedOcelotVersions),
                 StringComparer.Ordinal);
         var snapshotValidation = _snapshotValidator.ValidateForSealing(
             snapshot,

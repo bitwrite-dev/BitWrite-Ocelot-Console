@@ -69,7 +69,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
     public SnapshotValidationOutcome ValidateForSealing(
         SnapshotAggregate snapshot,
         OcelotVersion ocelotVersion,
-        IReadOnlyDictionary<string, CapturedPlugin>? capturedGatewayPlugins = null) =>
+        IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>? capturedGatewayPlugins = null) =>
         ValidateCore(
             snapshot,
             ocelotVersion,
@@ -80,7 +80,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
         SnapshotAggregate snapshot,
         OcelotVersion ocelotVersion,
         bool sealing,
-        IReadOnlyDictionary<string, CapturedPlugin>? capturedGatewayPlugins)
+        IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>? capturedGatewayPlugins)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(ocelotVersion);
@@ -587,11 +587,11 @@ public sealed class SnapshotValidator : ISnapshotValidator
         PluginExecutionPlan plan,
         OcelotVersion ocelotVersion,
         List<SnapshotValidationDiagnostic> diagnostics,
-        IReadOnlyDictionary<string, CapturedPlugin>? capturedGatewayPlugins)
+        IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>? capturedGatewayPlugins)
     {
         foreach (var (entry, scope) in EntriesWithScope(plan))
         {
-            CapturedPlugin? capturedGatewayPlugin = null;
+            CapturedGatewayPluginValidationMetadata? capturedGatewayPlugin = null;
             if (scope == ConfigurationScope.Gateway && capturedGatewayPlugins is not null &&
                 !capturedGatewayPlugins.TryGetValue(entry.PluginId.Value, out capturedGatewayPlugin))
             {
@@ -627,10 +627,9 @@ public sealed class SnapshotValidator : ISnapshotValidator
             // Captured package schema is authoritative, including an explicit
             // null when the exact registered package has no schema. This prevents
             // another local/latest package from supplying a different schema.
-            var schema = capturedGatewayPlugin?.GatewaySchema
-                ?? (scope == ConfigurationScope.Gateway && capturedGatewayPlugins is not null
-                    ? null
-                    : _catalog.Find(entry.PluginId.Value)?.GetSchema(scope));
+            var schema = capturedGatewayPlugin is not null
+                ? capturedGatewayPlugin.Schema
+                : _catalog.Find(entry.PluginId.Value)?.GetSchema(scope);
             if (schema is null)
             {
                 if (entry.Configuration.Json is not null)
