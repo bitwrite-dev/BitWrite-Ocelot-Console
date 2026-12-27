@@ -87,11 +87,11 @@ export function getPluginCatalog(
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   if (state) params.set('state', state)
   if (registered !== undefined) params.set('registered', String(registered))
-  return apiRequest<PluginCatalogResponse>(`/api/v1/plugin-catalog?${params.toString()}`, { signal })
+  return apiRequest<PluginCatalogResponse>(`/api/v1/plugin-catalog?${params.toString()}`, { signal, environmentScoped: true })
 }
 
 export function getPluginPackages(signal?: AbortSignal) {
-  return apiRequest<PluginPackageMetadata[]>('/api/v1/plugin-packages', { signal })
+  return apiRequest<PluginPackageMetadata[]>('/api/v1/plugin-packages', { signal, environmentScoped: true })
 }
 
 export function importPluginPackage(file: File) {
@@ -100,6 +100,7 @@ export function importPluginPackage(file: File) {
   return apiRequest<PluginPackageMetadata>('/api/v1/plugin-packages', {
     method: 'POST',
     body: form,
+    environmentScoped: true,
   })
 }
 
@@ -236,7 +237,7 @@ export interface PluginRegistrationList {
 export function getPluginRegistrations(page = 1, pageSize = 50, signal?: AbortSignal) {
   return apiRequest<PluginRegistrationList>(
     `/api/v1/plugin-registrations?page=${page}&pageSize=${pageSize}`,
-    { signal },
+    { signal, environmentScoped: true },
   )
 }
 
@@ -244,6 +245,7 @@ export function registerPlugin(pluginId: string) {
   return apiRequest<PluginRegistration>('/api/v1/plugin-registrations', {
     method: 'POST',
     body: JSON.stringify({ pluginId }),
+    environmentScoped: true,
   })
 }
 
