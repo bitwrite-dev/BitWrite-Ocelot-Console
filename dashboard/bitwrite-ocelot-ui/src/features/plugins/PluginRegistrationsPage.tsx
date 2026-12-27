@@ -27,8 +27,8 @@ function errorMessage(error: unknown) {
 
 function groupLabel(value: string | number | null | undefined): string {
   const normalized = String(value ?? '').toLowerCase().replace(/[\s_-]/g, '')
-  if (normalized === '0' || normalized === 'gateway') return 'Gateway'
-  if (normalized === '1' || normalized === 'serviceroute') return 'ServiceRoute'
+  if (normalized === '1' || normalized === 'gateway') return 'Gateway'
+  if (normalized === '2' || normalized === 'serviceroute') return 'ServiceRoute'
   return 'Plugin'
 }
 
@@ -75,7 +75,8 @@ export function PluginRegistrationsPage() {
           entry,
           packages: imported,
           group: groupLabel(entry.manifest.group ?? imported[0]?.group),
-          ready: entry.discoveryState.toLowerCase() === 'available',
+          ready: entry.discoveryState.toLowerCase() === 'available' &&
+            !entry.diagnostics.some(diagnostic => ['error', 'critical', 'fatal'].includes(diagnostic.severity.toLowerCase())),
         }
       })
       .filter(item => item.packages.length > 0)
@@ -224,8 +225,8 @@ function AvailablePluginCard({ item, busy, registering, onRegister }: {
   const latestPackage = item.packages[0]
   const versions = [...new Set(item.packages.map(pkg => pkg.packageVersion))]
   const packageName = latestPackage?.packageId || manifest.packageId || 'NuGet package'
-  const groupIcon = item.group === 'Gateway' ? <Network size={20}/> : <Boxes size={20}/>
-  const statusLabel = item.ready ? 'Manifest available' : item.entry.discoveryState
+  const groupIcon = item.group === 'Gateway' ? <Network size={20}/> : item.group === 'ServiceRoute' ? <Boxes size={20}/> : <Code2 size={20}/>
+  const statusLabel = item.ready ? 'Available to register' : 'Needs attention'
 
   return <article className={`registration-plugin-card ${item.ready ? '' : 'registration-plugin-card--blocked'}`}>
     <div className="registration-plugin-card-topline"/>
