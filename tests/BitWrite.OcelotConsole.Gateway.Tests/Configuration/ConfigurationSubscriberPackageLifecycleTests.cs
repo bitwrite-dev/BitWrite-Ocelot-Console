@@ -59,13 +59,13 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             "33333333-3333-3333-3333-333333333333",
             currentPackageBytes,
             publisherFingerprint,
-            CreateSnapshotDocument(ocelotJson, currentDigest, currentSnapshotId, currentPackageVersion),
+            CreateSnapshotDocument(ocelotJson, currentDigest, currentSnapshotId, currentPackageVersion, 3),
             currentPublicationId,
             currentSnapshotId,
             "3",
             historicalPublicationId,
             historicalSnapshotId,
-            CreateSnapshotDocument(ocelotJson, historicalDigest, historicalSnapshotId, historicalPackageVersion),
+            CreateSnapshotDocument(ocelotJson, historicalDigest, historicalSnapshotId, historicalPackageVersion, 2),
             "2",
             historicalPackageBytes,
             historicalDigest);
@@ -174,7 +174,8 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         string ocelotJson,
         string contentDigest,
         string snapshotId,
-        string packageVersion = PackageVersion)
+        string packageVersion = PackageVersion,
+        int snapshotVersion = 2)
     {
         var extensionsJson = JsonSerializer.Serialize(new
         {
@@ -227,7 +228,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                 new
                 {
                     pluginId = PluginIdValue,
-                    packageVersion = PackageVersion,
+                    packageVersion,
                     contentDigest,
                 },
             },
@@ -236,7 +237,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         return JsonSerializer.Serialize(new
         {
             id = snapshotId,
-            version = 2,
+            version = snapshotVersion,
             hash = Digest(ocelotJson),
             content = ocelotJson,
             artifacts = new
@@ -445,6 +446,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             var cacheRoot = Path.Combine(Path.GetTempPath(), $"plugin-release-subscriber-cache-{Guid.NewGuid():N}");
             var environment = PublishedEnvironment.For("Production", gatewayId);
 
+            var selectedPublicationId = publicationId;
             var database = new Mock<IDatabase>();
             database.Setup(item => item.StringGetAsync(
                     environment.RuntimeCurrentKey(),
@@ -506,7 +508,6 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             multiplexer.Setup(item => item.GetSubscriber(It.IsAny<object>()))
                 .Returns(Mock.Of<ISubscriber>());
 
-            var selectedPublicationId = publicationId;
             var session = new GatewaySessionCredentials($"session-{gatewayId}", 1001, 1);
             var sessionLease = new GatewaySessionLease();
             sessionLease.Update(session);
@@ -585,7 +586,15 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
 
         public async ValueTask DisposeAsync()
         {
-            await _runtime.DisposeAsync();
+            var activeRuntime = Releases.Current?.Runtime;
+            if (activeRuntime is not null)
+            {
+                await activeRuntime.DisposeAsync();
+            }
+            else
+            {
+                await _runtime.DisposeAsync();
+            }
             await _services.DisposeAsync();
 
             if (Directory.Exists(_directory))
