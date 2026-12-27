@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiRequest } from './client'
-import { getPluginCatalog, getPluginPackages, importPluginPackage } from './plugins'
+import { getPluginCatalog, getPluginObservations, getPluginPackages, importPluginPackage } from './plugins'
 
 vi.mock('./client', () => ({ apiRequest: vi.fn() }))
 const mockedRequest = vi.mocked(apiRequest)
