@@ -445,6 +445,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             var cacheRoot = Path.Combine(Path.GetTempPath(), $"plugin-release-subscriber-cache-{Guid.NewGuid():N}");
             var environment = PublishedEnvironment.For("Production", gatewayId);
 
+            var selectedPublicationId = publicationId;
             var database = new Mock<IDatabase>();
             database.Setup(item => item.StringGetAsync(
                     environment.RuntimeCurrentKey(),
@@ -506,7 +507,6 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             multiplexer.Setup(item => item.GetSubscriber(It.IsAny<object>()))
                 .Returns(Mock.Of<ISubscriber>());
 
-            var selectedPublicationId = publicationId;
             var session = new GatewaySessionCredentials($"session-{gatewayId}", 1001, 1);
             var sessionLease = new GatewaySessionLease();
             sessionLease.Update(session);
