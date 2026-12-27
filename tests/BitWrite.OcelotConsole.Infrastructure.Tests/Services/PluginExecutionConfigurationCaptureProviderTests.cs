@@ -7,7 +7,7 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Services;
 using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
-using BitWrite.OcelotConsole.Plugin.Abstractions;
+using ConfigurationScope = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope;
 using BitWrite.OcelotConsole.Plugin.Configuration;
 using FluentAssertions;
 using Moq;
@@ -151,6 +151,8 @@ public class PluginExecutionConfigurationCaptureProviderTests
             pluginId,
             TestPluginRegistration.Metadata("gateway-plugin") with
             {
+                PackageId = null,
+                PackageDigest = null,
                 Group = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway,
             });
         var plugins = new Mock<IPluginRepository>();

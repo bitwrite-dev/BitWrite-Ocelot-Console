@@ -112,28 +112,37 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var implementation = _pluginCatalog.Find(plugin.Id.Value);
             var metadata = plugin.Metadata;
             var group = metadata.Group == Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway
                 ? PluginGroup.Gateway
                 : PluginGroup.ServiceRoute;
-
-            // Package-backed Gateway Plugins own their schema and default inside
-            // the exact immutable package selected by registration. Do not use a
-            // potentially stale local catalog schema for that registration.
-            var gatewaySchema = implementation?.GetSchema(ConfigurationScope.Gateway);
-            if (group == PluginGroup.Gateway &&
-                _packageSchemas is not null &&
+            var hasExactGatewayPackage = group == PluginGroup.Gateway &&
                 !string.IsNullOrWhiteSpace(metadata.PackageId) &&
-                !string.IsNullOrWhiteSpace(metadata.PackageDigest))
+                !string.IsNullOrWhiteSpace(metadata.PackageDigest);
+
+            // A package-backed Gateway Plugin owns its schema and default inside
+            // the exact immutable package selected by registration. Never invoke
+            // a local implementation or silently fall back to another package.
+            ConfigurationSchema? gatewaySchema;
+            if (hasExactGatewayPackage)
             {
+                if (_packageSchemas is null)
+                {
+                    throw new InvalidOperationException(
+                        $"The exact-package configuration schema provider is unavailable for Gateway Plugin '{plugin.Id.Value}'.");
+                }
+
                 gatewaySchema = await _packageSchemas.GetSchemaAsync(
                     plugin.Id.Value,
-                    metadata.PackageId,
+                    metadata.PackageId!,
                     metadata.Version,
-                    metadata.PackageDigest,
+                    metadata.PackageDigest!,
                     ConfigurationScope.Gateway,
                     cancellationToken);
+            }
+            else
+            {
+                gatewaySchema = _pluginCatalog.Find(plugin.Id.Value)?.GetSchema(ConfigurationScope.Gateway);
             }
 
             captured.Add(new CapturedPlugin(
