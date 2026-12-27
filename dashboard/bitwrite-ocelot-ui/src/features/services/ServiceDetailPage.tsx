@@ -9,7 +9,7 @@ import {
 
 import { deleteService, getService, getServicePluginBindings, getServiceRoutes, removeServicePluginBinding, setServicePluginBinding, updateService } from '../../api/services'
 import type { CreateServiceRequest, ServiceEndpointRequest } from '../../api/services'
-import { getPluginRegistrations, getPluginSettings } from '../../api/plugins'
+import { getAllPluginRegistrations, getPluginSettings } from '../../api/plugins'
 import { environmentQueryKeys } from '../../api/query-keys'
 import { useEnvironment } from '../../app/environment-context'
 
@@ -124,7 +124,7 @@ export function ServiceDetailPage() {
   })
   const pluginRegistrationsQuery = useQuery({
     queryKey: ['plugin-registrations', environment, 'all', 100],
-    queryFn: ({ signal }) => getPluginRegistrations(1, 100, signal),
+    queryFn: ({ signal }) => getAllPluginRegistrations(signal),
     enabled: Boolean(environment),
   })
   const pluginSettingsQuery = useQuery({
@@ -152,9 +152,13 @@ export function ServiceDetailPage() {
   const serviceActivationMutation = useMutation({
     mutationFn: ({ pluginId, activation }: { pluginId: string; activation: string }) => {
       const current = servicePluginBindingsQuery.data?.find(binding => binding.pluginId === pluginId)
-      if (!current && activation === 'Inherit') return Promise.resolve(servicePluginBindingsQuery.data ?? [])
+      if (activation === 'NotBound') {
+        return current
+          ? removeServicePluginBinding(serviceId, pluginId)
+          : Promise.resolve(servicePluginBindingsQuery.data ?? [])
+      }
       return setServicePluginBinding(serviceId, pluginId, {
-        required: current?.required ?? false,
+        required: current?.required ?? true,
         configuration: current?.configuration ?? null,
         activation,
       })
@@ -262,11 +266,11 @@ export function ServiceDetailPage() {
               {unregisteredBindings.map(binding => (
                 <div className="service-plugin-activation-row is-unregistered" key={binding.pluginId}>
                   <div className="service-plugin-activation-identity">
-                    <strong>Unregistered Plugin reference</strong>
+                    <strong>Unavailable ServiceRoute Plugin reference</strong>
                     <code>{binding.pluginId}</code>
                   </div>
                   <div className="service-plugin-activation-effective">
-                    <span>Retained Service binding</span>
+                    <span>Retained binding</span>
                     <strong className="is-unbound">{binding.activation}</strong>
                   </div>
                   <div className="service-plugin-activation-effective">

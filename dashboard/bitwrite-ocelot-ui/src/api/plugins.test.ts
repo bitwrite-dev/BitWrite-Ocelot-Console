@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiRequest } from './client'
-import { getPluginCatalog, getPluginObservations, getPluginPackages, getPluginReferences, getPluginSettings, importPluginPackage, removePluginActivation, savePluginOrder, setPluginActivation } from './plugins'
+import { getAllPluginRegistrations, getPluginCatalog, getPluginObservations, getPluginPackages, getPluginReferences, getPluginSettings, importPluginPackage, removePluginActivation, savePluginOrder, setPluginActivation } from './plugins'
 
 vi.mock('./client', () => ({ apiRequest: vi.fn() }))
 const mockedRequest = vi.mocked(apiRequest)
@@ -35,6 +35,24 @@ describe('Plugin API resources', () => {
     expect((options?.body as FormData).get('package')).toBe(file)
     expect(options).not.toHaveProperty('headers')
   })
+  it('loads all registered Plugin pages when the inventory exceeds one page', async () => {
+    mockedRequest
+      .mockResolvedValueOnce({ plugins: [{ pluginId: 'plugin-a' }], totalCount: 2, page: 1, pageSize: 1 })
+      .mockResolvedValueOnce({ plugins: [{ pluginId: 'plugin-b' }], totalCount: 2, page: 2, pageSize: 1 })
+    const response = await getAllPluginRegistrations(undefined, 1)
+    expect(response.plugins.map(plugin => plugin.pluginId)).toEqual(['plugin-a', 'plugin-b'])
+    expect(mockedRequest).toHaveBeenNthCalledWith(
+      1,
+      '/api/v1/plugin-registrations?page=1&pageSize=1',
+      { signal: undefined, environmentScoped: true },
+    )
+    expect(mockedRequest).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/plugin-registrations?page=2&pageSize=1',
+      { signal: undefined, environmentScoped: true },
+    )
+  })
+
   it('loads Environment Plugin settings', async () => {
     mockedRequest.mockResolvedValueOnce({ revision: 3 })
     await getPluginSettings()

@@ -11,7 +11,7 @@ import { createRoute, deleteRoute, getEffectiveRoute, getRoute, getRoutePreview,
 import { formatOcelotJson, toCreateRequest } from './route-model'
 import type { RouteRecord, RouteWriteRequest, RouteValidationResponse } from '../../api/routes'
 import { getServices } from '../../api/services'
-import { getPluginRegistrations } from '../../api/plugins'
+import { getAllPluginRegistrations } from '../../api/plugins'
 import { environmentQueryKeys } from '../../api/query-keys'
 import { useEnvironment } from '../../app/environment-context'
 
@@ -91,7 +91,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
   const { environment } = useEnvironment()
   const pluginRegistrationsQuery = useQuery({
     queryKey: ['plugin-registrations', environment, 'all', 100],
-    queryFn: ({ signal }) => getPluginRegistrations(1, 100, signal),
+    queryFn: ({ signal }) => getAllPluginRegistrations(signal),
     enabled: Boolean(environment),
   })
   const serviceRoutePlugins = (pluginRegistrationsQuery.data?.plugins ?? []).filter(plugin => {
@@ -366,7 +366,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
               {pluginRegistrationsQuery.isError && <p className="route-editor-hint">Registered Plugins could not be loaded. Retry after refreshing the page before adding a binding.</p>}
 
               {form.pluginBindings.map((binding,index)=><div className="route-editor-plugin" key={index}>
-                <label className="service-field"><span>Registered ServiceRoute Plugin</span><select value={binding.pluginId} disabled={pluginRegistrationsQuery.isPending || pluginRegistrationsQuery.isError} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,pluginId:event.target.value}:item))}><option value="">Select Plugin…</option>{binding.pluginId && !serviceRoutePlugins.some(plugin=>plugin.pluginId===binding.pluginId) && <option value={binding.pluginId}>{binding.pluginId} (not currently registered)</option>}{serviceRoutePlugins.map(plugin=><option key={plugin.pluginId} value={plugin.pluginId}>{plugin.manifest.name || plugin.pluginId} · {plugin.pluginId}</option>)}</select></label>
+                <label className="service-field"><span>Registered ServiceRoute Plugin</span><select value={binding.pluginId} disabled={pluginRegistrationsQuery.isPending || pluginRegistrationsQuery.isError} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,pluginId:event.target.value}:item))}><option value="">Select Plugin…</option>{binding.pluginId && !serviceRoutePlugins.some(plugin=>plugin.pluginId===binding.pluginId) && <option value={binding.pluginId}>{binding.pluginId} (not available as ServiceRoute)</option>}{serviceRoutePlugins.map(plugin=><option key={plugin.pluginId} value={plugin.pluginId}>{plugin.manifest.name || plugin.pluginId} · {plugin.pluginId}</option>)}</select></label>
                 <label className="service-field"><span>Activation</span><select value={binding.activation ?? 'Inherit'} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,activation:event.target.value}:item))}><option>Inherit</option><option>Enabled</option><option>Disabled</option></select></label>
                 <label className="route-editor-toggle"><input type="checkbox" checked={binding.required} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,required:event.target.checked}:item))}/><span><b>Required</b></span></label>
                 <button type="button" className="route-editor-remove" aria-label="Remove Plugin binding" onClick={()=>set('pluginBindings',form.pluginBindings.filter((_,i)=>i!==index))}><X size={15}/></button>

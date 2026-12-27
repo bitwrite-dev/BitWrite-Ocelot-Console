@@ -293,6 +293,22 @@ export function getPluginRegistrations(page = 1, pageSize = 50, signal?: AbortSi
   )
 }
 
+export async function getAllPluginRegistrations(signal?: AbortSignal, pageSize = 100) {
+  const first = await getPluginRegistrations(1, pageSize, signal)
+  const pageCount = Math.ceil(first.totalCount / pageSize)
+  if (pageCount <= 1) return first
+
+  const remaining = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) =>
+      getPluginRegistrations(index + 2, pageSize, signal),
+    ),
+  )
+  return {
+    ...first,
+    plugins: [...first.plugins, ...remaining.flatMap(page => page.plugins)],
+  }
+}
+
 export function registerPlugin(pluginId: string, environment: string | null) {
   return apiRequest<PluginRegistration>('/api/v1/plugin-registrations', {
     method: 'POST',

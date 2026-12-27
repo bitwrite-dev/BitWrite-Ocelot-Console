@@ -2834,3 +2834,5 @@ body { background: var(--canvas); color: var(--text-primary); }
 
 .service-plugin-activation-effective strong.is-unbound { color:#98620B; }
 .service-plugin-activation-row.is-unregistered { border-color:#F0D8A5; background:#FFFBF2; }
+.service-plugin-activation-row.is-unregistered { border-color:#F0D8A5; background:#FFFBF2; }
+.service-plugin-activation-effective strong.is-unbound { color:#98620B; }

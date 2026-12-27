@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 
 import {
-  getPluginRegistrations, getPluginSettings, removePluginActivation,
+  getAllPluginRegistrations, getPluginSettings, removePluginActivation,
   savePluginOrder, setPluginActivation,
 } from '../../api/plugins'
 import type {
@@ -165,7 +165,7 @@ export function PluginActivationPage() {
 
   const registrationsQuery = useQuery({
     queryKey: ['plugin-registrations', environment, 'all', 100],
-    queryFn: ({ signal }) => getPluginRegistrations(1, 100, signal),
+    queryFn: ({ signal }) => getAllPluginRegistrations(signal),
     enabled: Boolean(environment),
   })
   const settingsQuery = useQuery({
