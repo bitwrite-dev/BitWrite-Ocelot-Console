@@ -8,7 +8,7 @@ import {
   Search, Settings2, ShieldAlert, ShieldCheck, Trash2, Workflow, X,
 } from 'lucide-react'
 import {
-  getPluginCatalog, getPluginPackages, getPluginRegistrations, getPluginSettings,
+  getPluginCatalog, getPluginConfigurationSchema, getPluginPackages, getPluginRegistrations, getPluginSettings,
   registerPlugin, replacePluginRegistration, unregisterPlugin,
   type PluginCatalogEntry, type PluginPackageMetadata, type PluginRegistration,
 } from '../../api/plugins'
@@ -354,7 +354,14 @@ function RegistrationCard({ item, configurationEntry, configuration, revision, c
   const groupIcon = group === 'Gateway' ? <Network size={18}/> : group === 'ServiceRoute' ? <Boxes size={18}/> : <Package size={18}/>
   const availability = catalogAvailabilityLabel(item.catalogAvailability)
   const [configurationExpanded, setConfigurationExpanded] = useState(false)
-  const canConfigure = isGatewayPluginGroup(manifest.group) && Boolean(configurationEntry)
+  const gatewayPlugin = isGatewayPluginGroup(manifest.group) && Boolean(configurationEntry)
+  const configurationSchema = useQuery({
+    queryKey: ['plugin-configuration-schema', item.pluginId, 'Gateway'],
+    queryFn: ({ signal }) => getPluginConfigurationSchema(item.pluginId, 'Gateway', signal),
+    enabled: gatewayPlugin,
+    retry: false,
+  })
+  const canConfigure = gatewayPlugin && configurationSchema.data?.isValid === true
 
   return <article className={`registration-plugin-card registration-plugin-card--registered registration-plugin-card--${group === 'Gateway' ? 'gateway' : 'service'}`}>
     <div className="registration-plugin-card-topline"/>
