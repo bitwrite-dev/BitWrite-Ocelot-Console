@@ -46,7 +46,8 @@ public record PreviewSnapshotResponse(
     /// The version this snapshot would take. Reported, not consumed: the numbers
     /// are what a rollback names, so a preview must not spend one.
     /// </summary>
-    int NextVersion
+    int NextVersion,
+    BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.SnapshotArtifactSet? Artifacts = null
 );
 
 /// <summary>
