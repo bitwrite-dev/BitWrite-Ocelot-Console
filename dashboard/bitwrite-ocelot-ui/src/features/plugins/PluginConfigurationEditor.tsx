@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertCircle, Braces, ChevronDown, Code2, FileJson, Save, ShieldCheck } from 'lucide-react'
 
 import { OcelotJsonEditor } from '../../components/OcelotJsonPreview'
+import { useEnvironment } from '../../app/environment-context'
 import {
   getPluginConfigurationSchema, saveGatewayPluginConfiguration,
   type PluginCatalogEntry,
@@ -72,10 +73,11 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   embedded?: boolean
 }) {
   const pluginId = entry.pluginId || entry.manifest?.id || ''
+  const { environment } = useEnvironment()
   const [expanded, setExpanded] = useState(embedded)
   const [editorMode, setEditorMode] = useState<'visual' | 'json'>('visual')
   const schemaQuery = useQuery({
-    queryKey: ['plugin-configuration-schema', pluginId, 'Gateway'],
+    queryKey: ['plugin-configuration-schema', environment, pluginId, 'Gateway'],
     queryFn: ({ signal }) => getPluginConfigurationSchema(pluginId, 'Gateway', signal),
     enabled: Boolean(pluginId) && expanded,
     retry: false,
