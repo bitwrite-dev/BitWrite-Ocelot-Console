@@ -241,11 +241,12 @@ export function getPluginRegistrations(page = 1, pageSize = 50, signal?: AbortSi
   )
 }
 
-export function registerPlugin(pluginId: string) {
+export function registerPlugin(pluginId: string, environment: string | null) {
   return apiRequest<PluginRegistration>('/api/v1/plugin-registrations', {
     method: 'POST',
     body: JSON.stringify({ pluginId }),
     environmentScoped: true,
+    environment,
   })
 }
 
