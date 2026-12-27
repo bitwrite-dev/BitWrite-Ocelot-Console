@@ -120,9 +120,12 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                 !string.IsNullOrWhiteSpace(metadata.PackageId) &&
                 !string.IsNullOrWhiteSpace(metadata.PackageDigest);
 
-            // A package-backed Gateway Plugin owns its schema and default inside
+            // Package-backed Gateway Plugins own their schema and default inside
             // the exact immutable package selected by registration. Never invoke
             // a local implementation or silently fall back to another package.
+            var implementation = hasExactGatewayPackage
+                ? null
+                : _pluginCatalog.Find(plugin.Id.Value);
             ConfigurationSchema? gatewaySchema;
             if (hasExactGatewayPackage)
             {
@@ -142,19 +145,17 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             }
             else
             {
-                var implementation = _pluginCatalog.Find(plugin.Id.Value);
                 gatewaySchema = implementation?.GetSchema(ConfigurationScope.Gateway);
             }
 
-            var implementationForRouteAndService = _pluginCatalog.Find(plugin.Id.Value);
             captured.Add(new CapturedPlugin(
                 PluginId.Create(plugin.Id.Value),
                 group,
                 metadata.Version,
                 metadata.PackageDigest,
                 activationProfile.GetGatewayPluginConfiguration(plugin.Id),
-                implementationForRouteAndService?.GetSchema(ConfigurationScope.Route),
-                implementationForRouteAndService?.GetSchema(ConfigurationScope.Service),
+                group == PluginGroup.ServiceRoute ? implementation?.GetSchema(ConfigurationScope.Route) : null,
+                group == PluginGroup.ServiceRoute ? implementation?.GetSchema(ConfigurationScope.Service) : null,
                 gatewaySchema,
                 metadata.Provides,
                 metadata.Requires));
