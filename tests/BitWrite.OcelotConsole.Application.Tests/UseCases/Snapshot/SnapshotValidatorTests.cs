@@ -162,6 +162,97 @@ public class SnapshotValidatorTests
     }
 
     [Fact]
+    public void ValidateForSealing_UsesCapturedGatewayPackageSchema()
+    {
+        const string defaultConfiguration = """{"source":"Header","headerName":"X-Consumer-Id"}""";
+        var schema = new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Gateway,
+            SchemaVersion = "1.0",
+            JsonSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "source": { "type": "string", "const": "Header" },
+                    "headerName": { "type": "string" }
+                  },
+                  "required": ["source", "headerName"],
+                  "additionalProperties": false
+                }
+                """,
+            ConfigurationRequirement = ConfigurationRequirement.Optional,
+        };
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("plugin-consumers"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:consumers",
+                    RuntimeConfiguration.FromJson(defaultConfiguration)),
+            ],
+            []);
+        var snapshot = SnapshotFrom("""{"GlobalConfiguration":{},"Routes":[]}""", plan);
+        var capturedSchemas = new Dictionary<string, ConfigurationSchema?>
+        {
+            ["plugin-consumers"] = schema,
+        };
+
+        var outcome = CreateValidator(catalog: EmptyCatalog())
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedSchemas);
+
+        outcome.IsValid.Should().BeTrue(
+            string.Join("; ", outcome.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+    }
+
+    [Fact]
+    public void ValidateForSealing_RejectsGatewayConfigurationThatDoesNotMatchCapturedPackageSchema()
+    {
+        var schema = new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Gateway,
+            SchemaVersion = "1.0",
+            JsonSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "source": { "type": "string", "const": "Header" },
+                    "headerName": { "type": "string" }
+                  },
+                  "required": ["source", "headerName"],
+                  "additionalProperties": false
+                }
+                """,
+            ConfigurationRequirement = ConfigurationRequirement.Optional,
+        };
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("plugin-consumers"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:consumers",
+                    RuntimeConfiguration.FromJson("""{"source":"Header"}""")),
+            ],
+            []);
+        var snapshot = SnapshotFrom("""{"GlobalConfiguration":{},"Routes":[]}""", plan);
+        var capturedSchemas = new Dictionary<string, ConfigurationSchema?>
+        {
+            ["plugin-consumers"] = schema,
+        };
+
+        var outcome = CreateValidator(catalog: EmptyCatalog())
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedSchemas);
+
+        outcome.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "SNAPSHOT_CONFIGURATION_INVALID");
+        outcome.Diagnostics.Should().NotContain(diagnostic =>
+            diagnostic.Code == "SNAPSHOT_PLUGIN_SCHEMA_MISSING");
+    }
+
+    [Fact]
     public void Validate_BitWriteMetadataInOcelotArtifact_IsRejected()
     {
         const string ocelot = """

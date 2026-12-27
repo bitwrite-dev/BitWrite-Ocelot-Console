@@ -63,18 +63,20 @@ public sealed class SnapshotValidator : ISnapshotValidator
 
     /// <inheritdoc />
     public SnapshotValidationOutcome Validate(SnapshotAggregate snapshot, OcelotVersion ocelotVersion) =>
-        ValidateCore(snapshot, ocelotVersion, sealing: false);
+        ValidateCore(snapshot, ocelotVersion, sealing: false, capturedGatewaySchemas: null);
 
     /// <inheritdoc />
     public SnapshotValidationOutcome ValidateForSealing(
         SnapshotAggregate snapshot,
-        OcelotVersion ocelotVersion) =>
-        ValidateCore(snapshot, ocelotVersion, sealing: true);
+        OcelotVersion ocelotVersion,
+        IReadOnlyDictionary<string, ConfigurationSchema?>? capturedGatewaySchemas = null) =>
+        ValidateCore(snapshot, ocelotVersion, sealing: true, capturedGatewaySchemas);
 
     private SnapshotValidationOutcome ValidateCore(
         SnapshotAggregate snapshot,
         OcelotVersion ocelotVersion,
-        bool sealing)
+        bool sealing,
+        IReadOnlyDictionary<string, ConfigurationSchema?>? capturedGatewaySchemas)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(ocelotVersion);
@@ -106,7 +108,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
                 // against the fenced Plugin repository immediately before the
                 // Snapshot write. The local configuration catalog is not the
                 // authority for independently packaged Runtime Plugins.
-                ValidateSchemasAndConfiguration(plan, ocelotVersion, diagnostics);
+                ValidateSchemasAndConfiguration(plan, ocelotVersion, diagnostics, capturedGatewaySchemas);
             }
         }
 
@@ -580,7 +582,8 @@ public sealed class SnapshotValidator : ISnapshotValidator
     private void ValidateSchemasAndConfiguration(
         PluginExecutionPlan plan,
         OcelotVersion ocelotVersion,
-        List<SnapshotValidationDiagnostic> diagnostics)
+        List<SnapshotValidationDiagnostic> diagnostics,
+        IReadOnlyDictionary<string, ConfigurationSchema?>? capturedGatewaySchemas)
     {
         foreach (var (entry, scope) in EntriesWithScope(plan))
         {
@@ -601,7 +604,14 @@ public sealed class SnapshotValidator : ISnapshotValidator
             // Configuration catalog contract. They can participate in a plan
             // without a schema only when no configuration is carried. A supplied
             // document still requires a schema and is rejected below.
-            var schema = _catalog.Find(entry.PluginId.Value)?.GetSchema(scope);
+            // A schema captured for a Gateway Plugin is authoritative, including
+            // an explicit null when the exact registered package has no schema.
+            // This prevents a different local/latest package from supplying it.
+            var schema = scope == ConfigurationScope.Gateway &&
+                         capturedGatewaySchemas is not null &&
+                         capturedGatewaySchemas.TryGetValue(entry.PluginId.Value, out var capturedSchema)
+                ? capturedSchema
+                : _catalog.Find(entry.PluginId.Value)?.GetSchema(scope);
             if (schema is null)
             {
                 if (entry.Configuration.Json is not null)
@@ -972,7 +982,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
     {
         foreach (var entry in plan.GatewayPlugins)
         {
-            yield return (entry, ConfigurationScope.Global);
+            yield return (entry, ConfigurationScope.Gateway);
         }
 
         foreach (var entry in plan.ServiceRoutePlans.Values.SelectMany(route => route.Plugins))

@@ -34,6 +34,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
     private readonly IPluginRepository _pluginRepository;
     private readonly IPluginActivationProfileRepository _activationProfileRepository;
     private readonly IConfigurationPluginCatalog _pluginCatalog;
+    private readonly IPluginConfigurationSchemaProvider? _packageSchemas;
     private readonly IEnvironmentContext _environmentContext;
     private readonly IConfigurationRevisionStore _revisionStore;
 
@@ -44,13 +45,15 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         IPluginActivationProfileRepository activationProfileRepository,
         IConfigurationPluginCatalog pluginCatalog,
         IEnvironmentContext environmentContext,
-        IConfigurationRevisionStore revisionStore)
+        IConfigurationRevisionStore revisionStore,
+        IPluginConfigurationSchemaProvider? packageSchemas = null)
     {
         _routeRepository = routeRepository;
         _serviceRepository = serviceRepository;
         _pluginRepository = pluginRepository;
         _activationProfileRepository = activationProfileRepository;
         _pluginCatalog = pluginCatalog;
+        _packageSchemas = packageSchemas;
         _environmentContext = environmentContext;
         _revisionStore = revisionStore;
     }
@@ -90,7 +93,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                             service.Id.Value.ToString(),
                             Array.AsReadOnly(service.PluginBindings.ToArray())))
                         .ToArray()),
-                    Plugins = BuildCapturedPlugins(installedPlugins, activationProfile),
+                    Plugins = await BuildCapturedPluginsAsync(installedPlugins, activationProfile, cancellationToken),
                 };
             }
         }
@@ -98,28 +101,50 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         throw new ConfigurationRevisionChangedException(MaxAttempts);
     }
 
-    private IReadOnlyList<CapturedPlugin> BuildCapturedPlugins(
+    private async Task<IReadOnlyList<CapturedPlugin>> BuildCapturedPluginsAsync(
         IEnumerable<Domain.Aggregates.Plugin.Plugin> registered,
-        PluginActivationProfile activationProfile)
+        PluginActivationProfile activationProfile,
+        CancellationToken cancellationToken)
     {
         var captured = new List<CapturedPlugin>();
 
         foreach (var plugin in registered)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var implementation = _pluginCatalog.Find(plugin.Id.Value);
             var metadata = plugin.Metadata;
+            var group = metadata.Group == Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway
+                ? PluginGroup.Gateway
+                : PluginGroup.ServiceRoute;
+
+            // Package-backed Gateway Plugins own their schema and default inside
+            // the exact immutable package selected by registration. Do not use a
+            // potentially stale local catalog schema for that registration.
+            var gatewaySchema = implementation?.GetSchema(ConfigurationScope.Gateway);
+            if (group == PluginGroup.Gateway &&
+                _packageSchemas is not null &&
+                !string.IsNullOrWhiteSpace(metadata.PackageId) &&
+                !string.IsNullOrWhiteSpace(metadata.PackageDigest))
+            {
+                gatewaySchema = await _packageSchemas.GetSchemaAsync(
+                    plugin.Id.Value,
+                    metadata.PackageId,
+                    metadata.Version,
+                    metadata.PackageDigest,
+                    ConfigurationScope.Gateway,
+                    cancellationToken);
+            }
 
             captured.Add(new CapturedPlugin(
                 PluginId.Create(plugin.Id.Value),
-                metadata.Group == Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway
-                    ? PluginGroup.Gateway
-                    : PluginGroup.ServiceRoute,
+                group,
                 metadata.Version,
                 metadata.PackageDigest,
                 activationProfile.GetGatewayPluginConfiguration(plugin.Id),
                 implementation?.GetSchema(ConfigurationScope.Route),
                 implementation?.GetSchema(ConfigurationScope.Service),
-                implementation?.GetSchema(ConfigurationScope.Gateway),
+                gatewaySchema,
                 metadata.Provides,
                 metadata.Requires));
         }

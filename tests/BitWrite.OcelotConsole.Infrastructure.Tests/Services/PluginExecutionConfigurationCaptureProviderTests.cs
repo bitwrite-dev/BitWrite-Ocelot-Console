@@ -7,6 +7,7 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Infrastructure.Services;
 using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
+using BitWrite.OcelotConsole.Plugin.Configuration;
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -168,13 +169,98 @@ public class PluginExecutionConfigurationCaptureProviderTests
         captured.GatewayConfiguration.Should().Be("""{"limit":5}""");
     }
 
+    [Fact]
+    public async Task Capture_UsesExactRegisteredPackageGatewaySchemaAndDefaultInTheExecutionPlan()
+    {
+        const string pluginIdValue = "plugin-consumers";
+        const string packageId = "BitWrite.OcelotConsole.Plugin.Consumers";
+        const string packageDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const string defaultConfiguration = """{"source":"Header","headerName":"X-Consumer-Id"}""";
+
+        var revision = new Mock<IConfigurationRevisionStore>();
+        revision.Setup(store => store.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(9));
+
+        var pluginId = DomainPluginId.From(pluginIdValue);
+        var metadata = TestPluginRegistration.Metadata(pluginIdValue) with
+        {
+            PackageId = packageId,
+            PackageDigest = packageDigest,
+            Group = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway,
+        };
+        var registered = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin.Register(pluginId, metadata);
+        var plugins = new Mock<IPluginRepository>();
+        plugins.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([registered]);
+
+        var profile = PluginActivationProfile.Create();
+        profile.SetActivation(PluginActivationScope.Gateway, pluginId, PluginActivation.Enabled);
+        profile.SetGatewayPluginOrder([pluginId]);
+
+        var schema = new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Gateway,
+            SchemaVersion = "1.0",
+            JsonSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "source": { "type": "string", "enum": ["Header", "Claim"] },
+                    "headerName": { "type": "string" },
+                    "claimType": { "type": "string" }
+                  },
+                  "required": ["source"],
+                  "additionalProperties": false
+                }
+                """,
+            DefaultConfiguration = defaultConfiguration,
+            ConfigurationRequirement = ConfigurationRequirement.Optional,
+        };
+        var packageSchemas = new Mock<IPluginConfigurationSchemaProvider>();
+        packageSchemas.Setup(provider => provider.GetSchemaAsync(
+                pluginIdValue,
+                packageId,
+                "1.0.0",
+                packageDigest,
+                ConfigurationScope.Gateway,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(schema);
+
+        var capture = await CreateProvider(
+                revision.Object,
+                activationProfile: profile,
+                pluginRepository: plugins.Object,
+                packageSchemas: packageSchemas.Object)
+            .CaptureAsync();
+
+        var capturedPlugin = capture.Plugins.Should().ContainSingle().Subject;
+        capturedPlugin.GatewaySchema.Should().BeSameAs(schema);
+
+        var build = PluginExecutionPlanBuilder.Build(capture);
+        build.IsValid.Should().BeTrue(
+            string.Join("; ", build.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        var entry = build.Plan!.GatewayPlugins.Should().ContainSingle().Subject;
+        entry.PackageVersion.ToString().Should().Be("1.0.0");
+        entry.ContentDigest.Should().Be(packageDigest);
+        entry.Configuration.Json.Should().Be(defaultConfiguration);
+
+        packageSchemas.Verify(provider => provider.GetSchemaAsync(
+            pluginIdValue,
+            packageId,
+            "1.0.0",
+            packageDigest,
+            ConfigurationScope.Gateway,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static PluginExecutionConfigurationCaptureProvider CreateProvider(
         IConfigurationRevisionStore revision,
         IRouteRepository? routes = null,
         IServiceRepository? services = null,
         PluginActivationProfile? activationProfile = null,
         IPluginRepository? pluginRepository = null,
-        IEnvironmentContext? environmentContext = null)
+        IEnvironmentContext? environmentContext = null,
+        IPluginConfigurationSchemaProvider? packageSchemas = null)
     {
         var routeRepository = routes ?? Mock.Of<IRouteRepository>(
             repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<Route>()));
@@ -190,6 +276,7 @@ public class PluginExecutionConfigurationCaptureProviderTests
             Mock.Of<IConfigurationPluginCatalog>(
                 catalog => catalog.Manifests == Array.Empty<BitWrite.OcelotConsole.Plugin.Abstractions.PluginManifest>()),
             environmentContext ?? new FixedEnvironmentContext(EnvironmentName.From("development")),
-            revision);
+            revision,
+            packageSchemas);
     }
 }
