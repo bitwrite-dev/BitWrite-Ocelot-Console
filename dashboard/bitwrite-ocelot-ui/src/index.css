@@ -2426,10 +2426,37 @@ body { background: var(--canvas); color: var(--text-primary); }
   .plugin-config-mode-switch button { flex:1; }
 }
 
-  .registration-configuration-action { margin-inline: 13px; }
-  .registration-configuration-panel { padding-inline: 13px; }
-}
 
+
+
+/* Configuration entry point remains compact on the Registered Plugin card. */
+.registration-configuration-action {
+  margin: 0 15px 9px;
+  padding-top: 9px;
+  border-top: 1px solid #edf1f6;
+}
+.registration-configuration-toggle {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid #dce5ef;
+  border-radius: 7px;
+  background: #f8faff;
+  color: #426a9e;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.registration-configuration-toggle:hover {
+  border-color: #b9cce6;
+  background: #eef4fd;
+  color: #315f9d;
+}
+@media (max-width:520px) {
+  .registration-configuration-action { margin-inline: 13px; }
+}
 
 /* Gateway Plugin configuration reuses the Snapshot side-drawer interaction pattern. */
 .plugin-configuration-drawer-backdrop {
