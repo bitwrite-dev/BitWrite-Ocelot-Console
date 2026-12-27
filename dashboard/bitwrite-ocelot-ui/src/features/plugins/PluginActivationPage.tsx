@@ -272,7 +272,7 @@ export function PluginActivationPage() {
 
       <section className="activation-workspace">
         <div className="activation-section-heading">
-          <div><span className="activation-eyebrow">ENVIRONMENT-WIDE ACTIVATION</span><h2>Gateway Plugin state</h2><p>This is the root activation decision shared by every Gateway Node in the selected Environment.</p></div>
+          <div><span className="activation-eyebrow">ENVIRONMENT-WIDE ACTIVATION</span><h2>Environment-wide Plugin activation</h2><p>Gateway is the root activation scope shared by every Gateway Node in the selected Environment. ServiceRoute Plugins may be overridden at Service and Route.</p></div>
           <span className="activation-revision">REVISION {settings?.revision ?? '—'}</span>
         </div>
 
