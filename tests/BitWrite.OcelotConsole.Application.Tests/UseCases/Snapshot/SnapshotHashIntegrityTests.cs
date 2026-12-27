@@ -271,7 +271,9 @@ public class SnapshotHashIntegrityTests
 
     private static ISnapshotValidator ValidSnapshotValidator() =>
         Mock.Of<ISnapshotValidator>(validator =>
-            validator.ValidateForSealing(It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
-                It.IsAny<OcelotVersion>()) ==
+            validator.ValidateForSealing(
+                It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>?>()) ==
             new SnapshotValidationOutcome(true, Array.Empty<SnapshotValidationDiagnostic>()));
 }
