@@ -61,29 +61,30 @@ public sealed class PluginActivationProfileFencingIntegrationTests : IAsyncLifet
     public async Task LegacyGlobalActivationIsPromotedToGatewayAndNewWritesOmitGlobalBindings()
     {
         var now = DateTimeOffset.UtcNow.ToString("O");
-        var legacyProfile = $$"""
+        var legacyProfile = JsonSerializer.Serialize(new
+        {
+            globalBindings = new[]
             {
-              "globalBindings": [
-                { "pluginId": "plugin-a", "activation": "Enabled" },
-                { "pluginId": "plugin-b", "activation": "Disabled" },
-                { "pluginId": "plugin-c", "activation": "Enabled" },
-                { "pluginId": "plugin-d", "activation": "Disabled" }
-              ],
-              "gatewayBindings": [
-                { "pluginId": "plugin-a", "activation": "Disabled" },
-                { "pluginId": "plugin-b", "activation": "Inherit" },
-                { "pluginId": "plugin-d", "activation": "Enabled" },
-                { "pluginId": "plugin-e", "activation": "Inherit" }
-              ],
-              "gatewayPluginOrder": [],
-              "serviceRoutePluginOrder": [],
-              "isDraft": true,
-              "createdAt": "{{now}}",
-              "updatedAt": "{{now}}",
-              "gatewayPluginConfigurations": {},
-              "revision": 1
-            }
-            """;
+                new { pluginId = "plugin-a", activation = "Enabled" },
+                new { pluginId = "plugin-b", activation = "Disabled" },
+                new { pluginId = "plugin-c", activation = "Enabled" },
+                new { pluginId = "plugin-d", activation = "Disabled" },
+            },
+            gatewayBindings = new[]
+            {
+                new { pluginId = "plugin-a", activation = "Disabled" },
+                new { pluginId = "plugin-b", activation = "Inherit" },
+                new { pluginId = "plugin-d", activation = "Enabled" },
+                new { pluginId = "plugin-e", activation = "Inherit" },
+            },
+            gatewayPluginOrder = Array.Empty<string>(),
+            serviceRoutePluginOrder = Array.Empty<string>(),
+            isDraft = true,
+            createdAt = now,
+            updatedAt = now,
+            gatewayPluginConfigurations = new Dictionary<string, string>(),
+            revision = 1,
+        });
 
         var key = RedisKeyHelper.PluginActivationProfile(_environment);
         await _database.StringSetAsync(key, legacyProfile);
