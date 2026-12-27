@@ -45,7 +45,7 @@ public sealed class RedisPluginReferenceInspectorTests : IAsyncLifetime
             await _redis.GetDatabase().HashSetAsync(key,
             [
                 new HashEntry("IsDraft", isDraft),
-                new HashEntry("PluginBindings", "[{\\"pluginId\\":\\"plugin-a\\"}]")
+                new HashEntry("PluginBindings", "[{\"pluginId\":\"plugin-a\"}]")
             ]);
             var inspector = new RedisPluginReferenceInspector(_redis);
 
@@ -71,7 +71,7 @@ public sealed class RedisPluginReferenceInspectorTests : IAsyncLifetime
         {
             await _redis.GetDatabase().StringSetAsync(
                 key,
-                """{"status":"Published","artifacts":{"manifestJson":"{\\"plugins\\":[{\\"pluginId\\":\\"plugin-a\\"}]}"}}""");
+                """{"status":"Published","artifacts":{"manifestJson":"{\"plugins\":[{\"pluginId\":\"plugin-a\"}]}"}}""");
             var inspector = new RedisPluginReferenceInspector(_redis);
 
             var references = await inspector.InspectAsync(PluginId.From("plugin-a"));
