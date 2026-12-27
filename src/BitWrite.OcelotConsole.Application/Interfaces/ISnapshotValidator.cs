@@ -25,10 +25,12 @@ public sealed record SnapshotValidationOutcome(
 /// </summary>
 /// <remarks>
 /// Validation checks artifact completeness and cross-artifact consistency,
-/// Plugin registration and identity, schemas and effective configuration carried
-/// by the plan, compatibility, Ocelot output and Plugin Lock completeness. It
-/// validates the serialized plan against the PE-04.06 contract; it never
-/// recomputes activation, Configuration precedence, Route mapping, or ordering.
+/// schemas for any carried Plugin configuration, compatibility available from
+/// the configuration catalog, Ocelot output and Plugin Lock completeness. Snapshot
+/// creation separately verifies the exact Plugin registration/version/digest
+/// under Plugin fencing immediately before persistence. This validator checks
+/// the serialized plan against the PE-04.06 contract; it never recomputes
+/// activation, Configuration precedence, Route mapping, or ordering.
 /// </remarks>
 public interface ISnapshotValidator
 {

@@ -102,7 +102,10 @@ public sealed class SnapshotValidator : ISnapshotValidator
             // a new Snapshot is being sealed, never to a persisted one.
             if (sealing)
             {
-                ValidateRegistration(plan, diagnostics);
+                // Registration existence and exact package identity are checked
+                // against the fenced Plugin repository immediately before the
+                // Snapshot write. The local configuration catalog is not the
+                // authority for independently packaged Runtime Plugins.
                 ValidateSchemasAndConfiguration(plan, ocelotVersion, diagnostics);
             }
         }
@@ -574,28 +577,6 @@ public sealed class SnapshotValidator : ISnapshotValidator
         return expected;
     }
 
-    private void ValidateRegistration(
-        PluginExecutionPlan plan,
-        List<SnapshotValidationDiagnostic> diagnostics)
-    {
-        var manifests = _catalog.Manifests
-            .Where(manifest => manifest?.Id is not null)
-            .GroupBy(manifest => manifest.Id!, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-
-        foreach (var entry in AllEntries(plan))
-        {
-            if (!manifests.ContainsKey(entry.PluginId.Value))
-            {
-                Add(
-                    diagnostics,
-                    "SNAPSHOT_PLUGIN_NOT_REGISTERED",
-                    $"Active Plugin '{entry.PluginId.Value}' is not registered in the Control Plane catalog.",
-                    pluginId: entry.PluginId);
-            }
-        }
-    }
-
     private void ValidateSchemasAndConfiguration(
         PluginExecutionPlan plan,
         OcelotVersion ocelotVersion,
@@ -606,12 +587,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
             var manifest = _catalog.Manifests.FirstOrDefault(candidate =>
                 string.Equals(candidate?.Id, entry.PluginId.Value, StringComparison.Ordinal));
 
-            if (manifest is null)
-            {
-                continue; // already reported as not registered
-            }
-
-            if (manifest.Compatibility?.SupportedOcelotVersions is { Count: > 0 } versions &&
+            if (manifest?.Compatibility?.SupportedOcelotVersions is { Count: > 0 } versions &&
                 !versions.Contains(ocelotVersion.ToString(), StringComparer.Ordinal))
             {
                 Add(
@@ -621,14 +597,22 @@ public sealed class SnapshotValidator : ISnapshotValidator
                     pluginId: entry.PluginId);
             }
 
+            // Runtime-only package Plugins need not implement the optional
+            // Configuration catalog contract. They can participate in a plan
+            // without a schema only when no configuration is carried. A supplied
+            // document still requires a schema and is rejected below.
             var schema = _catalog.Find(entry.PluginId.Value)?.GetSchema(scope);
             if (schema is null)
             {
-                Add(
-                    diagnostics,
-                    "SNAPSHOT_PLUGIN_SCHEMA_MISSING",
-                    $"Plugin '{entry.PluginId.Value}' has no configuration schema for scope '{scope}'.",
-                    pluginId: entry.PluginId);
+                if (entry.Configuration.Json is not null)
+                {
+                    Add(
+                        diagnostics,
+                        "SNAPSHOT_PLUGIN_SCHEMA_MISSING",
+                        $"Plugin '{entry.PluginId.Value}' has configuration but no configuration schema for scope '{scope}'.",
+                        pluginId: entry.PluginId);
+                }
+
                 continue;
             }
 
