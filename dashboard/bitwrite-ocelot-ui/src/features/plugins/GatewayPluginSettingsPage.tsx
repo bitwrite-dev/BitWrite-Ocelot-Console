@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, ArrowRight, Braces, ChevronDown, FileJson, PackageCheck, Save, ShieldCheck } from 'lucide-react'
+import { AlertCircle, ArrowRight, Braces, ChevronDown, Code2, FileJson, PackageCheck, Save, ShieldCheck } from 'lucide-react'
 
 import { Link } from 'react-router-dom'
 import { useEnvironment } from '../../app/environment-context'
@@ -72,6 +72,7 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
 }) {
   const pluginId = entry.pluginId || entry.manifest?.id || ''
   const [expanded, setExpanded] = useState(false)
+  const [editorMode, setEditorMode] = useState<'visual' | 'json'>('visual')
   const schemaQuery = useQuery({
     queryKey: ['plugin-configuration-schema', pluginId, 'Gateway'],
     queryFn: ({ signal }) => getPluginConfigurationSchema(pluginId, 'Gateway', signal),
@@ -139,6 +140,23 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
       if (property.enum && !property.enum.includes(current as string | number | boolean)) errors[key] = 'Choose one of the declared values.'
     }
     return errors
+  }
+
+  function changeEditorMode(next: 'visual' | 'json') {
+    if (next === 'visual' && editorMode === 'json') {
+      try {
+        const parsed: unknown = JSON.parse(json)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          setMessage('Plugin configuration must be a JSON object before switching to Visual editor.')
+          return
+        }
+      } catch {
+        setMessage('Fix JSON syntax before switching to Visual editor.')
+        return
+      }
+    }
+    setEditorMode(next)
+    setMessage(null)
   }
 
   function submit() {
@@ -210,7 +228,38 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
               </div>
               <p className="plugin-config-source">{source}</p>
 
-              {useForm ? (
+              {useForm && (
+                <div className="plugin-config-modebar" role="group" aria-label="Configuration editing mode">
+                  <span className="plugin-config-mode-label">EDITING MODE</span>
+                  <div className="plugin-config-mode-switch">
+                    <button
+                      type="button"
+                      className={editorMode === 'visual' ? 'is-active' : ''}
+                      aria-pressed={editorMode === 'visual'}
+                      onClick={() => changeEditorMode('visual')}
+                    >
+                      <Braces size={14} /> Visual editor
+                    </button>
+                    <button
+                      type="button"
+                      className={editorMode === 'json' ? 'is-active' : ''}
+                      aria-pressed={editorMode === 'json'}
+                      onClick={() => changeEditorMode('json')}
+                    >
+                      <Code2 size={14} /> JSON editor
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!useForm && (
+                <div className="plugin-config-json-note">
+                  <FileJson size={15} />
+                  <span>This schema contains fields that cannot be represented safely by the Visual editor. Use the complete JSON editor to preserve the full configuration.</span>
+                </div>
+              )}
+
+              {useForm && editorMode === 'visual' ? (
                 <div className="plugin-config-fields">
                   {Object.entries(parsedSchema!.properties || {}).filter(([key]) => {
                     const rules = (parsedSchema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
@@ -266,17 +315,32 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
                   })}
                 </div>
               ) : (
-                <div className="settings-field settings-field--wide">
-                  <label htmlFor={'plugin-json-' + pluginId}>Advanced JSON configuration</label>
-                  <textarea id={'plugin-json-' + pluginId} rows={10} spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} />
-                  <small>This schema contains constructs not supported by the generated form. The complete JSON editor is used to avoid dropping or misrepresenting fields.</small>
+                <div className="plugin-config-json-editor route-editor-code-preview">
+                  <div className="route-editor-code-header">
+                    <span>EDIT CONFIGURATION JSON</span>
+                    <span>{pluginId}.json</span>
+                  </div>
+                  <textarea
+                    id={'plugin-json-' + pluginId}
+                    className="plugin-config-json-input"
+                    aria-label={'JSON configuration for ' + (entry.manifest?.name || pluginId)}
+                    rows={12}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    value={json}
+                    onChange={event => {
+                      setJson(event.target.value)
+                      setMessage(null)
+                      setFieldErrors({})
+                    }}
+                  />
+                  <div className="plugin-config-json-footer">
+                    <span>Changes are validated against the Plugin schema when saved.</span>
+                    <span>{json.trim() ? 'JSON editor' : 'Empty configuration'}</span>
+                  </div>
                 </div>
               )}
-
-              <details className="plugin-config-raw">
-                <summary><FileJson size={14} /> Edit raw JSON</summary>
-                <textarea rows={9} spellCheck={false} value={json} onChange={event => { setJson(event.target.value); setMessage(null) }} />
-              </details>
 
               <div className="settings-savebar">
                 <span>{message || (save.error instanceof Error ? save.error.message : 'Saving updates desired configuration only; it does not immediately change Gateway Runtime state.')}</span>
