@@ -158,3 +158,58 @@ export function getPluginReferences(pluginId: string, signal?: AbortSignal) {
     { signal },
   )
 }
+
+
+export interface PluginConfigurationSchema {
+  pluginId: string
+  scope: 'Gateway' | 'Service' | 'Route'
+  schemaVersion: string | null
+  jsonSchema: string
+  defaultConfiguration: string | null
+  configurationRequirement: string
+  isValid: boolean
+  diagnostics: PluginDiagnostic[]
+}
+
+export interface PluginSettings {
+  revision: number
+  globalActivation: { pluginId: string; activation: string }[]
+  gatewayActivation: { pluginId: string; activation: string }[]
+  gatewayConfiguration: { pluginId: string; configuration: string }[]
+  gatewayPluginOrder: string[]
+  serviceRoutePluginOrder: string[]
+  isDraft: boolean
+  updatedAt: string
+}
+
+export function getPluginConfigurationSchema(
+  pluginId: string,
+  scope: PluginConfigurationSchema['scope'],
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({ scope })
+  return apiRequest<PluginConfigurationSchema>(
+    `/api/v1/plugin-settings/configuration-schema/${encodeURIComponent(pluginId)}?${query.toString()}`,
+    { signal, environmentScoped: true },
+  )
+}
+
+export function getPluginSettings(signal?: AbortSignal) {
+  return apiRequest<PluginSettings>('/api/v1/plugin-settings', { signal, environmentScoped: true })
+}
+
+export function saveGatewayPluginConfiguration(
+  pluginId: string,
+  configuration: unknown,
+  revision: number,
+) {
+  return apiRequest<PluginSettings>(
+    `/api/v1/plugin-settings/configuration/gateway/${encodeURIComponent(pluginId)}`,
+    {
+      method: 'PUT',
+      environmentScoped: true,
+      headers: { 'If-Match': `"rev-${revision}"` },
+      body: JSON.stringify({ configuration }),
+    },
+  )
+}
