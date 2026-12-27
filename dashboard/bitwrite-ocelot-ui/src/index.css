@@ -2716,3 +2716,59 @@ body { background: var(--canvas); color: var(--text-primary); }
   .plugin-config-mode-switch { width:100%; }
   .plugin-config-mode-switch button { flex:1; }
 }
+
+/* Inline Gateway Plugin configuration within its registered identity card */
+.registration-configuration-action {
+  margin: 0 15px 9px;
+  padding-top: 9px;
+  border-top: 1px solid #edf1f6;
+}
+.registration-configuration-toggle {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid #dce5ef;
+  border-radius: 7px;
+  background: #f8faff;
+  color: #426a9e;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.registration-configuration-toggle:hover,
+.registration-configuration-toggle.is-active {
+  border-color: #b9cce6;
+  background: #eef4fd;
+  color: #315f9d;
+}
+.registration-configuration-toggle > span {
+  margin-left: 4px;
+  color: #8797aa;
+  font-size: 8px;
+  font-weight: 550;
+}
+.registration-configuration-panel {
+  padding: 0 15px 12px;
+}
+.registration-configuration-panel .plugin-config-editor {
+  margin: 0;
+  border: 1px solid #e3eaf3;
+  border-radius: 9px;
+  background: #fbfcff;
+  box-shadow: none;
+}
+.registration-configuration-panel .plugin-config-editor-body {
+  padding: 12px;
+}
+.registration-configuration-panel .plugin-config-fields {
+  gap: 10px 12px;
+}
+.registration-configuration-panel .settings-savebar {
+  position: static;
+}
+@media (max-width:520px) {
+  .registration-configuration-action { margin-inline: 13px; }
+  .registration-configuration-panel { padding-inline: 13px; }
+}
