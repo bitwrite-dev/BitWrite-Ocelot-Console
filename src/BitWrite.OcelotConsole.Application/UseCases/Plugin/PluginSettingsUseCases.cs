@@ -53,7 +53,6 @@ public sealed record GatewayPluginConfigurationResponse(string PluginId, string 
 
 public sealed record PluginSettingsResponse(
     long Revision,
-    IReadOnlyList<PluginActivationEntryResponse> GlobalActivation,
     IReadOnlyList<PluginActivationEntryResponse> GatewayActivation,
     IReadOnlyList<GatewayPluginConfigurationResponse> GatewayConfiguration,
     IReadOnlyList<string> GatewayPluginOrder,
@@ -78,11 +77,6 @@ public sealed class GetPluginSettingsQueryHandler
     internal static PluginSettingsResponse Map(PluginActivationProfile profile) =>
         new(
             profile.Revision,
-            profile.GlobalBindings
-                .Select(binding => new PluginActivationEntryResponse(
-                    binding.PluginId.Value,
-                    binding.Activation.ToString()))
-                .ToArray(),
             profile.GatewayBindings
                 .Select(binding => new PluginActivationEntryResponse(
                     binding.PluginId.Value,

@@ -26,8 +26,8 @@ public enum PluginActivation
 /// A scope in the approved activation hierarchy.
 /// </summary>
 /// <remarks>
-/// The hierarchy is <c>Global → Gateway → Service → Route</c>. Gateway Plugins
-/// use only <c>Global → Gateway</c>; ServiceRoute Plugins use all four scopes.
+/// The hierarchy is <c>Gateway → Service → Route</c>. Gateway Plugins
+/// use only <c>Gateway</c>; ServiceRoute Plugins use all applicable scopes.
 /// <c>Global</c> here is a BitWrite activation scope, not Ocelot's
 /// <c>GlobalConfiguration</c> contribution target.
 /// </remarks>
@@ -36,17 +36,14 @@ public enum PluginActivationScope
     /// <summary>No scope is selected. This is not a valid scope.</summary>
     Unspecified = 0,
 
-    /// <summary>The BitWrite-wide root activation scope.</summary>
-    Global = 1,
-
-    /// <summary>The single managed Gateway deployment.</summary>
-    Gateway = 2,
+    /// <summary>The Environment-wide root activation scope for the managed Gateway deployment.</summary>
+    Gateway = 1,
 
     /// <summary>A Service.</summary>
-    Service = 3,
+    Service = 2,
 
     /// <summary>A Route.</summary>
-    Route = 4,
+    Route = 3,
 }
 
 /// <summary>

@@ -131,7 +131,6 @@ public class RedisPluginActivationProfileRepository :
         }
 
         return PluginActivationProfile.Reconstitute(
-            ToBindings(document.GlobalBindings),
             ToBindings(document.GatewayBindings),
             ToPluginIds(document.GatewayPluginOrder),
             ToPluginIds(document.ServiceRoutePluginOrder),
@@ -341,9 +340,6 @@ public class RedisPluginActivationProfileRepository :
     private static ActivationProfileDocument ToDocument(PluginActivationProfile profile)
     {
         return new ActivationProfileDocument(
-            profile.GlobalBindings
-                .Select(binding => new ActivationBindingDocument(binding.PluginId.Value, binding.Activation.ToString()))
-                .ToList(),
             profile.GatewayBindings
                 .Select(binding => new ActivationBindingDocument(binding.PluginId.Value, binding.Activation.ToString()))
                 .ToList(),
@@ -376,7 +372,6 @@ public class RedisPluginActivationProfileRepository :
     private sealed record ActivationBindingDocument(string? PluginId, string? Activation);
 
     private sealed record ActivationProfileDocument(
-        List<ActivationBindingDocument>? GlobalBindings,
         List<ActivationBindingDocument>? GatewayBindings,
         List<string>? GatewayPluginOrder,
         List<string>? ServiceRoutePluginOrder,

@@ -9,11 +9,11 @@ namespace BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This singleton holds the <c>Global</c> and <c>Gateway</c> activation
+/// This Environment-scoped singleton holds root <c>Gateway</c> activation
 /// bindings and the two independent administrator order lists. Service and
-/// Route activation bindings live on their own aggregates. It is deliberately
-/// not part of <c>GlobalConfiguration</c>: <c>Global</c> is an activation
-/// scope, while <c>GlobalConfiguration</c> is an Ocelot contribution target.
+/// Route activation bindings live on their own aggregates. Gateway is the
+/// root of the Plugin activation hierarchy; it is not an individual Gateway
+/// Node identity and is unrelated to Ocelot's <c>GlobalConfiguration</c>.
 /// </para>
 /// <para>
 /// The Gateway Plugin order and the one shared ServiceRoute Plugin order are
@@ -24,16 +24,10 @@ namespace BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 /// </remarks>
 public class PluginActivationProfile
 {
-    private readonly List<PluginActivationBinding> _globalBindings = new();
     private readonly List<PluginActivationBinding> _gatewayBindings = new();
     private readonly List<PluginId> _gatewayPluginOrder = new();
     private readonly List<PluginId> _serviceRoutePluginOrder = new();
     private readonly Dictionary<PluginId, string> _gatewayPluginConfigurations = new();
-
-    /// <summary>
-    /// Explicit activation at the Global root scope.
-    /// </summary>
-    public IReadOnlyList<PluginActivationBinding> GlobalBindings => _globalBindings.AsReadOnly();
 
     /// <summary>
     /// Explicit activation at the Gateway scope.
@@ -91,7 +85,6 @@ public class PluginActivationProfile
     /// Restores the profile from storage without raising change state.
     /// </summary>
     public static PluginActivationProfile Reconstitute(
-        IEnumerable<PluginActivationBinding>? globalBindings,
         IEnumerable<PluginActivationBinding>? gatewayBindings,
         IEnumerable<PluginId>? gatewayPluginOrder,
         IEnumerable<PluginId>? serviceRoutePluginOrder,
@@ -108,13 +101,6 @@ public class PluginActivationProfile
             CreatedAt = createdAt,
             UpdatedAt = updatedAt,
         };
-
-        foreach (var binding in globalBindings ?? [])
-        {
-            profile.ValidateBinding(PluginActivationScope.Global, binding);
-            EnsureNoDuplicate(profile._globalBindings, PluginActivationScope.Global, binding);
-            profile._globalBindings.Add(binding);
-        }
 
         foreach (var binding in gatewayBindings ?? [])
         {
@@ -136,7 +122,7 @@ public class PluginActivationProfile
     }
 
     /// <summary>
-    /// Sets the explicit activation state of a Plugin at Global or Gateway scope.
+    /// Sets the root Gateway activation state of a Plugin.
     /// </summary>
     /// <remarks>
     /// Service and Route activation is stored on the Service and Route aggregates.
@@ -248,7 +234,6 @@ public class PluginActivationProfile
 
     private List<PluginActivationBinding> BindingsFor(PluginActivationScope scope) => scope switch
     {
-        PluginActivationScope.Global => _globalBindings,
         PluginActivationScope.Gateway => _gatewayBindings,
         _ => throw new DomainException(
             $"Scope '{scope}' is stored on the Service or Route aggregate, not the activation profile",
@@ -265,10 +250,10 @@ public class PluginActivationProfile
                 $"Activation state '{binding.Activation}' is not supported",
                 "INVALID_ACTIVATION_STATE");
 
-        if (scope == PluginActivationScope.Global && binding.Activation == PluginActivation.Inherit)
+        if (scope == PluginActivationScope.Gateway && binding.Activation == PluginActivation.Inherit)
             throw new DomainException(
-                "Global activation cannot be Inherit: it is the root scope with no parent",
-                "INVALID_GLOBAL_ACTIVATION");
+                "Gateway activation cannot be Inherit: Gateway is the root scope with no parent",
+                "INVALID_GATEWAY_ACTIVATION");
 
     }
 

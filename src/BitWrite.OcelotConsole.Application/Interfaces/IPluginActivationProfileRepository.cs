@@ -6,7 +6,7 @@ namespace BitWrite.OcelotConsole.Application.Interfaces;
 /// Reads and writes the single Plugin activation profile.
 /// </summary>
 /// <remarks>
-/// The profile holds Global and Gateway activation plus the two administrator
+/// The profile holds root Gateway activation plus the two administrator
 /// order lists. Service and Route bindings live on their own aggregates.
 /// </remarks>
 public interface IPluginActivationProfileRepository
