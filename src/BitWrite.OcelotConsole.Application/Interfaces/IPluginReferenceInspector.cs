@@ -6,7 +6,8 @@ public sealed record PluginReferenceInfo(
     string Type,
     string Id,
     string? Environment,
-    string? Location = null);
+    string? Location = null,
+    string? State = null);
 
 public interface IPluginReferenceInspector
 {

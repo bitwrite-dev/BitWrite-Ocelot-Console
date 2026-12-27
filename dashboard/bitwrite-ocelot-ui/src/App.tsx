@@ -15,6 +15,7 @@ import { ServiceDetailPage } from './features/services/ServiceDetailPage'
 import { SnapshotsPage } from './features/snapshots/SnapshotsPage'
 import { CreateSnapshotPage } from './features/snapshots/CreateSnapshotPage'
 import { PublicationsPage } from './features/publications/PublicationsPage'
+import { PluginCatalogPage } from './features/plugins/PluginCatalogPage'
 import { RoutesPage, RouteCreatePage, RouteDetailPage, RouteEditPage } from './features/routes/RoutesPage'
 import { useEnvironment } from './app/environment-context'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
@@ -268,7 +269,8 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
             <Route path="/snapshots" element={<SnapshotsPage />} />
             <Route path="/snapshots/new" element={<CreateSnapshotPage />} />
             <Route path="/publications" element={<PublicationsPage />} />
-            {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration' && path !== '/snapshots' && path !== '/snapshots/new' && path !== '/publications').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
+            <Route path="/plugins/catalog" element={<PluginCatalogPage />} />
+            {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration' && path !== '/snapshots' && path !== '/snapshots/new' && path !== '/publications' && path !== '/plugins/catalog').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
             <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
           </Routes>
         </div>

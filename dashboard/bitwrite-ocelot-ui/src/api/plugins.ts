@@ -1,0 +1,160 @@
+import { apiRequest } from './client'
+
+export interface PluginManifest {
+  manifestVersion?: string | null
+  id?: string | null
+  name?: string | null
+  version?: string | null
+  description?: string | null
+  icon?: string | null
+  publisher?: string | null
+  license?: string | null
+  documentationUrl?: string | null
+  sourceRepository?: string | null
+  packageId?: string | null
+  packageDigest?: string | null
+  compatibility?: {
+    minimumBitWriteVersion?: string | null
+    supportedTargetFrameworks?: string[] | null
+    supportedOcelotVersions?: string[] | null
+  } | null
+  group?: string | number | null
+  provides?: string[] | null
+  requires?: string[] | null
+  dependencies?: Array<{
+    pluginId?: string | null
+    minimumVersion?: string | null
+    isOptional?: boolean
+  }> | null
+  deprecation?: Record<string, unknown> | null
+}
+
+export interface PluginDiagnostic {
+  code: string
+  severity: string
+  stage: string
+  message: string
+  pluginId?: string | null
+  path?: string | null
+}
+
+export interface PluginCatalogEntry {
+  pluginId: string | null
+  manifest: PluginManifest | null
+  discoveryState: string
+  registered: boolean | null
+  diagnostics: PluginDiagnostic[]
+}
+
+export interface PluginCatalogResponse {
+  plugins: PluginCatalogEntry[]
+  totalCount: number
+  page: number
+  pageSize: number
+}
+
+export interface PluginPackageMetadata {
+  packageId: string
+  packageVersion: string
+  pluginId: string
+  pluginName: string
+  group: string | number
+  contentDigest: string
+  packageSize: number
+  importedBy: string
+  importedAt: string
+  manifest: PluginManifest
+  runtime: {
+    schemaVersion: string | null
+    runtimeContractVersion: string | null
+    targetFramework: string | null
+    entryAssembly: string | null
+    entryType: string | null
+  }
+}
+
+export interface PluginCatalogParams {
+  page: number
+  pageSize: number
+  state?: string
+  registered?: boolean
+}
+
+export function getPluginCatalog(
+  { page, pageSize, state, registered }: PluginCatalogParams,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+  if (state) params.set('state', state)
+  if (registered !== undefined) params.set('registered', String(registered))
+  return apiRequest<PluginCatalogResponse>(`/api/v1/plugin-catalog?${params.toString()}`, { signal })
+}
+
+export function getPluginPackages(signal?: AbortSignal) {
+  return apiRequest<PluginPackageMetadata[]>('/api/v1/plugin-packages', { signal })
+}
+
+export function importPluginPackage(file: File) {
+  const form = new FormData()
+  form.append('package', file)
+  return apiRequest<PluginPackageMetadata>('/api/v1/plugin-packages', {
+    method: 'POST',
+    body: form,
+  })
+}
+
+
+export interface PluginRuntimeObservation {
+  gatewayId: string
+  environmentId: string
+  sessionId: string | null
+  reportId: string | null
+  sequence: number | null
+  collectedAtUtc: string | null
+  acceptedAtUtc: string | null
+  observationState: string
+  freshness: string
+  isStale: boolean
+  packagePresence: string
+  runtimeRegistration: string
+  initialization: string
+  compatibility: string
+  health: string
+  active: string
+  activePublicationId: string | null
+  activeSnapshotId: string | null
+  activeRouteKeys: string[]
+  diagnosticCodes: string[]
+}
+
+export interface PluginObservationsResponse {
+  pluginId: string
+  observations: PluginRuntimeObservation[]
+}
+
+export function getPluginObservations(pluginId: string, signal?: AbortSignal) {
+  return apiRequest<PluginObservationsResponse>(
+    `/api/v1/plugin-observations?pluginId=${encodeURIComponent(pluginId)}`,
+    { signal },
+  )
+}
+
+export interface PluginReference {
+  type: string
+  id: string
+  environment: string | null
+  location: string | null
+  state: string | null
+}
+
+export interface PluginReferencesResponse {
+  pluginId: string
+  references: PluginReference[]
+}
+
+export function getPluginReferences(pluginId: string, signal?: AbortSignal) {
+  return apiRequest<PluginReferencesResponse>(
+    `/api/v1/plugin-registrations/${encodeURIComponent(pluginId)}/references`,
+    { signal },
+  )
+}

@@ -766,7 +766,7 @@ Browser execution and local test execution are implementation/verification tasks
 The following are not established by the audited API surface and must not be invented in the UI:
 
 1. Environment list/create/update/delete API.
-2. Plugin package repository, marketplace, upload, download, install, deployment or upgrade API.
+2. Public Plugin marketplace or third-party repository discovery. The current Control Plane API does support importing signed `.nupkg` files into immutable package storage and listing stored package versions. Import is not Gateway installation, Plugin registration, activation, deployment or upgrade; those lifecycle states must remain distinct in the UI.
 3. Schema-driven Plugin configuration form unless the catalog response exposes a usable schema contract.
 4. Request traffic metrics such as requests per second, latency percentiles and HTTP request error rate.
 5. Per-Gateway desired Plugin Activation/configuration or per-Gateway Publication target selection.

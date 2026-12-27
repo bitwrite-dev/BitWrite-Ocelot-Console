@@ -46,11 +46,13 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
                 if (SnapshotReferencesPlugin(key.ToString(), document.ToString(), pluginId.Value))
                 {
                     var parts = key.ToString().Split(':');
+                    var snapshotState = SnapshotState(document.ToString());
                     Add(references, new PluginReferenceInfo(
                         "Snapshot",
                         parts.Length > 3 ? parts[3] : key.ToString(),
                         parts.Length > 2 ? parts[2] : null,
-                        key.ToString()));
+                        key.ToString(),
+                        snapshotState));
                 }
             }
 
@@ -123,11 +125,14 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
                         continue;
 
                     var parts = key.ToString().Split(':');
+                    var isDraftValue = await database.HashGetAsync(key, "IsDraft");
+                    var isDraft = bool.TryParse(isDraftValue.ToString(), out var parsedDraft) && parsedDraft;
                     Add(references, new PluginReferenceInfo(
-                        referenceType,
+                        isDraft ? $"Draft{referenceType}" : referenceType,
                         parts.Length > 3 ? parts[3] : key.ToString(),
                         parts.Length > 2 ? parts[2] : null,
-                        key.ToString()));
+                        key.ToString(),
+                        isDraft ? "Draft" : "Captured"));
                     break;
                 }
             }
@@ -137,6 +142,19 @@ public sealed class RedisPluginReferenceInspector : IPluginReferenceInspector
                     $"Gateway record '{key}' has malformed PluginBindings and cannot be proven free of references.",
                     exception);
             }
+        }
+    }
+
+    private static string SnapshotState(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return ReadString(document.RootElement, "status", "Status") ?? "Unknown";
+        }
+        catch (JsonException)
+        {
+            return "Unknown";
         }
     }
 
