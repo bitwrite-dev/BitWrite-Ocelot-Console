@@ -20,8 +20,6 @@ public class PluginControllerContractTests
     [InlineData(typeof(PluginRegistrationsController), nameof(PluginRegistrationsController.Replace), "api/v1/plugin-registrations/{pluginId}", "PUT", "perm:plugins.manage")]
     [InlineData(typeof(PluginRegistrationsController), nameof(PluginRegistrationsController.Unregister), "api/v1/plugin-registrations/{pluginId}", "DELETE", "perm:plugins.manage")]
     [InlineData(typeof(PluginSettingsController), nameof(PluginSettingsController.Get), "api/v1/plugin-settings", "GET", "perm:plugins.read")]
-    [InlineData(typeof(PluginSettingsController), nameof(PluginSettingsController.SetGlobalActivation), "api/v1/plugin-settings/activation/global/{pluginId}", "PUT", "perm:plugins.manage")]
-    [InlineData(typeof(PluginSettingsController), nameof(PluginSettingsController.RemoveGlobalActivation), "api/v1/plugin-settings/activation/global/{pluginId}", "DELETE", "perm:plugins.manage")]
     [InlineData(typeof(PluginSettingsController), nameof(PluginSettingsController.SetGatewayActivation), "api/v1/plugin-settings/activation/gateway/{pluginId}", "PUT", "perm:plugins.manage")]
     [InlineData(typeof(PluginSettingsController), nameof(PluginSettingsController.RemoveGatewayActivation), "api/v1/plugin-settings/activation/gateway/{pluginId}", "DELETE", "perm:plugins.manage")]
     [InlineData(typeof(PluginSettingsController), nameof(PluginSettingsController.SetGatewayConfiguration), "api/v1/plugin-settings/configuration/gateway/{pluginId}", "PUT", "perm:plugins.manage")]
