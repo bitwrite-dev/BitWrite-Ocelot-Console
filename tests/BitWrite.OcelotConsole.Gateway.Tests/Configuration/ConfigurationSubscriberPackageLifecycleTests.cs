@@ -38,6 +38,58 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
     private const string MiddlewareHeader = "X-BitWrite-Release-Lifecycle-Sample";
 
     [Fact]
+    public async Task RollbackToHistoricalPublication_RetrievesAndActivatesItsExactPluginPackage()
+    {
+        using var publisher = CreatePublisherCertificate();
+        var publisherFingerprint = Fingerprint(publisher);
+        var historicalPackageVersion = "1.0.0-preview.1";
+        var currentPackageVersion = "1.0.0-preview.2";
+        var historicalPackageBytes = await CreateSignedPackageAsync(publisher, historicalPackageVersion);
+        var currentPackageBytes = await CreateSignedPackageAsync(publisher, currentPackageVersion);
+        var historicalDigest = Convert.ToHexString(SHA256.HashData(historicalPackageBytes)).ToLowerInvariant();
+        var currentDigest = Convert.ToHexString(SHA256.HashData(currentPackageBytes)).ToLowerInvariant();
+        var historicalPublicationId = Guid.NewGuid().ToString();
+        var currentPublicationId = Guid.NewGuid().ToString();
+        var historicalSnapshotId = Guid.NewGuid().ToString();
+        var currentSnapshotId = Guid.NewGuid().ToString();
+        const string ocelotJson = """{"globalConfiguration":{"baseUrl":"http://orders:5000","requestIdKey":"X-Request-Id"},"routes":[]}""";
+
+        await using var node = await GatewayNodeHarness.StartAsync(
+            "gateway-node-rollback",
+            "33333333-3333-3333-3333-333333333333",
+            currentPackageBytes,
+            publisherFingerprint,
+            CreateSnapshotDocument(ocelotJson, currentDigest, currentSnapshotId, currentPackageVersion),
+            currentPublicationId,
+            currentSnapshotId,
+            "3",
+            historicalPublicationId,
+            historicalSnapshotId,
+            CreateSnapshotDocument(ocelotJson, historicalDigest, historicalSnapshotId, historicalPackageVersion),
+            "2",
+            historicalPackageBytes,
+            historicalDigest);
+
+        node.ActiveExecution.Release.PublicationId.Should().Be(currentPublicationId);
+        node.ActiveExecution.Runtime!.Packages.Single().Manifest.Version.Should().Be(currentPackageVersion);
+        node.ActiveExecution.Runtime.Packages.Single().ContentDigest.Should().Be(currentDigest.ToUpperInvariant());
+
+        await node.RollbackToAsync(historicalPublicationId);
+
+        node.ActiveExecution.Release.PublicationId.Should().Be(historicalPublicationId);
+        node.ActiveExecution.Release.SnapshotId.Should().Be(historicalSnapshotId);
+        node.ActiveExecution.Runtime!.Packages.Should().ContainSingle();
+        node.ActiveExecution.Runtime.Packages.Single().Manifest.Version.Should().Be(historicalPackageVersion);
+        node.ActiveExecution.Runtime.Packages.Single().ContentDigest.Should().Be(historicalDigest.ToUpperInvariant());
+        node.ControlPlane.Downloads.Should().Contain(download =>
+            download.PackageVersion == historicalPackageVersion &&
+            download.Digest == historicalDigest &&
+            download.GatewayId == node.GatewayId);
+        node.Gate.IsOpen.Should().BeTrue();
+        (await ExecutePluginMiddlewareAsync(node.ActiveExecution)).Should().Be("active");
+    }
+
+    [Fact]
     public async Task PublishedSnapshot_ActivatesTheSameVerifiedPackageThroughBothGatewaySubscribers()
     {
         using var publisher = CreatePublisherCertificate();
@@ -121,7 +173,8 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
     private static string CreateSnapshotDocument(
         string ocelotJson,
         string contentDigest,
-        string snapshotId)
+        string snapshotId,
+        string packageVersion = PackageVersion)
     {
         var extensionsJson = JsonSerializer.Serialize(new
         {
@@ -136,7 +189,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                     new
                     {
                         pluginId = PluginIdValue,
-                        packageVersion = PackageVersion,
+                        packageVersion,
                         contentDigest,
                         configuration = (object?)null,
                     },
@@ -200,7 +253,9 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
     private static string Digest(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
-    private static async Task<byte[]> CreateSignedPackageAsync(X509Certificate2 certificate)
+    private static async Task<byte[]> CreateSignedPackageAsync(
+        X509Certificate2 certificate,
+        string packageVersion = PackageVersion)
     {
         var assemblyPath = Assembly.GetExecutingAssembly().Location;
         var assemblyName = Path.GetFileName(assemblyPath);
@@ -229,13 +284,15 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                 <package>
                   <metadata>
                     <id>{PackageId}</id>
-                    <version>{PackageVersion}</version>
+                    <version>{packageVersion}</version>
                     <authors>BitWrite Tests</authors>
                     <description>Gateway subscriber package lifecycle integration test</description>
                   </metadata>
                 </package>
                 """);
-            WriteEntry(archive, "bitwrite/manifest.json", JsonSerializer.Serialize(manifest, JsonOptions()));
+            var manifestJson = JsonSerializer.Serialize(manifest, JsonOptions())
+                .Replace("\"version\":\"1.0.0-preview.1\"", $"\"version\":\"{packageVersion}\"", StringComparison.Ordinal);
+            WriteEntry(archive, "bitwrite/manifest.json", manifestJson);
             WriteEntry(archive, "bitwrite/runtime.json", JsonSerializer.Serialize(runtime, JsonOptions()));
 
             var depsEntry = archive.CreateEntry($"lib/net10.0/{Path.GetFileNameWithoutExtension(assemblyName)}.deps.json");
@@ -314,6 +371,8 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         private readonly RuntimePluginReleaseRuntime _runtime;
         private readonly string _cacheRoot;
         private readonly string _directory;
+        private readonly ConfigurationSubscriber _subscriber;
+        private readonly Action<string> _selectCurrentPublication;
 
         private GatewayNodeHarness(
             string nodeName,
@@ -325,7 +384,9 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             ControlPlaneClientStub controlPlane,
             string configurationPath,
             string cacheRoot,
-            string directory)
+            string directory,
+            ConfigurationSubscriber subscriber,
+            Action<string> selectCurrentPublication)
         {
             NodeName = nodeName;
             GatewayId = gatewayId;
@@ -337,6 +398,8 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             ConfigurationPath = configurationPath;
             _cacheRoot = cacheRoot;
             _directory = directory;
+            _subscriber = subscriber;
+            _selectCurrentPublication = selectCurrentPublication;
         }
 
         public string NodeName { get; }
@@ -354,6 +417,14 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         public ActiveReleaseExecution ActiveExecution =>
             Releases.Current ?? throw new InvalidOperationException($"{GatewayId} did not activate its Release.");
 
+        public async Task RollbackToAsync(string publicationId)
+        {
+            _selectCurrentPublication(publicationId);
+            await _subscriber.HandleAsync(
+                JsonSerializer.Serialize(new { Environment = "Production", PublicationId = publicationId }),
+                CancellationToken.None);
+        }
+
         public static async Task<GatewayNodeHarness> StartAsync(
             string nodeName,
             string gatewayId,
@@ -361,7 +432,14 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             string publisherFingerprint,
             string snapshotDocument,
             string publicationId,
-            string snapshotId)
+            string snapshotId,
+            string snapshotVersion = "2",
+            string? historicalPublicationId = null,
+            string? historicalSnapshotId = null,
+            string? historicalSnapshotDocument = null,
+            string? historicalSnapshotVersion = null,
+            byte[]? historicalPackageBytes = null,
+            string? historicalPackageDigest = null)
         {
             var directory = Directory.CreateTempSubdirectory("plugin-release-subscriber-").FullName;
             var cacheRoot = Path.Combine(Path.GetTempPath(), $"plugin-release-subscriber-cache-{Guid.NewGuid():N}");
@@ -371,7 +449,7 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             database.Setup(item => item.StringGetAsync(
                     environment.RuntimeCurrentKey(),
                     It.IsAny<CommandFlags>()))
-                .ReturnsAsync((RedisValue)publicationId);
+                .Returns(() => Task.FromResult((RedisValue)selectedPublicationId));
             database.Setup(item => item.KeyPersistAsync(
                     environment.RuntimeCurrentKey(),
                     It.IsAny<CommandFlags>()))
@@ -384,12 +462,33 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                     new HashEntry("Id", publicationId),
                     new HashEntry("Environment", environment.KeySegment),
                     new HashEntry("SnapshotId", snapshotId),
-                    new HashEntry("SnapshotVersion", "2"),
+                    new HashEntry("SnapshotVersion", snapshotVersion),
                 ]);
             database.Setup(item => item.StringGetAsync(
-                    environment.SnapshotKey("2"),
+                    environment.SnapshotKey(snapshotVersion),
                     It.IsAny<CommandFlags>()))
                 .ReturnsAsync((RedisValue)snapshotDocument);
+
+            if (historicalPublicationId is not null &&
+                historicalSnapshotId is not null &&
+                historicalSnapshotDocument is not null &&
+                historicalSnapshotVersion is not null)
+            {
+                database.Setup(item => item.HashGetAllAsync(
+                        environment.PublicationKey(historicalPublicationId),
+                        It.IsAny<CommandFlags>()))
+                    .ReturnsAsync(
+                    [
+                        new HashEntry("Id", historicalPublicationId),
+                        new HashEntry("Environment", environment.KeySegment),
+                        new HashEntry("SnapshotId", historicalSnapshotId),
+                        new HashEntry("SnapshotVersion", historicalSnapshotVersion),
+                    ]);
+                database.Setup(item => item.StringGetAsync(
+                        environment.SnapshotKey(historicalSnapshotVersion),
+                        It.IsAny<CommandFlags>()))
+                    .ReturnsAsync((RedisValue)historicalSnapshotDocument);
+            }
             database.Setup(item => item.StringGetAsync(
                     $"ocelot:gateway:registration:{environment.KeySegment}:{nodeName}",
                     It.IsAny<CommandFlags>()))
@@ -407,10 +506,20 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
             multiplexer.Setup(item => item.GetSubscriber(It.IsAny<object>()))
                 .Returns(Mock.Of<ISubscriber>());
 
+            var selectedPublicationId = publicationId;
             var session = new GatewaySessionCredentials($"session-{gatewayId}", 1001, 1);
             var sessionLease = new GatewaySessionLease();
             sessionLease.Update(session);
-            var controlPlane = new ControlPlaneClientStub(packageBytes, publisherFingerprint);
+            var packageBytesByDigest = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Convert.ToHexString(SHA256.HashData(packageBytes)).ToLowerInvariant()] = packageBytes,
+            };
+            if (historicalPackageBytes is not null && historicalPackageDigest is not null)
+            {
+                packageBytesByDigest[historicalPackageDigest] = historicalPackageBytes;
+            }
+
+            var controlPlane = new ControlPlaneClientStub(packageBytesByDigest, publisherFingerprint);
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddSingleton(new GatewayIdentity(gatewayId, "Production", "1.0.0", "20.0.0"));
@@ -469,7 +578,9 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
                 controlPlane,
                 writer.ConfigPath,
                 cacheRoot,
-                directory);
+                directory,
+                subscriber,
+                publicationId => selectedPublicationId = publicationId);
         }
 
         public async ValueTask DisposeAsync()
@@ -489,12 +600,16 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         }
     }
 
-    private sealed class ControlPlaneClientStub(byte[] packageBytes, string publisherFingerprint)
+    private sealed class ControlPlaneClientStub(
+        IReadOnlyDictionary<string, byte[]> packageBytesByDigest,
+        string publisherFingerprint)
         : IControlPlaneClient
     {
         public (string PluginId, string PackageVersion, string Digest)? LastDownload { get; private set; }
 
         public string? LastGatewayId { get; private set; }
+
+        public List<(string GatewayId, string PluginId, string PackageVersion, string Digest)> Downloads { get; } = [];
 
         public Task<string> RegisterAsync(
             string nodeName,
@@ -527,6 +642,12 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
         {
             LastGatewayId = gatewayId;
             LastDownload = (pluginId, packageVersion, contentDigest);
+            Downloads.Add((gatewayId, pluginId, packageVersion, contentDigest));
+            if (!packageBytesByDigest.TryGetValue(contentDigest, out var packageBytes))
+            {
+                throw new InvalidOperationException($"No test package is registered for digest '{contentDigest}'.");
+            }
+
             return Task.FromResult(packageBytes);
         }
 
