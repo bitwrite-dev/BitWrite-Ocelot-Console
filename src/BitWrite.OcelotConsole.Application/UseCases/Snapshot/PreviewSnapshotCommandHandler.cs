@@ -1,11 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
-using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Application.UseCases.Route;
 using BitWrite.OcelotConsole.Domain.Aggregates.GlobalConfiguration;
-using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
-using BitWrite.OcelotConsole.Plugin.Abstractions;
-using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
-using PluginGroup = BitWrite.OcelotConsole.Plugin.Abstractions.PluginGroup;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -50,8 +45,6 @@ public class PreviewSnapshotCommandHandler
     private readonly ISystemSettingsRepository _systemSettings;
     private readonly ISnapshotVersionAllocator _versionAllocator;
     private readonly IPluginRepository _pluginRepository;
-    private readonly IPluginExecutionConfigurationCaptureProvider _captureProvider;
-    private readonly ISnapshotValidator _snapshotValidator;
 
     public PreviewSnapshotCommandHandler(
         IGlobalConfigurationRepository globalConfigRepository,
@@ -64,9 +57,7 @@ public class PreviewSnapshotCommandHandler
         ISnapshotIntegrityVerifier integrityVerifier,
         ISystemSettingsRepository systemSettings,
         ISnapshotVersionAllocator versionAllocator,
-        IPluginRepository pluginRepository,
-        IPluginExecutionConfigurationCaptureProvider captureProvider,
-        ISnapshotValidator snapshotValidator)
+        IPluginRepository pluginRepository)
     {
         _globalConfigRepository = globalConfigRepository;
         _routeRepository = routeRepository;
@@ -79,13 +70,10 @@ public class PreviewSnapshotCommandHandler
         _systemSettings = systemSettings;
         _versionAllocator = versionAllocator;
         _pluginRepository = pluginRepository;
-        _captureProvider = captureProvider;
-        _snapshotValidator = snapshotValidator;
     }
 
     public async Task<PreviewSnapshotResponse> HandleAsync(
-        CancellationToken cancellationToken = default,
-        string initiatedBy = "dashboard")
+        CancellationToken cancellationToken = default)
     {
         var globalConfig = await _globalConfigRepository.GetAsync(cancellationToken);
         var routes = await _routeRepository.GetAllAsync(cancellationToken);
@@ -102,7 +90,6 @@ public class PreviewSnapshotCommandHandler
         OcelotConfiguration? ocelotConfig = null;
         string? content = null;
         string? hash = null;
-        ConfigurationHash? computedHash = null;
 
         try
         {
@@ -126,8 +113,7 @@ public class PreviewSnapshotCommandHandler
             // the hash shown here is the hash the snapshot would carry. Hashing the
             // object instead would produce a different text and never match.
             content = _canonicalizer.CanonicalizeJson(ocelotConfig);
-            computedHash = _integrityVerifier.ComputeHash(content);
-            hash = computedHash.Value;
+            hash = _integrityVerifier.ComputeHash(content);
         }
         catch (Exception ex)
         {
@@ -146,82 +132,20 @@ public class PreviewSnapshotCommandHandler
 
         results.Add(ValidateNotEmpty(routes));
 
-        // Not consumed: a preview does not allocate. The next number is reported
-        // as what the snapshot would take, which is the number a rollback names,
-        // so it must not be spent on a preview that gets abandoned.
-        var nextVersion = _versionAllocator.CurrentVersion.Value + 1;
-        var actor = string.IsNullOrWhiteSpace(initiatedBy) ? "dashboard" : initiatedBy.Trim();
-        SnapshotArtifactSet? artifacts = null;
-
-        // Preview uses the same activation/binding capture and artifact factory
-        // as Snapshot creation, so the three tabs show the release that sealing
-        // would produce rather than a UI-generated approximation.
-        if (content is not null && computedHash is not null && ocelotVersion is not null)
-        {
-            try
-            {
-                var capture = await _captureProvider.CaptureAsync(cancellationToken);
-                var planResult = PluginExecutionPlanBuilder.Build(capture);
-                if (!planResult.IsValid || planResult.Plan is null)
-                {
-                    var details = string.Join("; ", planResult.Diagnostics.Select(
-                        diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
-                    results.Add(new ValidationResult("PluginExecutionPlan", false, details));
-                }
-                else
-                {
-                    artifacts = SnapshotArtifactFactory.Create(
-                        content,
-                        planResult.Plan,
-                        new SnapshotManifestContext(capture.SourceRevision, actor, CreatedAt: null));
-                    var snapshotForValidation = DomainSnapshot.Create(
-                        content,
-                        computedHash,
-                        SnapshotVersion.From(nextVersion),
-                        actor,
-                        artifacts: artifacts);
-                    var capturedGatewayPlugins = capture.Plugins
-                        .Where(plugin => plugin.Group == PluginGroup.Gateway)
-                        .ToDictionary(
-                            plugin => plugin.PluginId.Value,
-                            plugin => new CapturedGatewayPluginValidationMetadata(
-                                plugin.GatewaySchema,
-                                plugin.SupportedOcelotVersions),
-                            StringComparer.Ordinal);
-                    var pluginValidation = _snapshotValidator.ValidateForSealing(
-                        snapshotForValidation,
-                        ocelotVersion,
-                        capturedGatewayPlugins);
-                    if (!pluginValidation.IsValid)
-                    {
-                        var details = string.Join("; ", pluginValidation.Diagnostics.Select(
-                            diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
-                        results.Add(new ValidationResult("PluginSnapshot", false, details));
-                    }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                artifacts = null;
-                results.Add(new ValidationResult(
-                    "PluginComposition",
-                    false,
-                    $"The Plugin execution plan or Snapshot artifacts could not be resolved: {ex.Message}"));
-            }
-        }
-
-        // Composition is read from the resolved artifacts. The manifest is the
-        // authority for Plugin versions and contains only entries in the plan.
+        // The composition is read out of the content that was actually built,
+        // rather than counted from the aggregates, so the numbers on the preview
+        // are the numbers the artifact carries.
         var composition = content is null
             ? new SnapshotCompositionSummary(0, 0, Array.Empty<string>())
             : new SnapshotCompositionSummary(
                 SnapshotComposition.RouteCount(content) ?? 0,
                 SnapshotComposition.ServiceCount(content) ?? 0,
-                SnapshotComposition.PluginVersions(artifacts));
+                SnapshotComposition.PluginVersions(artifacts: null));
+
+        // Not consumed: a preview does not allocate. The next number is reported
+        // as what the snapshot would take, which is the number a rollback names,
+        // so it must not be spent on a preview that gets abandoned.
+        var nextVersion = _versionAllocator.CurrentVersion.Value + 1;
 
         // Only the rules that block. The empty-state warning is shown on the page
         // without gating the step, because clearing a gateway is a legitimate
@@ -238,8 +162,7 @@ public class PreviewSnapshotCommandHandler
             // the create page surfaced, and it happened after every rule had run —
             // so a preview that reported everything else could not be shown at all.
             ocelotVersion?.ToString() ?? "not chosen",
-            nextVersion,
-            artifacts);
+            nextVersion);
     }
 
     private IEnumerable<ValidationResult> ValidateRouteConflicts(IReadOnlyList<DomainRoute> routes)
