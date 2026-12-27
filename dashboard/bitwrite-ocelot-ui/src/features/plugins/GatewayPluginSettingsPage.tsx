@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, ArrowRight, Braces, ChevronDown, Code2, FileJson, PackageCheck, Save, ShieldCheck } from 'lucide-react'
 
 import { Link } from 'react-router-dom'
+import { OcelotJsonEditor } from '../../components/OcelotJsonPreview'
 import { useEnvironment } from '../../app/environment-context'
 import {
   getPluginCatalog, getPluginConfigurationSchema, getPluginSettings, saveGatewayPluginConfiguration,
@@ -315,31 +316,17 @@ function PluginConfigurationEditor({ entry, configuration, revision, onSaved }: 
                   })}
                 </div>
               ) : (
-                <div className="plugin-config-json-editor route-editor-code-preview">
-                  <div className="route-editor-code-header">
-                    <span>EDIT CONFIGURATION JSON</span>
-                    <span>{pluginId}.json</span>
-                  </div>
-                  <textarea
-                    id={'plugin-json-' + pluginId}
-                    className="plugin-config-json-input"
-                    aria-label={'JSON configuration for ' + (entry.manifest?.name || pluginId)}
-                    rows={12}
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    value={json}
-                    onChange={event => {
-                      setJson(event.target.value)
-                      setMessage(null)
-                      setFieldErrors({})
-                    }}
-                  />
-                  <div className="plugin-config-json-footer">
-                    <span>Changes are validated against the Plugin schema when saved.</span>
-                    <span>{json.trim() ? 'JSON editor' : 'Empty configuration'}</span>
-                  </div>
-                </div>
+                <OcelotJsonEditor
+                  value={json}
+                  onChange={next => {
+                    setJson(next)
+                    setMessage(null)
+                    setFieldErrors({})
+                  }}
+                  title={pluginId + '.json'}
+                  label="PLUGIN CONFIGURATION"
+                  ariaLabel={'JSON configuration for ' + (entry.manifest?.name || pluginId)}
+                />
               )}
 
               <div className="settings-savebar">
