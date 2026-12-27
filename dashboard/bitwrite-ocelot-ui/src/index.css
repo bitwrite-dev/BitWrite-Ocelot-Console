@@ -2315,7 +2315,8 @@ body { background: var(--canvas); color: var(--text-primary); }
   font-size:9px;
   font-weight:650;
 }
-.gateway-plugin-settings-list { display:grid; gap:8px; }
+.gateway-plugin-settings-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:8px; }
+.gateway-plugin-settings-list .settings-section.is-expanded { grid-column:1 / -1; }
 .gateway-plugin-settings-list .settings-section {
   margin:0;
   border-radius:10px;
@@ -2557,6 +2558,8 @@ body { background: var(--canvas); color: var(--text-primary); }
   font-size:9px;
 }
 @media (max-width:760px) {
+  .gateway-plugin-settings-list { grid-template-columns:minmax(0,1fr); }
+  .gateway-plugin-settings-list .settings-section.is-expanded { grid-column:auto; }
   .gateway-plugin-settings-page { padding-inline:18px; }
   .plugin-config-card-trigger { gap:9px; padding:10px 11px; }
   .plugin-config-card-meta { align-items:flex-end; flex-direction:column; gap:4px; }
