@@ -2831,3 +2831,6 @@ body { background: var(--canvas); color: var(--text-primary); }
   .service-plugin-activation-row { grid-template-columns:1fr; }
   .service-plugin-activation-control { grid-column:auto; }
 }
+
+.service-plugin-activation-effective strong.is-unbound { color:#98620B; }
+.service-plugin-activation-row.is-unregistered { border-color:#F0D8A5; background:#FFFBF2; }

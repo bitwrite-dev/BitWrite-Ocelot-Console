@@ -62,7 +62,7 @@ function OrderEditor({
 
   const savedOrderKey = JSON.stringify(savedOrder)
   useEffect(() => {
-    setDraft(savedOrder)
+    setDraft(JSON.parse(savedOrderKey) as string[])
   }, [savedOrderKey])
 
   const byId = useMemo(

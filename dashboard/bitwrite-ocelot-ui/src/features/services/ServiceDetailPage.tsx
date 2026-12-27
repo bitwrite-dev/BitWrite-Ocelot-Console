@@ -7,7 +7,7 @@ import {
   GitBranch, RefreshCw, Server, ShieldCheck, Trash2, X,
 } from 'lucide-react'
 
-import { deleteService, getService, getServicePluginBindings, getServiceRoutes, setServicePluginBinding, updateService } from '../../api/services'
+import { deleteService, getService, getServicePluginBindings, getServiceRoutes, removeServicePluginBinding, setServicePluginBinding, updateService } from '../../api/services'
 import type { CreateServiceRequest, ServiceEndpointRequest } from '../../api/services'
 import { getPluginRegistrations, getPluginSettings } from '../../api/plugins'
 import { environmentQueryKeys } from '../../api/query-keys'
@@ -227,32 +227,54 @@ export function ServiceDetailPage() {
               const group = String(plugin.manifest.group ?? '').toLowerCase().replaceAll(' ', '').replaceAll('_', '').replaceAll('-', '')
               return group === '2' || group === 'serviceroute'
             })
-            if (registered.length === 0) return <div className="service-detail-empty"><GitBranch size={18} /><span>No registered ServiceRoute Plugins are available for this Service.</span></div>
             const bindings = servicePluginBindingsQuery.data ?? []
+            const registeredIds = new Set(registered.map(plugin => plugin.pluginId))
+            const unregisteredBindings = bindings.filter(binding => !registeredIds.has(binding.pluginId))
+            if (registered.length === 0 && unregisteredBindings.length === 0) {
+              return <div className="service-detail-empty"><GitBranch size={18} /><span>No registered ServiceRoute Plugins are available for this Service.</span></div>
+            }
             return <div className="service-plugin-activation-list">
               {registered.map(plugin => {
                 const binding = bindings.find(item => item.pluginId === plugin.pluginId)
-                const local = binding?.activation ?? 'Inherit'
+                const local = binding?.activation ?? 'NotBound'
                 const global = pluginSettingsQuery.data?.globalActivation.find(item => item.pluginId === plugin.pluginId)?.activation ?? 'Disabled'
                 const gateway = pluginSettingsQuery.data?.gatewayActivation.find(item => item.pluginId === plugin.pluginId)?.activation ?? 'Inherit'
-                const effective = local !== 'Inherit' ? local : gateway !== 'Inherit' ? gateway : global
+                const effective = !binding ? 'Not bound' : local !== 'Inherit' ? local : gateway !== 'Inherit' ? gateway : global
                 return <div className="service-plugin-activation-row" key={plugin.pluginId}>
                   <div className="service-plugin-activation-identity">
                     <strong>{plugin.manifest.name || plugin.pluginId}</strong>
                     <code>{plugin.pluginId}</code>
                   </div>
                   <div className="service-plugin-activation-effective">
-                    <span>Effective on this Service</span>
-                    <strong className={effective === 'Enabled' ? 'is-enabled' : 'is-disabled'}>{effective}</strong>
+                    <span>{binding ? 'Effective on this Service' : 'Service binding'}</span>
+                    <strong className={!binding ? 'is-unbound' : effective === 'Enabled' ? 'is-enabled' : 'is-disabled'}>{effective}</strong>
                   </div>
                   <label className="service-plugin-activation-control">
-                    <span>Service override</span>
+                    <span>{binding ? 'Service override' : 'Add Service binding'}</span>
                     <select value={local} disabled={serviceActivationMutation.isPending} onChange={event => serviceActivationMutation.mutate({ pluginId: plugin.pluginId, activation: event.target.value })}>
+                      {!binding && <option value="NotBound">Not bound</option>}
+                      {binding && <option value="NotBound">Remove binding</option>}
                       <option value="Inherit">Inherit</option><option value="Enabled">Enabled</option><option value="Disabled">Disabled</option>
                     </select>
                   </label>
                 </div>
               })}
+              {unregisteredBindings.map(binding => (
+                <div className="service-plugin-activation-row is-unregistered" key={binding.pluginId}>
+                  <div className="service-plugin-activation-identity">
+                    <strong>Unregistered Plugin reference</strong>
+                    <code>{binding.pluginId}</code>
+                  </div>
+                  <div className="service-plugin-activation-effective">
+                    <span>Retained Service binding</span>
+                    <strong className="is-unbound">{binding.activation}</strong>
+                  </div>
+                  <div className="service-plugin-activation-effective">
+                    <span>Configuration</span>
+                    <strong>{binding.configuration ? 'Override retained' : 'No override'}</strong>
+                  </div>
+                </div>
+              ))}
             </div>
           })()}
           {serviceActivationMutation.isError && <div className="service-form-error" role="alert"><AlertCircle size={15} />{serviceActivationMutation.error instanceof Error ? serviceActivationMutation.error.message : 'Service Plugin activation could not be saved.'}</div>}

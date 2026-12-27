@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiRequest } from './client'
-import { getServicePluginBindings, setServicePluginBinding } from './services'
+import { getServicePluginBindings, removeServicePluginBinding, setServicePluginBinding } from './services'
 
 vi.mock('./client', () => ({ apiRequest: vi.fn() }))
 const mockedRequest = vi.mocked(apiRequest)
@@ -33,6 +33,14 @@ describe('Service Plugin binding API', () => {
         environmentScoped: true,
         body: JSON.stringify(binding),
       },
+    )
+  })
+  it('removes a Service Plugin binding when it is explicitly unbound', async () => {
+    mockedRequest.mockResolvedValueOnce([])
+    await removeServicePluginBinding('service-a', 'plugin-a')
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/v1/services/service-a/plugins/plugin-a',
+      { method: 'DELETE', environmentScoped: true },
     )
   })
 })

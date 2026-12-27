@@ -111,6 +111,13 @@ export function setServicePluginBinding(
   )
 }
 
+export function removeServicePluginBinding(serviceId: string, pluginId: string) {
+  return apiRequest<ServicePluginBinding[]>(
+    `/api/v1/services/${encodeURIComponent(serviceId)}/plugins/${encodeURIComponent(pluginId)}`,
+    { method: 'DELETE', environmentScoped: true },
+  )
+}
+
 export function createService(request: CreateServiceRequest) {
   return apiRequest<ServiceRecord>('/api/v1/services', {
     method: 'POST',
