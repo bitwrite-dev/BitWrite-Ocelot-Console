@@ -5,13 +5,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle, ArrowRight, BadgeCheck, Boxes, CheckCircle2,
   Code2, Fingerprint, Layers3, Network, Package, Plus, RefreshCw,
-  Search, ShieldAlert, ShieldCheck, Trash2, Workflow, X,
+  Search, Settings2, ShieldAlert, ShieldCheck, Trash2, Workflow, X,
 } from 'lucide-react'
 import {
-  getPluginCatalog, getPluginPackages, getPluginRegistrations,
+  getPluginCatalog, getPluginPackages, getPluginRegistrations, getPluginSettings,
   registerPlugin, replacePluginRegistration, unregisterPlugin,
   type PluginCatalogEntry, type PluginPackageMetadata, type PluginRegistration,
 } from '../../api/plugins'
+import { PluginConfigurationEditor } from './GatewayPluginSettingsPage'
 
 type RegistrationGroupFilter = 'All' | 'Gateway' | 'ServiceRoute'
 
@@ -57,6 +58,14 @@ export function PluginRegistrationsPage() {
   const packages = useQuery({
     queryKey: ['plugin-packages', environment],
     queryFn: ({ signal }) => getPluginPackages(signal),
+  })
+  const registeredCatalog = useQuery({
+    queryKey: ['plugin-catalog', 'registered-config', environment],
+    queryFn: ({ signal }) => getPluginCatalog({ page: 1, pageSize: 100, registered: true }, signal),
+  })
+  const pluginSettings = useQuery({
+    queryKey: ['plugin-settings'],
+    queryFn: ({ signal }) => getPluginSettings(signal),
   })
 
   const availablePlugins = useMemo<AvailablePlugin[]>(() => {
@@ -208,7 +217,32 @@ export function PluginRegistrationsPage() {
         : registrations.data?.plugins.length === 0 ? <div className="registration-empty registration-empty--registered">
           <div className="registration-empty-visual"><div className="registration-empty-ring"/><div className="registration-empty-icon"><Fingerprint size={30}/></div></div>
           <div className="registration-empty-copy"><span className="registration-eyebrow">A CLEAN SLATE</span><h3>No Plugin identities registered</h3><p>When you register a Plugin, its stable Control Plane identity and lifecycle metadata will appear here.</p></div>
-        </div> : <div className="registration-card-grid registration-card-grid--registered">{registrations.data?.plugins.map(item => <RegistrationCard key={item.pluginId} item={item} confirming={confirming === item.pluginId} confirmingReplace={confirmingReplace === item.pluginId} busy={busy} onReplace={() => { setConfirming(null); setConfirmingReplace(item.pluginId) }} onConfirmReplace={() => replaceMutation.mutate(item)} onCancelReplace={() => setConfirmingReplace(null)} onConfirm={() => { setConfirmingReplace(null); setConfirming(item.pluginId) }} onCancel={() => setConfirming(null)} onUnregister={() => unregisterMutation.mutate(item)}/>)}</div>}
+        </div> : <div className="registration-card-grid registration-card-grid--registered">{registrations.data?.plugins.map(item => {
+          const configurationEntry = registeredCatalog.data?.plugins.find(entry =>
+            entry.pluginId === item.pluginId && entry.registered === true,
+          )
+          const configuration = pluginSettings.data?.gatewayConfiguration.find(value => value.pluginId === item.pluginId)?.configuration ?? null
+          return <RegistrationCard
+            key={item.pluginId}
+            item={item}
+            configurationEntry={configurationEntry}
+            configuration={configuration}
+            revision={pluginSettings.data?.revision ?? 0}
+            confirming={confirming === item.pluginId}
+            confirmingReplace={confirmingReplace === item.pluginId}
+            busy={busy}
+            onReplace={() => { setConfirming(null); setConfirmingReplace(item.pluginId) }}
+            onConfirmReplace={() => replaceMutation.mutate(item)}
+            onCancelReplace={() => setConfirmingReplace(null)}
+            onConfirm={() => { setConfirmingReplace(null); setConfirming(item.pluginId) }}
+            onCancel={() => setConfirming(null)}
+            onUnregister={() => unregisterMutation.mutate(item)}
+            onConfigurationSaved={() => {
+              void client.invalidateQueries({ queryKey: ['plugin-settings'] })
+              void client.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
+            }}
+          />
+        })}</div>}
       {replaceMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(replaceMutation.error)}</div>}
       {unregisterMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(unregisterMutation.error)}</div>}
     </section>
@@ -295,8 +329,12 @@ function catalogAvailabilityLabel(value: string | null | undefined): string {
   return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Unknown'
 }
 
-function RegistrationCard({ item, confirming, confirmingReplace, busy, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister }: {
+function RegistrationCard({ item, configurationEntry, configuration, revision, confirming, confirmingReplace, busy, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister, onConfigurationSaved }: {
   item: PluginRegistration
+  configurationEntry?: PluginCatalogEntry
+  configuration: string | null
+  revision: number
+  onConfigurationSaved: () => void
   confirming: boolean
   confirmingReplace: boolean
   busy: boolean
@@ -311,6 +349,8 @@ function RegistrationCard({ item, confirming, confirmingReplace, busy, onReplace
   const group = groupLabel(manifest.group)
   const groupIcon = group === 'Gateway' ? <Network size={18}/> : group === 'ServiceRoute' ? <Boxes size={18}/> : <Package size={18}/>
   const availability = catalogAvailabilityLabel(item.catalogAvailability)
+  const [configurationExpanded, setConfigurationExpanded] = useState(false)
+  const canConfigure = group === 'Gateway' && Boolean(configurationEntry)
 
   return <article className={`registration-plugin-card registration-plugin-card--registered registration-plugin-card--${group === 'Gateway' ? 'gateway' : 'service'}`}>
     <div className="registration-plugin-card-topline"/>
@@ -349,6 +389,28 @@ function RegistrationCard({ item, confirming, confirmingReplace, busy, onReplace
           {confirming ? 'Confirm unregister' : 'Confirm replace'}
         </button>
       </div>
+    </div>}
+
+    {canConfigure && <div className="registration-configuration-action">
+      <button
+        type="button"
+        className={'registration-configuration-toggle' + (configurationExpanded ? ' is-active' : '')}
+        aria-expanded={configurationExpanded}
+        onClick={() => setConfigurationExpanded(current => !current)}
+      >
+        <Settings2 size={14} />
+        {configurationExpanded ? 'Close configuration' : 'Configuration'}
+        <span>{Object.keys(configuration ? (() => { try { return JSON.parse(configuration) as Record<string, unknown> } catch { return {} } })() : {}).length > 0 ? 'Custom settings' : 'Defaults'}</span>
+      </button>
+    </div>}
+    {canConfigure && configurationExpanded && configurationEntry && <div className="registration-configuration-panel">
+      <PluginConfigurationEditor
+        entry={configurationEntry}
+        configuration={configuration}
+        revision={revision}
+        onSaved={onConfigurationSaved}
+        embedded
+      />
     </div>}
 
     <footer className="registration-registered-footer">
