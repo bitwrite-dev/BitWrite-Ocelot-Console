@@ -52,7 +52,7 @@ The supplied Create Route page is a complementary interaction reference, not a s
 Adapt the reference to the real API and current Plugin architecture. In particular:
 
 - Use **registered ServiceRoute Plugins** as the Control Plane selection source. Registration is not package installation.
-- Do not display a Plugin marketplace or a package-install action; no approved package distribution/deployment endpoint exists.
+- Do not display a public Plugin marketplace or imply that importing a package installs it on a Gateway. The Control Plane supports importing a signed `.nupkg` into immutable package storage. Import verifies publisher trust and package integrity; it does not register or activate the Plugin, nor does it change Gateway state. Keep package storage, Control Plane registration, Environment activation, and Gateway-reported package/Runtime observations visibly distinct.
 - Show Gateway Runtime package/health observations only when the observation API reports them, with freshness and Unknown states.
 - A Route Plugin configuration fully replaces the Service-level configuration for that Plugin. It is not a field-level merge.
 - Route Activation and Route Plugin configuration are independent settings.
