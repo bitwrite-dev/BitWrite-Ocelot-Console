@@ -2426,117 +2426,132 @@ body { background: var(--canvas); color: var(--text-primary); }
   .plugin-config-mode-switch button { flex:1; }
 }
 
-/* Inline Gateway Plugin configuration within its registered identity card */
-.registration-configuration-panel .plugin-config-editor-body {
-  padding: 12px;
+  .registration-configuration-action { margin-inline: 13px; }
+  .registration-configuration-panel { padding-inline: 13px; }
 }
-.registration-configuration-panel .settings-current {
-  margin-bottom: 8px;
+
+
+/* Gateway Plugin configuration reuses the Snapshot side-drawer interaction pattern. */
+.plugin-configuration-drawer-backdrop {
+  z-index: 140;
 }
-.registration-configuration-panel .plugin-config-source {
-  margin: 0 1px 11px;
-  color: var(--text-secondary);
-  font-size: 10px;
-  line-height: 1.45;
+.plugin-configuration-drawer {
+  width: min(620px, 94vw);
+  background: #f5f8fc;
 }
-.registration-configuration-panel .plugin-config-fields {
+.plugin-configuration-drawer .snapshot-drawer-header h2 {
+  max-width: 470px;
+  overflow-wrap: anywhere;
+  font-size: 19px;
+}
+.plugin-configuration-drawer .snapshot-drawer-header p {
+  overflow-wrap: anywhere;
+}
+.plugin-configuration-drawer .snapshot-drawer-body {
+  display: block;
+  padding: 18px 20px 24px;
+}
+.plugin-configuration-drawer .plugin-config-editor {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.plugin-configuration-drawer .plugin-config-editor-body {
+  padding: 0;
+}
+.plugin-configuration-drawer .plugin-config-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 10px 12px;
+  gap: 14px 16px;
 }
-.registration-configuration-panel .plugin-config-fields .settings-field {
+.plugin-configuration-drawer .plugin-config-fields .settings-field {
   display: flex;
   min-width: 0;
   max-width: none;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   padding: 0;
 }
-.registration-configuration-panel .plugin-config-fields .settings-field label {
+.plugin-configuration-drawer .plugin-config-fields .settings-field label {
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: 650;
 }
-.registration-configuration-panel .plugin-config-fields .settings-field input,
-.registration-configuration-panel .plugin-config-fields .settings-field select {
+.plugin-configuration-drawer .plugin-config-fields .settings-field input,
+.plugin-configuration-drawer .plugin-config-fields .settings-field select {
   width: 100%;
   min-width: 0;
-  min-height: 36px;
-  padding: 0 10px;
+  min-height: 39px;
+  padding: 0 11px;
   border: 1px solid #cfdbed;
-  border-radius: 7px;
+  border-radius: 8px;
   background: #fff;
   color: var(--text-primary);
   font: inherit;
   font-size: 11px;
 }
-.registration-configuration-panel .plugin-config-fields .settings-field small {
+.plugin-configuration-drawer .plugin-config-fields .settings-field small {
   color: var(--text-muted);
   font-size: 9px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
-.registration-configuration-panel .settings-savebar {
-  position: static;
-  margin-top: 12px;
+.plugin-configuration-drawer .plugin-config-modebar {
+  margin: 18px 0 13px;
 }
-@media (max-width:760px) {
-  .registration-configuration-panel .plugin-config-fields {
-    grid-template-columns: minmax(0, 1fr);
+.plugin-configuration-drawer .plugin-config-source {
+  margin: 10px 0 14px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.plugin-configuration-drawer .ocelot-json-editor-surface {
+  height: 300px;
+  min-height: 180px;
+  max-height: 48vh;
+}
+.plugin-configuration-drawer .settings-savebar {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  margin: 22px -20px -24px;
+  padding: 14px 20px;
+  border: 0;
+  border-top: 1px solid #dce6f1;
+  border-radius: 0;
+  background: #fff;
+  box-shadow: 0 -7px 20px rgba(20, 43, 73, .06);
+}
+.plugin-configuration-drawer .settings-savebar > span {
+  max-width: 330px;
+  line-height: 1.55;
+}
+.plugin-configuration-drawer .settings-savebar .settings-button {
+  flex: 0 0 auto;
+  min-height: 38px;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .plugin-configuration-drawer { width: min(100vw, 620px); }
+  .plugin-configuration-drawer .snapshot-drawer-header { padding: 19px; }
+  .plugin-configuration-drawer .snapshot-drawer-body { padding: 15px 16px 22px; }
+  .plugin-configuration-drawer .plugin-config-fields { grid-template-columns: minmax(0, 1fr); }
+  .plugin-configuration-drawer .ocelot-json-editor-surface { height: 280px; max-height: 42vh; }
+  .plugin-configuration-drawer .settings-savebar {
+    bottom: -22px;
+    margin-inline: -16px;
+    margin-bottom: -22px;
+    padding-inline: 16px;
   }
 }
-
-.registration-configuration-action {
-  margin: 0 15px 9px;
-  padding-top: 9px;
-  border-top: 1px solid #edf1f6;
-}
-.registration-configuration-toggle {
-  display: inline-flex;
-  min-height: 30px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 10px;
-  border: 1px solid #dce5ef;
-  border-radius: 7px;
-  background: #f8faff;
-  color: #426a9e;
-  font-size: 9px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.registration-configuration-toggle:hover,
-.registration-configuration-toggle.is-active {
-  border-color: #b9cce6;
-  background: #eef4fd;
-  color: #315f9d;
-}
-.registration-configuration-toggle > span {
-  margin-left: 4px;
-  color: #8797aa;
-  font-size: 8px;
-  font-weight: 550;
-}
-.registration-configuration-panel {
-  padding: 0 15px 12px;
-}
-.registration-configuration-panel .plugin-config-editor {
-  margin: 0;
-  border: 1px solid #e3eaf3;
-  border-radius: 9px;
-  background: #fbfcff;
-  box-shadow: none;
-}
-.registration-configuration-panel .plugin-config-editor-body {
-  padding: 12px;
-}
-.registration-configuration-panel .plugin-config-fields {
-  gap: 10px 12px;
-}
-.registration-configuration-panel .settings-savebar {
-  position: static;
-}
-@media (max-width:520px) {
-  .registration-configuration-action { margin-inline: 13px; }
-  .registration-configuration-panel { padding-inline: 13px; }
+@media (max-width: 430px) {
+  .plugin-configuration-drawer .settings-savebar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .plugin-configuration-drawer .settings-savebar > span { max-width: none; }
+  .plugin-configuration-drawer .settings-savebar .settings-button { width: 100%; }
 }
