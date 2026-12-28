@@ -16,6 +16,7 @@ public interface IPluginDefaultConfigurationRepository
         string pluginId,
         long registrationIncarnation,
         long expectedRevision,
+        string lockToken,
         string configuration,
         CancellationToken cancellationToken = default);
 
