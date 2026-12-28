@@ -1,0 +1,7 @@
+{
+  "schemaVersion": "1.0",
+  "runtimeContractVersion": "1.0",
+  "targetFramework": "net10.0",
+  "entryAssembly": "lib/net10.0/BitWrite.OcelotConsole.Plugin.ResponseModifier.dll",
+  "entryType": "BitWrite.OcelotConsole.Plugin.ResponseModifier.ResponseModifierPlugin"
+}

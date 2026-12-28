@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Response Modifier Plugin configuration",
+  "type": "object",
+  "properties": {
+    "statusCode": { "type": "integer", "minimum": 200, "maximum": 599 },
+    "headers": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": {
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+      },
+      "additionalProperties": { "type": "string", "maxLength": 1024 }
+    }
+  },
+  "additionalProperties": false
+}
