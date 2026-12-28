@@ -93,6 +93,8 @@ public class PreviewSnapshotCommandHandlerResilienceTests
 
         var versions = new Mock<ISnapshotVersionAllocator>();
         versions.Setup(v => v.CurrentVersion).Returns(SnapshotVersion.From(2));
+        versions.Setup(v => v.GetNextVersionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SnapshotVersion.From(3));
 
         var captureRoutes = (routes ?? [])
             .Select(route => new CapturedRoute(route.Key, route.ServiceId.Value.ToString(), route.PluginBindings))
