@@ -31,7 +31,7 @@ public sealed class RedisPluginDefaultConfigurationRepository : IPluginDefaultCo
           schemaVersion = 1,
           registrationIncarnation = tonumber(ARGV[2]),
           revision = revision + 1,
-          configuration = cjson.decode(ARGV[4])
+          configuration = ARGV[4]
         }
         redis.call('SET', valueKey, cjson.encode(next))
         return revision + 1
