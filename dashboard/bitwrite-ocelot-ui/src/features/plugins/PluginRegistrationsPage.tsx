@@ -124,18 +124,14 @@ export function PluginRegistrationsPage() {
   const activationMutation = useMutation({
     mutationFn: async ({ pluginId, activation, group }: { pluginId: string; activation: Exclude<PluginActivationState, 'Inherit'>; group: 'Gateway' | 'ServiceRoute' }) => {
       if (!pluginSettings.data) throw new Error('Plugin Activation Profile is not available. Please retry.')
-      let revision = pluginSettings.data.revision
-      if (activation === 'Disabled') {
-        const list = group === 'Gateway' ? 'gateway' : 'service-route'
-        const currentOrder = group === 'Gateway'
-          ? pluginSettings.data.gatewayPluginOrder
-          : pluginSettings.data.serviceRoutePluginOrder
-        if (currentOrder.includes(pluginId)) {
-          const updatedOrder = await savePluginOrder(list, currentOrder.filter(id => id !== pluginId), revision)
-          revision = updatedOrder.revision
-        }
-      }
-      return setPluginActivation(pluginId, activation, revision)
+      const updatedSettings = await setPluginActivation(pluginId, activation, pluginSettings.data.revision)
+      if (activation !== 'Disabled') return updatedSettings
+      const list = group === 'Gateway' ? 'gateway' : 'service-route'
+      const currentOrder = group === 'Gateway'
+        ? updatedSettings.gatewayPluginOrder
+        : updatedSettings.serviceRoutePluginOrder
+      if (!currentOrder.includes(pluginId)) return updatedSettings
+      return savePluginOrder(list, currentOrder.filter(id => id !== pluginId), updatedSettings.revision)
     },
     onSuccess: async result => {
       client.setQueryData(['plugin-settings', environment], result)
