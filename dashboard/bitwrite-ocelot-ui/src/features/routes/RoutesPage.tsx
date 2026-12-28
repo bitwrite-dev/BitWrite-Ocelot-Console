@@ -12,6 +12,7 @@ import { formatOcelotJson, toCreateRequest } from './route-model'
 import type { RouteRecord, RouteWriteRequest, RouteValidationResponse } from '../../api/routes'
 import { getServices } from '../../api/services'
 import { getAllPluginRegistrations } from '../../api/plugins'
+import { PluginConfigurationEditor } from '../plugins/PluginConfigurationEditor'
 import { environmentQueryKeys } from '../../api/query-keys'
 import { useEnvironment } from '../../app/environment-context'
 
@@ -360,7 +361,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
           </section>
 
           <section className="route-editor-section">
-            <div className="route-editor-section-title"><span className="route-editor-index">06</span><div><h2>Plugin bindings</h2><p>Attach ServiceRoute Plugins and configure route-level activation.</p></div></div>
+            <div className="route-editor-section-title"><span className="route-editor-index">06</span><div><h2>Plugin bindings</h2><p>Attach ServiceRoute Plugins, configure route-level activation and edit each Plugin's declared Route configuration schema.</p></div></div>
             <div className="route-editor-plugin-list">
               {form.pluginBindings.length === 0 && <p className="route-editor-hint">No Plugin bindings. Add a binding when this Route needs a ServiceRoute Plugin.</p>}
               {pluginRegistrationsQuery.isError && <p className="route-editor-hint">Registered Plugins could not be loaded. Retry after refreshing the page before adding a binding.</p>}
@@ -370,7 +371,20 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
                 <label className="service-field"><span>Activation</span><select value={binding.activation ?? 'Inherit'} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,activation:event.target.value}:item))}><option>Inherit</option><option>Enabled</option><option>Disabled</option></select></label>
                 <label className="route-editor-toggle"><input type="checkbox" checked={binding.required} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,required:event.target.checked}:item))}/><span><b>Required</b></span></label>
                 <button type="button" className="route-editor-remove" aria-label="Remove Plugin binding" onClick={()=>set('pluginBindings',form.pluginBindings.filter((_,i)=>i!==index))}><X size={15}/></button>
-                <label className="service-field route-editor-span-2"><span>Configuration override (JSON)</span><textarea rows={3} value={binding.configuration ?? ''} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,configuration:event.target.value || null}:item))} placeholder='{"option": true}'/></label>
+                {binding.pluginId && (() => {
+                  const registeredPlugin = serviceRoutePlugins.find(plugin => plugin.pluginId === binding.pluginId)
+                  return registeredPlugin ? <div className="route-editor-span-2">
+                    <PluginConfigurationEditor
+                      entry={{ pluginId: registeredPlugin.pluginId, manifest: registeredPlugin.manifest, discoveryState: 'Available', registered: true, diagnostics: [] }}
+                      configuration={binding.configuration}
+                      revision={-1}
+                      onSaved={() => undefined}
+                      embedded
+                      scope="Route"
+                      onConfigurationChange={configuration => set('pluginBindings', form.pluginBindings.map((item, i) => i === index ? { ...item, configuration } : item))}
+                    />
+                  </div> : <label className="service-field route-editor-span-2"><span>Configuration override (JSON fallback)</span><textarea rows={3} value={binding.configuration ?? ''} onChange={event=>set('pluginBindings',form.pluginBindings.map((item,i)=>i===index?{...item,configuration:event.target.value || null}:item))} placeholder='{"option": true}'/></label>
+                })()}
               </div>)}
               <button type="button" className="service-button service-button--secondary service-button--small" disabled={pluginRegistrationsQuery.isPending || pluginRegistrationsQuery.isError || serviceRoutePlugins.length === 0} onClick={()=>set('pluginBindings',[...form.pluginBindings,{pluginId:'',required:true,configuration:null,activation:'Inherit'}])}><Plus size={14}/> Add Plugin binding</button>
             </div>
