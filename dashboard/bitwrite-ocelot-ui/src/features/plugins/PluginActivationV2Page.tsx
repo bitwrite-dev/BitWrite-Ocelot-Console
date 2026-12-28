@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, AlertCircle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check,
+  Activity, AlertCircle, ArrowDown, ArrowUp, Check,
   CircleHelp, Command, GripVertical, Layers3, Plus, Redo2, Search, ShieldCheck,
   Sparkles, Undo2, Workflow, X,
 } from 'lucide-react'
