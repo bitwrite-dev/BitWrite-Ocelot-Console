@@ -3,7 +3,7 @@ using BitWrite.OcelotConsole.Plugin.Abstractions;
 
 namespace BitWrite.OcelotConsole.Plugin.ResponseModifier;
 
-/// <summary>Proof-of-concept Gateway Plugin that modifies the downstream response.</summary>
+/// <summary>Proof-of-concept ServiceRoute Plugin that modifies the downstream response.</summary>
 public sealed class ResponseModifierPlugin : IRuntimePlugin
 {
     /// <summary>The stable Plugin identity.</summary>
@@ -19,14 +19,14 @@ public sealed class ResponseModifierPlugin : IRuntimePlugin
         PackageId = "BitWrite.OcelotConsole.Plugin.ResponseModifier",
         Description = "Demonstrates post-downstream response status and header modification.",
         Publisher = "BitWrite",
-        Group = PluginGroup.Gateway,
+        Group = PluginGroup.ServiceRoute,
         Compatibility = new PluginCompatibility
         {
             MinimumBitWriteVersion = "1.0.0",
             SupportedTargetFrameworks = ["net10.0"],
             SupportedOcelotVersions = ["20.0.0"],
         },
-        Provides = ["bitwrite.gateway.response-modification"],
+        Provides = ["bitwrite.response-modification"],
     };
 
     /// <inheritdoc />
