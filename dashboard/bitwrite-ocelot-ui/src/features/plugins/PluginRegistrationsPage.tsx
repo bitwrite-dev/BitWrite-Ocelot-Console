@@ -459,6 +459,11 @@ function RegistrationCard({ item, configurationEntry, confirming, confirmingRepl
         <Settings2 size={14} /> Configuration <ArrowRight size={13}/>
       </button>
     </div>}
+    {group === 'ServiceRoute' && configurationEntry && <div className="registration-configuration-action">
+      <Link className="registration-configuration-toggle" to="/routes">
+        <Settings2 size={14} /> Configure on a Route <ArrowRight size={13}/>
+      </Link>
+    </div>}
 
     <footer className="registration-registered-footer">
       <div className="registration-registered-integrity">
