@@ -39,9 +39,15 @@ public sealed class PluginDefaultConfigurationUseCases
     {
         var id = PluginId.From(query.PluginId);
         var plugin = await RequirePlugin(id, cancellationToken);
+        if (plugin.Metadata.Group != PluginRegistrationGroup.ServiceRoute)
+            throw new DomainException("Plugin Default Configuration is available only for ServiceRoute Plugins.", "PLUGIN_DEFAULT_CONFIGURATION_GROUP_INVALID");
         var stored = await _defaults.GetAsync(id.Value, cancellationToken);
         if (stored is null || stored.RegistrationIncarnation != plugin.RegistrationIncarnation)
-            return Empty(id.Value, plugin.RegistrationIncarnation!.Value);
+        {
+            var schema = await GetSchema(plugin, cancellationToken);
+            return new(id.Value, 1, plugin.RegistrationIncarnation!.Value, 0,
+                string.IsNullOrWhiteSpace(schema.DefaultConfiguration) ? "{}" : schema.DefaultConfiguration);
+        }
         return new(id.Value, stored.SchemaVersion, stored.RegistrationIncarnation, stored.Revision, stored.Configuration);
     }
 
@@ -125,6 +131,4 @@ public sealed class PluginDefaultConfigurationUseCases
         return schema ?? throw new DomainException("Plugin configuration schema is unavailable.", "PLUGIN_CONFIGURATION_SCHEMA_UNAVAILABLE");
     }
 
-    private static PluginDefaultConfigurationResponse Empty(string id, long incarnation) =>
-        new(id, 1, incarnation, 0, "{}");
 }
