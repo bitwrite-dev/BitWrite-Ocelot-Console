@@ -41,7 +41,7 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
             // repository's note on the same field.
             bool.TryParse(GetEntry(entries, "IsDraft"), out var isDraft) && isDraft,
             endpoints,
-            DeserializePluginBindings(GetEntry(entries, "PluginBindings")));
+            PluginBindingPersistence.Deserialize(GetEntry(entries, "PluginBindings"), "Service"));
     }
 
     public async Task<List<Service>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -51,17 +51,10 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
 
         foreach (var id in serviceIds)
         {
-            try
-            {
-                var serviceId = ServiceId.From(id.ToString());
-                var service = await GetAsync(serviceId, cancellationToken);
-                if (service != null)
-                    services.Add(service);
-            }
-            catch
-            {
-                // Skip invalid IDs
-            }
+            var serviceId = ServiceId.From(id.ToString());
+            var service = await GetAsync(serviceId, cancellationToken);
+            if (service != null)
+                services.Add(service);
         }
 
         return services;
@@ -100,13 +93,7 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
         new("IsDraft", service.IsDraft.ToString()),
         // Endpoints were never persisted, so they could not survive a reload.
         new("Endpoints", RedisSerializer.Serialize(SerializeEndpoints(service.Endpoints))),
-        new("PluginBindings", RedisSerializer.Serialize(service.PluginBindings
-            .Select(binding => new PluginBindingRecord(
-                binding.PluginId.Value,
-                binding.Required,
-                binding.Configuration,
-                binding.Activation.ToString()))
-            .ToList()))
+        new("PluginBindings", PluginBindingPersistence.Serialize(service.PluginBindings))
     ];
 
     public async Task MarkCapturedAsync(ServiceId id, CancellationToken cancellationToken = default)
@@ -158,34 +145,4 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
             .Select(e => new EndpointRecord(e.Host, e.Port, e.Weight, e.IsActive))
             .ToList();
 
-    private sealed record PluginBindingRecord(
-        string PluginId,
-        bool Required,
-        string? Configuration,
-        string? Activation);
-
-    private static List<PluginBinding> DeserializePluginBindings(string json)
-    {
-        var records = RedisSerializer.Deserialize<List<PluginBindingRecord>>(json)
-            ?? new List<PluginBindingRecord>();
-
-        var bindings = new List<PluginBinding>();
-        foreach (var record in records)
-        {
-            if (string.IsNullOrWhiteSpace(record.PluginId))
-            {
-                continue;
-            }
-
-            bindings.Add(new PluginBinding(
-                PluginId.From(record.PluginId),
-                record.Required,
-                record.Configuration,
-                Enum.TryParse<PluginActivation>(record.Activation, out var activation)
-                    ? activation
-                    : PluginActivation.Inherit));
-        }
-
-        return bindings;
-    }
 }
