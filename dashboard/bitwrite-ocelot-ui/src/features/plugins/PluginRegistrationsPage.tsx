@@ -256,14 +256,14 @@ export function PluginRegistrationsPage() {
       return <PluginConfigurationDrawer
         item={selectedItem}
         entry={selectedEntry}
-        configuration={selectedItem.manifest.group === 'Gateway'
+        configuration={isGatewayPluginGroup(selectedItem.manifest.group)
           ? pluginSettings.data?.gatewayConfiguration.find(value => value.pluginId === configurationPluginId)?.configuration ?? null
           : defaultConfiguration.data?.configuration ?? null}
-        revision={selectedItem.manifest.group === 'Gateway' ? pluginSettings.data?.revision ?? -1 : defaultConfiguration.data?.revision ?? 0}
+        revision={isGatewayPluginGroup(selectedItem.manifest.group) ? pluginSettings.data?.revision ?? -1 : defaultConfiguration.data?.revision ?? 0}
         registrationIncarnation={selectedItem.registrationIncarnation}
-        scope={selectedItem.manifest.group === 'Gateway' ? 'Gateway' : 'Service'}
-        configurationReady={selectedItem.manifest.group === 'Gateway' ? Boolean(pluginSettings.data) : Boolean(defaultConfiguration.data)}
-        configurationError={selectedItem.manifest.group === 'Gateway'
+        scope={isGatewayPluginGroup(selectedItem.manifest.group) ? 'Gateway' : 'Service'}
+        configurationReady={isGatewayPluginGroup(selectedItem.manifest.group) ? Boolean(pluginSettings.data) : Boolean(defaultConfiguration.data)}
+        configurationError={isGatewayPluginGroup(selectedItem.manifest.group)
           ? pluginSettings.isError ? errorMessage(pluginSettings.error) : null
           : defaultConfiguration.isError ? errorMessage(defaultConfiguration.error) : null}
         onClose={() => setConfigurationPluginId(null)}
