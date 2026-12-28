@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, AlertCircle, ArrowDown, ArrowUp, Check, ChevronDown,
-  CircleHelp, Info, Layers3, RefreshCw, ShieldCheck, SlidersHorizontal, X,
+  CircleHelp, Info, Layers3, RefreshCw, Search, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-react'
 
 import {
@@ -154,6 +154,9 @@ function OrderEditor({
 
 export function PluginActivationPage() {
   const { environment } = useEnvironment()
+  const [search, setSearch] = useState('')
+  const [groupFilter, setGroupFilter] = useState<'All' | 'Gateway' | 'ServiceRoute'>('All')
+  const [activationFilter, setActivationFilter] = useState<'All' | 'Enabled' | 'Disabled'>('All')
   const queryClient = useQueryClient()
   const registrationsQuery = useQuery({
     queryKey: ['plugin-registrations', environment, 'all', 100],
@@ -174,6 +177,15 @@ export function PluginActivationPage() {
   )
   const gatewayPlugins = useMemo(() => sortedPlugins.filter(plugin => normalizedGroup(plugin.manifest.group) === 'Gateway'), [sortedPlugins])
   const serviceRoutePlugins = useMemo(() => sortedPlugins.filter(plugin => normalizedGroup(plugin.manifest.group) === 'ServiceRoute'), [sortedPlugins])
+  const enabledCount = sortedPlugins.filter(plugin => activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled') === 'Enabled').length
+  const filteredPlugins = useMemo(() => sortedPlugins.filter(plugin => {
+    const group = normalizedGroup(plugin.manifest.group)
+    const activation = activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled')
+    const query = search.trim().toLowerCase()
+    return (groupFilter === 'All' || group === groupFilter)
+      && (activationFilter === 'All' || activation === activationFilter)
+      && (!query || pluginName(plugin).toLowerCase().includes(query) || plugin.pluginId.toLowerCase().includes(query))
+  }), [sortedPlugins, settings?.gatewayActivation, groupFilter, activationFilter, search])
 
   const activationMutation = useMutation({
     mutationFn: async (change: { pluginId: string; activation: Exclude<PluginActivationState, 'Inherit'> }) => {
@@ -251,7 +263,7 @@ export function PluginActivationPage() {
         <div className="activation-hero-copy">
           <span className="activation-eyebrow">PLUGIN ECOSYSTEM / DESIRED STATE</span>
           <h1>Plugin <em>Activation</em></h1>
-          <p>Choose which registered Plugins are active in the Environment and maintain their independent execution orders.</p>
+          <p>Manage Environment-wide Plugin activation and maintain independent execution orders.</p>
           <div className="activation-hero-meta">
             <span><ShieldCheck size={14} /> Environment-scoped</span>
             <i />
@@ -272,51 +284,61 @@ export function PluginActivationPage() {
 
       <section className="activation-workspace">
         <div className="activation-section-heading">
-          <div><span className="activation-eyebrow">ENVIRONMENT-WIDE ACTIVATION</span><h2>Environment-wide Plugin activation</h2><p>Gateway is the root activation scope shared by every Gateway Node in the selected Environment. ServiceRoute Plugins may be overridden at Service and Route.</p></div>
+          <div><span className="activation-eyebrow">ENVIRONMENT-WIDE ACTIVATION</span><h2>Plugin activation</h2><p>Set the desired Environment-wide state for registered Plugins. ServiceRoute activation can still be overridden at Service and Route.</p></div>
           <span className="activation-revision">REVISION {settings?.revision ?? '—'}</span>
         </div>
 
-        <div className="activation-scope-description">
-          Plugins are Disabled by default. Service and Route bindings can override Gateway activation for ServiceRoute Plugins; Gateway Plugins apply only at this level.
+        <div className="activation-table-toolbar">
+          <label className="activation-search">
+            <Search size={16} aria-hidden="true" />
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by Plugin name or ID…" aria-label="Search Plugins" />
+            {search && <button type="button" onClick={() => setSearch('')} aria-label="Clear search"><X size={14} /></button>}
+          </label>
+          <div className="activation-filter-group" aria-label="Plugin group filter">
+            {(['All', 'Gateway', 'ServiceRoute'] as const).map(value => <button key={value} type="button" className={groupFilter === value ? 'is-active' : ''} onClick={() => setGroupFilter(value)}>{value === 'ServiceRoute' ? 'ServiceRoute' : value}</button>)}
+          </div>
+          <div className="activation-filter-group" aria-label="Activation filter">
+            {(['All', 'Enabled', 'Disabled'] as const).map(value => <button key={value} type="button" className={activationFilter === value ? 'is-active' : ''} onClick={() => setActivationFilter(value)}>{value}</button>)}
+          </div>
+          <span className="activation-filter-count">{filteredPlugins.length} of {sortedPlugins.length} Plugins</span>
         </div>
 
         {mutationError && <div className="activation-error" role="alert"><AlertCircle size={15} />{mutationError instanceof Error ? mutationError.message : 'The Activation change could not be saved.'}</div>}
 
         {sortedPlugins.length === 0 ? (
           <div className="activation-empty-inline"><Layers3 size={20} /><strong>No registered Plugins</strong><span>Register an imported Plugin before configuring its Activation.</span></div>
+        ) : filteredPlugins.length === 0 ? (
+          <div className="activation-empty-inline"><Search size={20} /><strong>No matching Plugins</strong><span>Try changing the search term or filters.</span></div>
         ) : (
-          <div className="activation-plugin-grid">
-            {sortedPlugins.map(plugin => {
-              const gateway = activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled')
-              return (
-                <article className="activation-plugin-card" key={plugin.pluginId}>
-                  <div className="activation-plugin-main">
-                    <div className="activation-plugin-symbol"><Layers3 size={18} /></div>
-                    <div className="activation-plugin-identity">
-                      <strong>{pluginName(plugin)}</strong>
-                      <code>{plugin.pluginId}</code>
-                    </div>
-                    <span className={normalizedGroup(plugin.manifest.group) === 'Gateway' ? 'activation-group-tag is-gateway' : 'activation-group-tag'}>
-                      {normalizedGroup(plugin.manifest.group)}
-                    </span>
-                  </div>
-                  <div className="activation-plugin-controls">
-                    <label>
-                      <span>Activation</span>
-                      <select value={gateway} disabled={busy} onChange={event => changeActivation(plugin.pluginId, event.target.value as 'Enabled' | 'Disabled')}>
-                        <option value="Enabled">Enabled</option>
-                        <option value="Disabled">Disabled</option>
-                      </select>
-                    </label>
-                    <div className="activation-effective">
-                      <span>Effective Gateway state</span>
-                      <strong className={gateway === 'Enabled' ? 'is-enabled' : 'is-disabled'}>{gateway}</strong>
-                    </div>
-                  </div>
-                  {plugin.deprecated && <div className="activation-plugin-warning"><CircleHelp size={13} /> Registration is deprecated; verify its replacement before activation.</div>}
-                </article>
-              )
-            })}
+          <div className="activation-table-wrap">
+            <table className="activation-table">
+              <thead><tr><th>Plugin</th><th>Group</th><th>Activation</th><th className="activation-table-state-heading">Desired state</th></tr></thead>
+              <tbody>
+                {filteredPlugins.map(plugin => {
+                  const group = normalizedGroup(plugin.manifest.group)
+                  const activation = activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled')
+                  const enabled = activation === 'Enabled'
+                  return (
+                    <tr key={plugin.pluginId} className={enabled ? 'is-enabled' : ''}>
+                      <td>
+                        <div className="activation-table-plugin">
+                          <span className="activation-table-symbol"><Layers3 size={16} /></span>
+                          <span><strong>{pluginName(plugin)}</strong><code>{plugin.pluginId}</code></span>
+                          {plugin.deprecated && <span className="activation-deprecated" title="Registration is deprecated"><CircleHelp size={13} /> Deprecated</span>}
+                        </div>
+                      </td>
+                      <td><span className={group === 'Gateway' ? 'activation-group-tag is-gateway' : 'activation-group-tag'}>{group}</span></td>
+                      <td>
+                        <button type="button" role="switch" aria-checked={enabled} aria-label={`Activate ${pluginName(plugin)}`} className={`activation-toggle ${enabled ? 'is-on' : ''}`} disabled={busy || group === 'Unknown'} onClick={() => changeActivation(plugin.pluginId, enabled ? 'Disabled' : 'Enabled')}>
+                          <span />
+                        </button>
+                      </td>
+                      <td><span className={`activation-state-label ${enabled ? 'is-enabled' : 'is-disabled'}`}><i />{activation}</span></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
