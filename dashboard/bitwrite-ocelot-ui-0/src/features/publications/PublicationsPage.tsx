@@ -1,4 +1,5 @@
-import { useState } from 'react'\nimport { PublicationControlRoom } from './PublicationControlRoom'
+import { useState } from 'react'
+import { PublicationControlRoom } from './PublicationControlRoom'
 import { Loader2, Send, AlertCircle } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -91,7 +92,8 @@ export function PublicationsPage() {
         }
       />
 
-      <PublicationControlRoom current={currentPublication?.current ?? null} />\n      <CurrentPublicationCard current={currentPublication ?? null} />
+      <PublicationControlRoom current={currentPublication?.current ?? null} />
+      <CurrentPublicationCard current={currentPublication ?? null} />
       <PublicationTimeline publications={publicationHistory?.publications ?? []} />
 
       {creating && (
