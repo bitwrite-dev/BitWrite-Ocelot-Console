@@ -241,6 +241,7 @@ export function PluginActivationV2Page() {
 
   function handleDrop(event: DragEvent<HTMLElement>, targetId?: string) {
     event.preventDefault()
+    event.stopPropagation()
     const sourceId = event.dataTransfer.getData('text/plugin-id') || draggedPluginId
     if (!sourceId) return
     if (targetId) {
