@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import {
   getAllPluginRegistrations, getPluginCatalog, getPluginConfigurationSchema, getPluginDefaultConfiguration, getPluginPackages, getPluginSettings,
-  registerPlugin, replacePluginRegistration, savePluginDefaultConfiguration, setPluginActivation, unregisterPlugin,
+  registerPlugin, replacePluginRegistration, savePluginDefaultConfiguration, savePluginOrder, setPluginActivation, unregisterPlugin,
   type PluginActivationState, type PluginCatalogEntry, type PluginPackageMetadata, type PluginRegistration,
 } from '../../api/plugins'
 import { PluginConfigurationEditor, isGatewayPluginGroup } from './PluginConfigurationEditor'
@@ -122,9 +122,20 @@ export function PluginRegistrationsPage() {
     },
   })
   const activationMutation = useMutation({
-    mutationFn: ({ pluginId, activation }: { pluginId: string; activation: Exclude<PluginActivationState, 'Inherit'> }) => {
+    mutationFn: async ({ pluginId, activation, group }: { pluginId: string; activation: Exclude<PluginActivationState, 'Inherit'>; group: 'Gateway' | 'ServiceRoute' }) => {
       if (!pluginSettings.data) throw new Error('Plugin Activation Profile is not available. Please retry.')
-      return setPluginActivation(pluginId, activation, pluginSettings.data.revision)
+      let revision = pluginSettings.data.revision
+      if (activation === 'Disabled') {
+        const list = group === 'Gateway' ? 'gateway' : 'service-route'
+        const currentOrder = group === 'Gateway'
+          ? pluginSettings.data.gatewayPluginOrder
+          : pluginSettings.data.serviceRoutePluginOrder
+        if (currentOrder.includes(pluginId)) {
+          const updatedOrder = await savePluginOrder(list, currentOrder.filter(id => id !== pluginId), revision)
+          revision = updatedOrder.revision
+        }
+      }
+      return setPluginActivation(pluginId, activation, revision)
     },
     onSuccess: async result => {
       client.setQueryData(['plugin-settings', environment], result)
@@ -270,7 +281,7 @@ export function PluginRegistrationsPage() {
             busy={busy || activationMutation.isPending}
             activation={pluginSettings.data?.gatewayActivation.find(value => value.pluginId === item.pluginId)?.activation === 'Enabled' ? 'Enabled' : 'Disabled'}
             activationBusy={activationMutation.isPending && activationMutation.variables?.pluginId === item.pluginId}
-            onToggleActivation={() => activationMutation.mutate({ pluginId: item.pluginId, activation: pluginSettings.data?.gatewayActivation.find(value => value.pluginId === item.pluginId)?.activation === 'Enabled' ? 'Disabled' : 'Enabled' })}
+            onToggleActivation={() => activationMutation.mutate({ pluginId: item.pluginId, group: groupLabel(item.manifest.group) as 'Gateway' | 'ServiceRoute', activation: pluginSettings.data?.gatewayActivation.find(value => value.pluginId === item.pluginId)?.activation === 'Enabled' ? 'Disabled' : 'Enabled' })}
             onReplace={() => { setConfirming(null); setConfirmingReplace(item.pluginId) }}
             onConfirmReplace={() => replaceMutation.mutate(item)}
             onCancelReplace={() => setConfirmingReplace(null)}
