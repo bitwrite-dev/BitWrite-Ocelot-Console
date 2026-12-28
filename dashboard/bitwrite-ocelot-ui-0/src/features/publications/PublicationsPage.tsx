@@ -196,8 +196,7 @@ export function PublicationsPage() {
       const result = await createMutation.mutateAsync({
         snapshotVersion: snapshotVersion.toString(),
         initiatedBy: 'dashboard',
-        environment,
-        targetGatewayIds: allGatewayIds
+        environment
       })
 
       // Then execute it
@@ -245,8 +244,7 @@ function CurrentPublicationCard({ current }: { current: { current: { snapshotVer
     return (
       <Card className="border-dashed">
         <CardContent className="py-6 text-center text-sm text-muted-foreground">
-          No snapshot is currently published. Gateways are running their default
-          configuration.
+          No snapshot is currently published. The topology reports each Gateway's observed runtime state.
         </CardContent>
       </Card>
     )
