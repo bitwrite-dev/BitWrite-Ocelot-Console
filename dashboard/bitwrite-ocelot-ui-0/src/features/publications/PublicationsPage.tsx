@@ -16,8 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-import { usePublications, usePublicationDetail, useCreatePublication, usePublicationProgress, usePublicationDiff, useExecutePublication, useCurrentPublication, useCancelPublication } from './queries'
-import { useGateways } from '@/features/gateways/queries'
+import { usePublications, usePublicationDetail, useCreatePublication, usePublicationProgress, usePublicationDiff, useExecutePublication, useCurrentPublication, useCancelPublication, usePublicationHistory } from './queries'
 import { PublicationStatusBadge, PublicationProgressBar, GatewayProgressCard, MotionGraph } from './components'
 import { formatTimestamp, shortHash } from './queries'
 import { readSelectedEnvironment } from '@/lib/environment'
@@ -39,6 +38,7 @@ export function PublicationsPage() {
 
   const { data, isPending, isError, error, refetch } = usePublications(page)
   const { data: currentPublication } = useCurrentPublication()
+  const { data: publicationHistory } = usePublicationHistory()
   const { data: gatewaysData } = useGateways(1, 100)
   const allGatewayIds = gatewaysData?.gateways.map(g => g.id) ?? []
 
@@ -92,6 +92,7 @@ export function PublicationsPage() {
       />
 
       <PublicationControlRoom current={currentPublication?.current ?? null} />\n      <CurrentPublicationCard current={currentPublication ?? null} />
+      <PublicationTimeline publications={publicationHistory?.publications ?? []} />
 
       {creating && (
         <CreatePublicationFlow
@@ -222,6 +223,19 @@ export function PublicationsPage() {
       setIsPublishing(false)
     }
   }
+}
+
+
+function PublicationTimeline({ publications }: { publications: Array<{ id: string; snapshotVersion: number; status: string; startedAt: string; completedAt: string | null; failureReason: string | null }> }) {
+  const recent = [...publications].sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()).slice(0, 8)
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">Release timeline</CardTitle><CardDescription>Recent publication events. A successful publication changes the Environment's desired version; it does not prove every Gateway has converged.</CardDescription></CardHeader>
+      <CardContent>
+        {recent.length === 0 ? <p className="text-sm text-muted-foreground">No publication history is available.</p> : <ol className="relative ml-2 space-y-4 border-l pl-5">{recent.map(item => <li key={item.id} className="relative"><span className="absolute -left-[25px] top-1 size-2.5 rounded-full border border-primary bg-background" /><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold">Snapshot #{item.snapshotVersion}</span><PublicationStatusBadge status={item.status} /></div><p className="text-xs text-muted-foreground">{formatTimestamp(item.startedAt)}{item.completedAt ? ' · completed ' + formatTimestamp(item.completedAt) : ''}</p>{item.failureReason && <p className="mt-1 text-xs text-destructive">{item.failureReason}</p>}</li>)}</ol>}
+      </CardContent>
+    </Card>
+  )
 }
 
 function CurrentPublicationCard({ current }: { current: { current: { snapshotVersion: number } | null } | null }) {
