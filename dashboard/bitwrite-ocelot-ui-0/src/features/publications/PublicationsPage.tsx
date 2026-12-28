@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from 'react'\nimport { PublicationControlRoom } from './PublicationControlRoom'
 import { Loader2, Send, AlertCircle } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -91,7 +91,7 @@ export function PublicationsPage() {
         }
       />
 
-      <CurrentPublicationCard current={currentPublication ?? null} />
+      <PublicationControlRoom current={currentPublication?.current ?? null} />\n      <CurrentPublicationCard current={currentPublication ?? null} />
 
       {creating && (
         <CreatePublicationFlow
@@ -245,7 +245,7 @@ function CurrentPublicationCard({ current }: { current: { current: { snapshotVer
             Snapshot #{current.current.snapshotVersion}
           </span>
           <p className="text-sm text-muted-foreground ml-auto">
-            Gateways are running this snapshot.
+            This is the Environment's desired publication. Gateway runtime convergence is shown in the topology above.
           </p>
         </div>
       </CardContent>
