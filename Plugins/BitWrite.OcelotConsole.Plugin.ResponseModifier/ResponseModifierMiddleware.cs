@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace BitWrite.OcelotConsole.Plugin.ResponseModifier;
 
-/// <summary>Applies configured status and header changes immediately before the response starts.</summary>
+/// <summary>Applies configured status and header changes without buffering the response body.</summary>
 public sealed class ResponseModifierMiddleware
 {
     private readonly RequestDelegate _next;
@@ -22,22 +22,28 @@ public sealed class ResponseModifierMiddleware
         _options = options!;
     }
 
-    /// <summary>Registers the response changes before continuing the Ocelot pipeline.</summary>
+    /// <summary>Applies response changes now and reasserts them when response headers are committed.</summary>
     public Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        ApplyResponseChanges(context);
+
         context.Response.OnStarting(() =>
         {
-            if (_options.StatusCode is { } statusCode)
-                context.Response.StatusCode = statusCode;
-
-            foreach (var header in _options.Headers)
-                context.Response.Headers[header.Key] = header.Value;
-
+            ApplyResponseChanges(context);
             return Task.CompletedTask;
         });
 
         return _next(context);
+    }
+
+    private void ApplyResponseChanges(HttpContext context)
+    {
+        if (_options.StatusCode is { } statusCode)
+            context.Response.StatusCode = statusCode;
+
+        foreach (var header in _options.Headers)
+            context.Response.Headers[header.Key] = header.Value;
     }
 }
