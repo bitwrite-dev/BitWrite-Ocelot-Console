@@ -162,7 +162,6 @@ export function PluginRegistrationsPage() {
   }, [availablePlugins, groupFilter, search])
 
   const registeredPlugins = useMemo(() => {
-    const term = search.trim().toLowerCase()
     return (registrations.data?.plugins ?? []).filter(item => {
       const group = groupLabel(item.manifest.group)
       const groupMatches = registeredGroupFilter === 'All' || group === registeredGroupFilter
