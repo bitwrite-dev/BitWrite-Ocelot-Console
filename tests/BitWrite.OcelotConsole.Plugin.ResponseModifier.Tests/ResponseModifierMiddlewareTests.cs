@@ -38,7 +38,7 @@ public sealed class ResponseModifierMiddlewareTests
     public async Task InvokeAsync_PreservesDownstreamStatusWhenNoOverrideIsConfigured()
     {
         var context = new DefaultHttpContext();
-        var responseModifier = new RecordingResponseModifier(() => 1);
+        var responseModifier = new RecordingResponseModifier(() => 1, expectedOrder: 1);
         context.Items[typeof(IRuntimeDownstreamResponseModifier)] = responseModifier;
         var middleware = CreateMiddleware(
             """{"headers":{"X-BitWrite-Response-Modified":"true"}}""",
@@ -88,7 +88,7 @@ public sealed class ResponseModifierMiddlewareTests
             PluginId.Create(ResponseModifierPlugin.StablePluginId),
             RuntimeConfiguration.FromJson(configurationJson)));
 
-    private sealed class RecordingResponseModifier(Func<int> nextOrder) : IRuntimeDownstreamResponseModifier
+    private sealed class RecordingResponseModifier(Func<int> nextOrder, int expectedOrder = 2) : IRuntimeDownstreamResponseModifier
     {
         public int? StatusCode { get; private set; }
 
@@ -96,7 +96,7 @@ public sealed class ResponseModifierMiddlewareTests
 
         public void Apply(int? statusCode, IReadOnlyDictionary<string, string> headers)
         {
-            nextOrder().Should().Be(2);
+            nextOrder().Should().Be(expectedOrder);
             StatusCode = statusCode;
             foreach (var header in headers)
                 Headers[header.Key] = header.Value;
