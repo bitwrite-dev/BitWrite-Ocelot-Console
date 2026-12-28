@@ -190,7 +190,6 @@ export function PluginActivationV2Page() {
     },
     onSuccess: async (result, change) => {
       queryClient.setQueryData(['plugin-settings', environment], result)
-      setHistory({ past: [], present: change.list === 'gateway' ? result.gatewayPluginOrder : result.serviceRoutePluginOrder, future: [] })
       await queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
     },
     onError: async () => {
