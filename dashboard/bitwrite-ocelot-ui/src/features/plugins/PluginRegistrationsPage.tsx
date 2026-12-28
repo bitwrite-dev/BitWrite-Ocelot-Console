@@ -69,7 +69,8 @@ export function PluginRegistrationsPage() {
   const defaultConfiguration = useQuery({
     queryKey: ['plugin-default-configuration', environment, configurationPluginId],
     queryFn: ({ signal }) => getPluginDefaultConfiguration(configurationPluginId!, signal),
-    enabled: configurationPluginId !== null,
+    enabled: Boolean(configurationPluginId && registrations.data?.plugins.some(item =>
+      item.pluginId === configurationPluginId && groupLabel(item.manifest.group) === 'ServiceRoute')) ,
   })
   const pluginSettings = useQuery({
     queryKey: ['plugin-settings', environment],
@@ -475,11 +476,6 @@ function RegistrationCard({ item, configurationEntry, confirming, confirmingRepl
       <button type="button" className="registration-configuration-toggle" onClick={onConfigure}>
         <Settings2 size={14} /> Configuration <ArrowRight size={13}/>
       </button>
-    </div>}
-    {group === 'ServiceRoute' && configurationEntry && <div className="registration-configuration-action">
-      <Link className="registration-configuration-toggle" to="/routes">
-        <Settings2 size={14} /> Configure on a Route <ArrowRight size={13}/>
-      </Link>
     </div>}
 
     <footer className="registration-registered-footer">
