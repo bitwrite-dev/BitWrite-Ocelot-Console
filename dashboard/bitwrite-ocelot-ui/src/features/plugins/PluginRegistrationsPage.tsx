@@ -493,7 +493,7 @@ function RegistrationCard({ item, configurationEntry, confirming, confirmingRepl
     </div>
 
     <div className="registration-activation-row">
-      <div className="registration-activation-copy"><span className={`registration-activation-indicator ${activation === 'Enabled' ? 'is-enabled' : 'is-disabled'}`} /><span><strong>Gateway activation</strong><small>{activation === 'Enabled' ? 'Enabled in desired Environment configuration' : 'Disabled in desired Environment configuration'}</small></span></div>
+      <div className="registration-activation-copy"><span className={`registration-activation-indicator ${activation === 'Enabled' ? 'is-enabled' : 'is-disabled'}`} /><span><strong>Environment activation</strong><small>{activation === 'Enabled' ? 'Enabled in desired Environment configuration' : 'Disabled in desired Environment configuration'}</small></span></div>
       <button type="button" role="switch" aria-checked={activation === 'Enabled'} aria-label={`${activation === 'Enabled' ? 'Disable' : 'Enable'} ${manifest.name || item.pluginId}`} className={`activation-toggle ${activation === 'Enabled' ? 'is-on' : ''}`} disabled={busy || activationBusy || group === 'Plugin'} onClick={onToggleActivation}><span /></button>
     </div>
 
@@ -546,7 +546,7 @@ function RegistrationCard({ item, configurationEntry, confirming, confirmingRepl
         <div><span>SOURCE REPOSITORY</span><strong>{manifest.sourceRepository ? <a href={manifest.sourceRepository} target="_blank" rel="noreferrer">Open repository</a> : 'Not declared'}</strong></div>
         <div><span>PACKAGE DIGEST</span><strong className="registration-registered-digest">{manifest.packageDigest || 'Not reported'}</strong></div>
       </div>
-      <p>Registration represents the stable Control Plane identity only. The control above edits the root Gateway Activation decision in the Environment Activation Profile; Service and Route overrides remain managed at their owning resources. Runtime availability and publication remain separate.</p>
+      <p>Registration represents the stable Control Plane identity only. The control above edits the root Environment Activation decision in the Activation Profile; Service and Route overrides remain managed at their owning resources. Runtime availability and publication remain separate.</p>
     </details>
   </article>
 }
