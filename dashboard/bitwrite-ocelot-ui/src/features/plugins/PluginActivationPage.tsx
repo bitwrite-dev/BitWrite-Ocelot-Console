@@ -54,6 +54,7 @@ function OrderEditor({
   const [draft, setDraft] = useState(savedOrder)
   const [selectedPluginId, setSelectedPluginId] = useState('')
   const [draggedPluginId, setDraggedPluginId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<{ pluginId: string; position: 'before' | 'after' } | null>(null)
 
   const savedOrderKey = JSON.stringify(savedOrder)
   useEffect(() => {
@@ -67,17 +68,28 @@ function OrderEditor({
   const available = registeredPlugins.filter(plugin => !draft.includes(plugin.pluginId))
   const dirty = draft.length !== savedOrder.length || draft.some((id, index) => id !== savedOrder[index])
 
-  function moveTo(sourceId: string, targetId: string) {
+  function moveTo(sourceId: string, targetId: string, position: 'before' | 'after') {
     if (sourceId === targetId) return
     setDraft(current => {
-      const next = [...current]
-      const sourceIndex = next.indexOf(sourceId)
-      const targetIndex = next.indexOf(targetId)
+      const sourceIndex = current.indexOf(sourceId)
+      const targetIndex = current.indexOf(targetId)
       if (sourceIndex < 0 || targetIndex < 0) return current
+      const next = [...current]
       next.splice(sourceIndex, 1)
-      next.splice(targetIndex, 0, sourceId)
+      const insertionIndex = targetIndex + (position === 'after' ? 1 : 0) - (sourceIndex < targetIndex ? 1 : 0)
+      next.splice(insertionIndex, 0, sourceId)
       return next
     })
+  }
+
+  function handleDrop(event: React.DragEvent<HTMLLIElement>, targetId: string) {
+    event.preventDefault()
+    const sourceId = event.dataTransfer.getData('text/plugin-id') || draggedPluginId
+    const rect = event.currentTarget.getBoundingClientRect()
+    const position = event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before'
+    if (sourceId) moveTo(sourceId, targetId, position)
+    setDraggedPluginId(null)
+    setDropTarget(null)
   }
 
   function move(index: number, direction: -1 | 1) {
@@ -136,23 +148,53 @@ function OrderEditor({
             return (
               <li
                 key={pluginId}
-                draggable={!disabled}
-                onDragStart={event => {
-                  setDraggedPluginId(pluginId)
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('text/plain', pluginId)
-                }}
-                onDragOver={event => event.preventDefault()}
-                onDrop={event => {
+                onDragOver={event => {
+                  if (disabled || !draggedPluginId || draggedPluginId === pluginId) return
                   event.preventDefault()
-                  const sourceId = draggedPluginId ?? event.dataTransfer.getData('text/plain')
-                  if (sourceId) moveTo(sourceId, pluginId)
-                  setDraggedPluginId(null)
+                  event.dataTransfer.dropEffect = 'move'
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  setDropTarget({
+                    pluginId,
+                    position: event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before',
+                  })
                 }}
-                onDragEnd={() => setDraggedPluginId(null)}
-                className={draggedPluginId === pluginId ? 'is-dragging' : ''}
+                onDrop={event => handleDrop(event, pluginId)}
+                className={[
+                  draggedPluginId === pluginId ? 'is-dragging' : '',
+                  dropTarget?.pluginId === pluginId ? `is-drop-${dropTarget.position}` : '',
+                ].filter(Boolean).join(' ')}
               >
-                <span className="activation-order-position"><span className="activation-order-grip" aria-hidden="true">⠿</span>{String(index + 1).padStart(2, '0')}</span>
+                <span className="activation-order-position">
+                  <span
+                    className="activation-order-grip"
+                    role="button"
+                    tabIndex={disabled ? -1 : 0}
+                    draggable={!disabled}
+                    aria-label={`Drag to reorder ${plugin ? pluginName(plugin) : pluginId}`}
+                    title="Drag to reorder"
+                    onDragStart={event => {
+                      event.stopPropagation()
+                      setDraggedPluginId(pluginId)
+                      event.dataTransfer.effectAllowed = 'move'
+                      event.dataTransfer.setData('text/plugin-id', pluginId)
+                    }}
+                    onDragEnd={() => {
+                      setDraggedPluginId(null)
+                      setDropTarget(null)
+                    }}
+                    onKeyDown={event => {
+                      if (disabled) return
+                      if (event.key === 'ArrowUp' && index > 0) {
+                        event.preventDefault()
+                        move(index, -1)
+                      } else if (event.key === 'ArrowDown' && index < draft.length - 1) {
+                        event.preventDefault()
+                        move(index, 1)
+                      }
+                    }}
+                  >⠿</span>
+                  {String(index + 1).padStart(2, '0')}
+                </span>
                 <span className="activation-order-plugin">
                   <strong>{plugin ? pluginName(plugin) : 'Registration unavailable'}</strong>
                   <code>{pluginId}</code>
