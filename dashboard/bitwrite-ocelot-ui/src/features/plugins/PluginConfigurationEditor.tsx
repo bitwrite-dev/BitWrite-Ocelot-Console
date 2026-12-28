@@ -238,7 +238,7 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
               <AlertCircle size={18} />
               <div>
                 <strong>Schema unavailable</strong>
-                <p>{schemaQuery.error instanceof Error ? schemaQuery.error.message : 'This Plugin does not expose a Gateway configuration schema through the Control Plane.'} You can still inspect the stored configuration in JSON mode only when a schema is available.</p>
+                <p>{schemaQuery.error instanceof Error ? schemaQuery.error.message : `This Plugin does not expose a ${scope} configuration schema through the Control Plane.`} You can still inspect the stored configuration in JSON mode only when a schema is available.</p>
               </div>
             </div>
           )}
