@@ -327,3 +327,51 @@ export function unregisterPlugin(registration: PluginRegistration) {
     environmentScoped: true,
   })
 }
+
+
+export interface PluginDefaultConfiguration {
+  pluginId: string
+  schemaVersion: number
+  registrationIncarnation: number
+  revision: number
+  configuration: string
+}
+
+export function getPluginDefaultConfiguration(pluginId: string, signal?: AbortSignal) {
+  return apiRequest<PluginDefaultConfiguration>(
+    `/api/v1/plugin-registrations/${encodeURIComponent(pluginId)}/default-configuration`,
+    { signal, environmentScoped: true },
+  )
+}
+
+export function savePluginDefaultConfiguration(
+  pluginId: string,
+  registrationIncarnation: number,
+  revision: number,
+  configuration: unknown,
+) {
+  return apiRequest<PluginDefaultConfiguration>(
+    `/api/v1/plugin-registrations/${encodeURIComponent(pluginId)}/default-configuration`,
+    {
+      method: 'PUT',
+      environmentScoped: true,
+      headers: { 'If-Match': `"inc-${registrationIncarnation}:rev-${revision}"` },
+      body: JSON.stringify({ configuration }),
+    },
+  )
+}
+
+export function deletePluginDefaultConfiguration(
+  pluginId: string,
+  registrationIncarnation: number,
+  revision: number,
+) {
+  return apiRequest<void>(
+    `/api/v1/plugin-registrations/${encodeURIComponent(pluginId)}/default-configuration`,
+    {
+      method: 'DELETE',
+      environmentScoped: true,
+      headers: { 'If-Match': `"inc-${registrationIncarnation}:rev-${revision}"` },
+    },
+  )
+}

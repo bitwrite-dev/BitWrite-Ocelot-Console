@@ -5,7 +5,7 @@ import { AlertCircle, Braces, ChevronDown, Code2, FileJson, Save, ShieldCheck } 
 import { OcelotJsonEditor } from '../../components/OcelotJsonPreview'
 import { useEnvironment } from '../../app/environment-context'
 import {
-  getPluginConfigurationSchema, saveGatewayPluginConfiguration,
+  getPluginConfigurationSchema, getPluginDefaultConfiguration, saveGatewayPluginConfiguration,
   type PluginCatalogEntry,
 } from '../../api/plugins'
 
@@ -72,7 +72,7 @@ export function supportsSchemaDrivenForm(schema: JsonSchema): boolean {
   })
 }
 
-export function PluginConfigurationEditor({ entry, configuration, revision, onSaved, embedded = false, scope = 'Gateway', onConfigurationChange }: {
+export function PluginConfigurationEditor({ entry, configuration, revision, onSaved, embedded = false, scope = 'Gateway', onConfigurationChange, onSaveConfiguration }: {
   entry: PluginCatalogEntry
   configuration: string | null
   revision: number
@@ -80,11 +80,18 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   embedded?: boolean
   scope?: 'Gateway' | 'Service' | 'Route'
   onConfigurationChange?: (configuration: string) => void
+  onSaveConfiguration?: (configuration: unknown) => Promise<unknown>
 }) {
   const pluginId = entry.pluginId || entry.manifest?.id || ''
   const { environment } = useEnvironment()
   const [expanded, setExpanded] = useState(embedded)
   const [editorMode, setEditorMode] = useState<'visual' | 'json'>('visual')
+  const defaultConfigurationQuery = useQuery({
+    queryKey: ['plugin-default-configuration', environment, pluginId],
+    queryFn: ({ signal }) => getPluginDefaultConfiguration(pluginId, signal),
+    enabled: scope !== 'Gateway' && Boolean(pluginId) && expanded,
+    retry: false,
+  })
   const schemaQuery = useQuery({
     queryKey: ['plugin-configuration-schema', environment, pluginId, scope],
     queryFn: ({ signal }) => getPluginConfigurationSchema(pluginId, scope, signal),
@@ -95,7 +102,12 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   const [message, setMessage] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  useEffect(() => setJson(configuration || schemaQuery.data?.defaultConfiguration || '{}'), [configuration, schemaQuery.data?.defaultConfiguration])
+  useEffect(() => setJson(
+    configuration ||
+    defaultConfigurationQuery.data?.configuration ||
+    schemaQuery.data?.defaultConfiguration ||
+    '{}',
+  ), [configuration, defaultConfigurationQuery.data?.configuration, schemaQuery.data?.defaultConfiguration])
 
   const schemaResult = schemaQuery.data
   const parsedSchema = useMemo(() => {
@@ -105,8 +117,15 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   const useForm = Boolean(parsedSchema && supportsSchemaDrivenForm(parsedSchema))
   const value = useMemo(() => parseObject(json), [json])
   const save = useMutation({
-    mutationFn: () => saveGatewayPluginConfiguration(pluginId, JSON.parse(json), revision),
-    onSuccess: () => { setMessage('Configuration saved as desired state. A new Snapshot and Publication are required before Gateway Nodes apply it.'); onSaved() },
+    mutationFn: () => onSaveConfiguration
+      ? onSaveConfiguration(JSON.parse(json))
+      : saveGatewayPluginConfiguration(pluginId, JSON.parse(json), revision),
+    onSuccess: () => {
+      setMessage(onSaveConfiguration
+        ? 'Plugin default configuration saved.'
+        : 'Configuration saved as desired state. A new Snapshot and Publication are required before Gateway Nodes apply it.')
+      onSaved()
+    },
   })
 
   function updateField(key: string, next: unknown) {

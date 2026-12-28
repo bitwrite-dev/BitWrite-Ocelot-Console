@@ -444,11 +444,34 @@ Configuration scopes. Under the currently approved group rules:
 - ServiceRoute Plugin Configuration is maintained at Service or Route
   scope; Route Configuration fully replaces Service Configuration.
 - If neither applicable scope supplies Configuration, the Plugin's
-  existing schema/default and `None`/`Optional`/`Required` rules apply.
+  registered default configuration is used when present; otherwise the
+  Configuration Schema default and `None`/`Optional`/`Required` rules
+  apply.
 
-Any future expansion of ServiceRoute Configuration to Global or Gateway
-settings requires a separate explicit decision; it must not be inferred
-from the activation hierarchy.
+**Plugin Default Configuration is a separate Control Plane concept, not an
+additional execution scope.** Each registered Plugin may have one editable
+default configuration document, independent of Activation and independent
+of Gateway, Service, and Route bindings. It is owned by the Plugin
+registration and is not included in Gateway settings.
+
+The default document is stored separately from Service/Route binding
+configuration. When a user adds a ServiceRoute Plugin to a Service or Route,
+the Dashboard may use the Plugin default document to initialize the
+binding editor. A user-saved binding configuration is independent and
+takes precedence as a complete document; it is not merged with the Plugin
+default. Route configuration continues to fully replace Service
+configuration.
+
+Plugin Default Configuration is validated against the registered
+Package's configuration schema when saved. It is scoped to the current
+registration incarnation and is deleted when that registration is
+unregistered. A later registration starts without the previous default
+configuration. This lifecycle does not change Plugin Activation or
+Snapshot scope rules.
+
+Any future expansion of ServiceRoute execution Configuration to Global or
+Gateway settings requires a separate explicit decision; it must not be
+inferred from the activation hierarchy.
 
 ### 5.5 Gateway Plugins
 
