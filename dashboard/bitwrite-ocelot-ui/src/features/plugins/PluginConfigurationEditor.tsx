@@ -50,7 +50,7 @@ export function isGatewayPluginGroup(value: string | number | null | undefined):
   return normalized === '1' || normalized === 'gateway'
 }
 
-function supportedForm(schema: JsonSchema): boolean {
+export function supportsSchemaDrivenForm(schema: JsonSchema): boolean {
   if (schema.type !== 'object' || !schema.properties || schema.additionalProperties === true) return false
   const rules = (schema as JsonSchema & { allOf?: ConditionalSchemaRule[] }).allOf ?? []
   const supportedRules = rules.every(rule => {
@@ -102,7 +102,7 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
     if (!schemaResult?.isValid) return null
     try { return JSON.parse(schemaResult.jsonSchema) as JsonSchema } catch { return null }
   }, [schemaResult])
-  const useForm = Boolean(parsedSchema && supportedForm(parsedSchema))
+  const useForm = Boolean(parsedSchema && supportsSchemaDrivenForm(parsedSchema))
   const value = useMemo(() => parseObject(json), [json])
   const save = useMutation({
     mutationFn: () => saveGatewayPluginConfiguration(pluginId, JSON.parse(json), revision),
