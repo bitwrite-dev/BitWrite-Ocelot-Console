@@ -121,7 +121,6 @@ export function PluginActivationV2Page() {
   const [history, setHistory] = useState<HistoryState>({ past: [], present: [], future: [] })
   const [draggedPluginId, setDraggedPluginId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ pluginId: string; position: 'before' | 'after' } | null>(null)
-  const [libraryOpen, setLibraryOpen] = useState(false)
   const [mobileLibraryOpen, setMobileLibraryOpen] = useState(false)
 
   const registrationsQuery = useQuery({
@@ -159,6 +158,30 @@ export function PluginActivationV2Page() {
     setDropTarget(null)
     setDraggedPluginId(null)
   }, [savedOrderKey, group])
+
+  useEffect(() => {
+    function handleHistoryShortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+      event.preventDefault()
+      if (event.shiftKey) {
+        setHistory(current => {
+          if (!current.future.length) return current
+          const [next, ...future] = current.future
+          return { past: [...current.past, current.present], present: next, future }
+        })
+      } else {
+        setHistory(current => {
+          if (!current.past.length) return current
+          const previous = current.past[current.past.length - 1]
+          return { past: current.past.slice(0, -1), present: previous, future: [current.present, ...current.future] }
+        })
+      }
+    }
+    window.addEventListener('keydown', handleHistoryShortcut)
+    return () => window.removeEventListener('keydown', handleHistoryShortcut)
+  }, [])
 
   const orderMutation = useMutation({
     mutationFn: async (change: { list: PluginOrderList; order: string[] }) => {
@@ -206,9 +229,7 @@ export function PluginActivationV2Page() {
     if (pluginId === targetId) return
     const current = history.present
     const sourceIndex = current.indexOf(pluginId)
-    const targetIndex = current.indexOf(targetId)
     const isLibraryItem = sourceIndex < 0
-    if (!isLibraryItem && sourceIndex < 0) return
     if (isLibraryItem && !pluginById.has(pluginId)) return
     const next = [...current]
     if (!isLibraryItem) next.splice(sourceIndex, 1)
@@ -318,7 +339,7 @@ export function PluginActivationV2Page() {
               <div className="pipeline2-history-actions">
                 <button type="button" disabled={!history.past.length || busy} onClick={undo} title="Undo (Ctrl+Z)"><Undo2 size={15} /><span>Undo</span></button>
                 <button type="button" disabled={!history.future.length || busy} onClick={redo} title="Redo (Ctrl+Shift+Z)"><Redo2 size={15} /><span>Redo</span></button>
-                <button type="button" className="pipeline2-add-step" disabled={busy || unassignedCount === 0} onClick={() => { setLibraryOpen(value => !value); setMobileLibraryOpen(true) }}><Plus size={15} /> Add Step</button>
+                <button type="button" className="pipeline2-add-step" disabled={busy || unassignedCount === 0} onClick={() => { setSearch(''); if (window.matchMedia('(max-width: 700px)').matches) setMobileLibraryOpen(true); else document.querySelector<HTMLInputElement>('.pipeline2-search input')?.focus() }}><Plus size={15} /> Add Step</button>
               </div>
             </div>
 
