@@ -22,8 +22,6 @@ using ValidationError = BitWrite.OcelotConsole.Domain.Services.ValidationError;
 
 namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Snapshot;
 
-namespace BitWrite.OcelotConsole.Application.Tests.UseCases.Snapshot;
-
 /// <summary>
 /// The preview that makes a create page able to show the state before sealing it.
 /// </summary>
