@@ -16,7 +16,10 @@ public sealed class RedisPluginDefaultConfigurationRepository : IPluginDefaultCo
         local registrationKey = KEYS[2]
         local valueKey = KEYS[3]
         if redis.call('GET', lockKey) ~= ARGV[1] then return -1 end
-        if redis.call('TYPE', registrationKey)['ok'] ~= 'hash' then return -2 end
+        local registrationType = redis.call('TYPE', registrationKey)['ok']
+        if registrationType ~= 'hash' then return -2 end
+        local valueType = redis.call('TYPE', valueKey)['ok']
+        if valueType ~= 'none' and valueType ~= 'string' then return -5 end
         if redis.call('HGET', registrationKey, 'RegistrationIncarnation') ~= ARGV[2] then return -3 end
         local current = redis.call('GET', valueKey)
         if not current then return 0 end
@@ -32,7 +35,10 @@ public sealed class RedisPluginDefaultConfigurationRepository : IPluginDefaultCo
         local registrationKey = KEYS[2]
         local valueKey = KEYS[3]
         if redis.call('GET', lockKey) ~= ARGV[1] then return -1 end
-        if redis.call('TYPE', registrationKey)['ok'] ~= 'hash' then return -2 end
+        local registrationType = redis.call('TYPE', registrationKey)['ok']
+        if registrationType ~= 'hash' then return -2 end
+        local valueType = redis.call('TYPE', valueKey)['ok']
+        if valueType ~= 'none' and valueType ~= 'string' then return -5 end
         if redis.call('HGET', registrationKey, 'RegistrationIncarnation') ~= ARGV[2] then return -3 end
         local current = redis.call('GET', valueKey)
         local revision = 0
@@ -113,6 +119,7 @@ public sealed class RedisPluginDefaultConfigurationRepository : IPluginDefaultCo
         if (result == -1) throw new DomainException("Plugin registration lock was lost.", "PLUGIN_LOCK_FENCED_OUT");
         if (result == -2 || result == -3) throw new DomainException("Plugin registration changed while deleting its default configuration.", "PLUGIN_INCARNATION_CONFLICT");
         if (result == -4) throw new DomainException("Stored Plugin default configuration belongs to another registration.", "PLUGIN_DEFAULT_CONFIGURATION_STALE");
+        if (result == -5) throw new DomainException("Plugin default configuration Redis key has an invalid type.", "PLUGIN_DEFAULT_CONFIGURATION_INVALID_STATE");
         return result == 1;
     }
 }
