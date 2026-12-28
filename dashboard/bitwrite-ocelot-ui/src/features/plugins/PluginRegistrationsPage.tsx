@@ -10,8 +10,8 @@ import {
   Search, Settings2, ShieldAlert, ShieldCheck, Trash2, Workflow, X,
 } from 'lucide-react'
 import {
-  getPluginCatalog, getPluginConfigurationSchema, getPluginPackages, getPluginRegistrations, getPluginSettings,
-  registerPlugin, replacePluginRegistration, unregisterPlugin,
+  getPluginCatalog, getPluginConfigurationSchema, getPluginDefaultConfiguration, getPluginPackages, getPluginRegistrations, getPluginSettings,
+  registerPlugin, replacePluginRegistration, savePluginDefaultConfiguration, unregisterPlugin,
   type PluginCatalogEntry, type PluginPackageMetadata, type PluginRegistration,
 } from '../../api/plugins'
 import { PluginConfigurationEditor, isGatewayPluginGroup } from './PluginConfigurationEditor'
@@ -65,6 +65,11 @@ export function PluginRegistrationsPage() {
   const registeredCatalog = useQuery({
     queryKey: ['plugin-catalog', 'registered-config', environment],
     queryFn: ({ signal }) => getPluginCatalog({ page: 1, pageSize: 100, registered: true }, signal),
+  })
+  const defaultConfiguration = useQuery({
+    queryKey: ['plugin-default-configuration', environment, configurationPluginId],
+    queryFn: ({ signal }) => getPluginDefaultConfiguration(configurationPluginId!, signal),
+    enabled: configurationPluginId !== null,
   })
   const pluginSettings = useQuery({
     queryKey: ['plugin-settings', environment],
@@ -250,13 +255,20 @@ export function PluginRegistrationsPage() {
       return <PluginConfigurationDrawer
         item={selectedItem}
         entry={selectedEntry}
-        configuration={pluginSettings.data?.gatewayConfiguration.find(value => value.pluginId === configurationPluginId)?.configuration ?? null}
-        revision={pluginSettings.data?.revision ?? -1}
-        configurationReady={Boolean(pluginSettings.data)}
-        configurationError={pluginSettings.isError ? errorMessage(pluginSettings.error) : null}
+        configuration={selectedItem.manifest.group === 'Gateway'
+          ? pluginSettings.data?.gatewayConfiguration.find(value => value.pluginId === configurationPluginId)?.configuration ?? null
+          : defaultConfiguration.data?.configuration ?? null}
+        revision={selectedItem.manifest.group === 'Gateway' ? pluginSettings.data?.revision ?? -1 : defaultConfiguration.data?.revision ?? 0}
+        registrationIncarnation={selectedItem.registrationIncarnation}
+        scope={selectedItem.manifest.group === 'Gateway' ? 'Gateway' : 'Service'}
+        configurationReady={selectedItem.manifest.group === 'Gateway' ? Boolean(pluginSettings.data) : Boolean(defaultConfiguration.data)}
+        configurationError={selectedItem.manifest.group === 'Gateway'
+          ? pluginSettings.isError ? errorMessage(pluginSettings.error) : null
+          : defaultConfiguration.isError ? errorMessage(defaultConfiguration.error) : null}
         onClose={() => setConfigurationPluginId(null)}
         onSaved={() => {
           void client.invalidateQueries({ queryKey: ['plugin-settings'] })
+          void client.invalidateQueries({ queryKey: ['plugin-default-configuration', environment, configurationPluginId] })
           void client.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
         }}
       />
@@ -344,11 +356,13 @@ function catalogAvailabilityLabel(value: string | null | undefined): string {
   return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Unknown'
 }
 
-function PluginConfigurationDrawer({ item, entry, configuration, revision, configurationReady, configurationError, onClose, onSaved }: {
+function PluginConfigurationDrawer({ item, entry, configuration, revision, registrationIncarnation, scope, configurationReady, configurationError, onClose, onSaved }: {
   item: PluginRegistration
   entry: PluginCatalogEntry
   configuration: string | null
   revision: number
+  registrationIncarnation: number
+  scope: 'Gateway' | 'Service'
   configurationReady: boolean
   configurationError: string | null
   onClose: () => void
@@ -366,9 +380,9 @@ function PluginConfigurationDrawer({ item, entry, configuration, revision, confi
     <aside className="snapshot-drawer plugin-configuration-drawer" role="dialog" aria-modal="true" aria-label={`Configure ${item.manifest.name || item.pluginId}`}>
       <header className="snapshot-drawer-header">
         <div>
-          <span className="eyebrow">GATEWAY PLUGIN · ENVIRONMENT CONFIGURATION</span>
+          <span className="eyebrow">{scope === 'Gateway' ? 'GATEWAY PLUGIN · ENVIRONMENT CONFIGURATION' : 'SERVICEROUTE PLUGIN · DEFAULT CONFIGURATION'}</span>
           <h2>{item.manifest.name || item.pluginId}</h2>
-          <p>{item.pluginId} · Desired configuration</p>
+          <p>{item.pluginId} · {scope === 'Gateway' ? 'Desired configuration' : 'Registration-owned defaults'}</p>
         </div>
         <button type="button" className="snapshot-icon-button" aria-label="Close configuration panel" onClick={onClose}><X size={18}/></button>
       </header>
@@ -380,6 +394,8 @@ function PluginConfigurationDrawer({ item, entry, configuration, revision, confi
           configuration={configuration}
           revision={revision}
           onSaved={onSaved}
+          onSaveConfiguration={scope === 'Gateway' ? undefined : value => savePluginDefaultConfiguration(item.pluginId, registrationIncarnation, revision, value)}
+          scope={scope}
           embedded
         />}
       </div>
@@ -407,13 +423,14 @@ function RegistrationCard({ item, configurationEntry, confirming, confirmingRepl
   const groupIcon = group === 'Gateway' ? <Network size={18}/> : group === 'ServiceRoute' ? <Boxes size={18}/> : <Package size={18}/>
   const availability = catalogAvailabilityLabel(item.catalogAvailability)
   const gatewayPlugin = isGatewayPluginGroup(manifest.group) && Boolean(configurationEntry)
+  const configurationScope = gatewayPlugin ? 'Gateway' : 'Service'
   const configurationSchema = useQuery({
-    queryKey: ['plugin-configuration-schema', environment, item.pluginId, 'Gateway'],
-    queryFn: ({ signal }) => getPluginConfigurationSchema(item.pluginId, 'Gateway', signal),
-    enabled: gatewayPlugin,
+    queryKey: ['plugin-configuration-schema', environment, item.pluginId, configurationScope],
+    queryFn: ({ signal }) => getPluginConfigurationSchema(item.pluginId, configurationScope, signal),
+    enabled: Boolean(configurationEntry),
     retry: false,
   })
-  const canConfigure = gatewayPlugin && configurationSchema.data?.isValid === true
+  const canConfigure = Boolean(configurationEntry) && configurationSchema.data?.isValid === true
 
   return <article className={`registration-plugin-card registration-plugin-card--registered registration-plugin-card--${group === 'Gateway' ? 'gateway' : 'service'}`}>
     <div className="registration-plugin-card-topline"/>
