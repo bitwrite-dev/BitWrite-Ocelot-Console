@@ -1,6 +1,6 @@
 # Response Modifier Plugin
 
-A proof-of-concept Gateway Runtime Plugin for Ocelot 20.0.0.
+A proof-of-concept **ServiceRoute Runtime Plugin** for Ocelot 20.0.0.
 
 The Plugin demonstrates response processing after the downstream pipeline has
 completed. It buffers the response body while Ocelot executes, then optionally

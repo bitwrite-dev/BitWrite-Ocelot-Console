@@ -9,8 +9,8 @@
     <PackageId>BitWrite.OcelotConsole.Plugin.ResponseModifier</PackageId>
     <PackageVersion>1.0.0-preview.1</PackageVersion>
     <Authors>BitWrite</Authors>
-    <Description>Proof-of-concept Gateway Plugin that modifies downstream response status and headers.</Description>
-    <PackageTags>bitwrite;ocelot;plugin;gateway;response;modifier</PackageTags>
+    <Description>Proof-of-concept ServiceRoute Runtime Plugin that modifies downstream response status and headers.</Description>
+    <PackageTags>bitwrite;ocelot;plugin;service-route;response;modifier</PackageTags>
     <PackageProjectUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</PackageProjectUrl>
     <RepositoryUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
