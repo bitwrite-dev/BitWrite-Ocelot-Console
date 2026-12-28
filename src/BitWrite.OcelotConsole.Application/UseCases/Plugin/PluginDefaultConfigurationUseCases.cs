@@ -95,7 +95,7 @@ public sealed class PluginDefaultConfigurationUseCases
         var schema = await GetSchema(plugin, cancellationToken);
         if (!ConfigurationDocument.TryFromJson(command.Configuration, out var document, out _) ||
             document is null ||
-            document.Root.ValueKind != System.Text.Json.JsonValueKind.Object)
+            document.Root?.ValueKind != System.Text.Json.JsonValueKind.Object)
         {
             throw new DomainException(
                 "Configuration must be a valid JSON object.",
