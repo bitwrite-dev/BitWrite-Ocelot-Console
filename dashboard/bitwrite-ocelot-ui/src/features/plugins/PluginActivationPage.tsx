@@ -313,6 +313,12 @@ export function PluginActivationPage() {
         <p><strong>Activation is desired configuration, not Runtime state.</strong> Saving here does not load or execute a Plugin. A new Snapshot and Publication are required before Gateway Nodes apply these changes.</p>
       </div>
 
+      <div className="activation-summary" aria-label="Plugin activation summary">
+        <div><span>Registered Plugins</span><strong>{sortedPlugins.length}</strong></div>
+        <div><span>Enabled</span><strong className="is-enabled">{enabledCount}</strong></div>
+        <div><span>Disabled</span><strong>{sortedPlugins.length - enabledCount}</strong></div>
+      </div>
+
       <section className="activation-workspace">
         <div className="activation-section-heading">
           <div><span className="activation-eyebrow">ENVIRONMENT-WIDE ACTIVATION</span><h2>Plugin activation</h2><p>Set the desired Environment-wide state for registered Plugins. ServiceRoute activation can still be overridden at Service and Route.</p></div>
