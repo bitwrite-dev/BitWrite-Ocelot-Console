@@ -40,8 +40,6 @@ export function PublicationsPage() {
   const { data, isPending, isError, error, refetch } = usePublications(page)
   const { data: currentPublication } = useCurrentPublication()
   const { data: publicationHistory } = usePublicationHistory()
-  const { data: gatewaysData } = useGateways(1, 100)
-  const allGatewayIds = gatewaysData?.gateways.map(g => g.id) ?? []
 
   const createMutation = useCreatePublication()
   const cancelMutation = useCancelPublication()
