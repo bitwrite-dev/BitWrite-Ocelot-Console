@@ -26,7 +26,7 @@ import {
   Activity, ArrowDownRight, ArrowUpRight, Boxes, ChevronDown,
   ChevronRight, CircleHelp, FileCode2, Gauge, GitBranch,
   Layers3, LayoutDashboard, LifeBuoy, Menu, Network, Package,
-  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2, SlidersHorizontal, AlertTriangle, CheckCircle2,
+  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2, AlertTriangle, CheckCircle2,
   ShieldCheck, Workflow, X, LogOut,
 } from 'lucide-react'
 
@@ -99,7 +99,7 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogou
             const draftCount = item.path === '/routes' ? draftCounts.routes
               : item.path === '/services' ? draftCounts.services
               : item.path === '/configuration' ? draftCounts.globalConfig
-              : item.path === '/plugins/activation' ? draftCounts.pluginSettings : null
+              : item.path === '/plugins/registrations' ? draftCounts.pluginSettings : null
             return <NavLink key={item.path} to={item.path} end={item.path === '/'} title={collapsed ? item.label : undefined}
               onClick={onMobileClose} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
               <Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>
