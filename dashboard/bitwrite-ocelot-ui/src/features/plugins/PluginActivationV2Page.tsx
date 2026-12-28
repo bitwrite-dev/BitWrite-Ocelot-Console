@@ -188,9 +188,9 @@ export function PluginActivationV2Page() {
       if (!settings) throw new Error('Plugin settings are not available.')
       return savePluginOrder(change.list, change.order, settings.revision)
     },
-    onSuccess: async result => {
+    onSuccess: async (result, change) => {
       queryClient.setQueryData(['plugin-settings', environment], result)
-      setHistory({ past: [], present: group === 'Gateway' ? result.gatewayPluginOrder : result.serviceRoutePluginOrder, future: [] })
+      setHistory({ past: [], present: change.list === 'gateway' ? result.gatewayPluginOrder : result.serviceRoutePluginOrder, future: [] })
       await queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
     },
     onError: async () => {
