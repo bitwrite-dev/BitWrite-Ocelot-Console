@@ -3670,3 +3670,34 @@ body { background: var(--canvas); color: var(--text-primary); }
   .pipeline2-node-info strong { font-size:9px; }
   .pipeline2-node-info code { font-size:7px; }
 }
+
+
+/* Registered Plugin Activation controls */
+.registration-activation-row {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  margin:14px 0 12px;
+  padding:12px 13px;
+  border:1px solid #D7E3EF;
+  border-radius:10px;
+  background:linear-gradient(110deg,#F5F9FE 0%,#FFFFFF 78%);
+}
+.registration-activation-copy { display:flex; min-width:0; align-items:center; gap:10px; }
+.registration-activation-copy > span:last-child { display:flex; min-width:0; flex-direction:column; gap:3px; }
+.registration-activation-copy strong { color:#213B59; font-size:11px; font-weight:750; }
+.registration-activation-copy small { color:#62758C; font-size:9px; line-height:1.45; }
+.registration-activation-indicator { width:9px; height:9px; flex:0 0 9px; border-radius:50%; background:#8796A8; box-shadow:0 0 0 4px #E8EDF3; }
+.registration-activation-indicator.is-enabled { background:#16845B; box-shadow:0 0 0 4px #DDF3E9; }
+.registration-activation-indicator.is-disabled { background:#8997A8; }
+.registration-activation-row .activation-toggle { flex:0 0 38px; }
+.registration-registered-card { border-color:#CFDCE9; box-shadow:0 3px 12px rgba(32,57,82,.045); }
+.registration-registered-card:hover { border-color:#AFC4D9; box-shadow:0 8px 22px rgba(32,57,82,.085); }
+.registration-registered-card .registration-registered-heading h3 { color:#1D3551; }
+.registration-registered-card .registration-registered-meta { color:#5F7187; }
+.registration-activation-row .activation-toggle:focus-visible { outline:3px solid rgba(43,117,181,.25); outline-offset:3px; }
+@media (max-width:520px) {
+  .registration-activation-row { margin-top:11px; padding:10px; }
+  .registration-activation-copy small { max-width:235px; }
+}
