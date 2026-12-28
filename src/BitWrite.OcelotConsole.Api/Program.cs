@@ -191,6 +191,7 @@ namespace BitWrite.OcelotConsole.Api
             // and the host fails to start with "Unable to resolve service for type".
             builder.Services.AddScoped<IRuntimeInstanceRepository, RedisRuntimeInstanceRepository>();
             builder.Services.AddScoped<IPluginRepository, RedisPluginRepository>();
+            builder.Services.AddScoped<IPluginDefaultConfigurationRepository, RedisPluginDefaultConfigurationRepository>();
             builder.Services.AddScoped<AppInterfaces.IDeliveryAttemptRepository, RedisDeliveryAttemptRepository>();
             builder.Services.AddScoped<AppInterfaces.IPluginReferenceInspector, RedisPluginReferenceInspector>();
             builder.Services.AddScoped<AppInterfaces.IPublicationProgressRepository, RedisPublicationProgressRepository>();
@@ -305,6 +306,7 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddScoped<GetPluginReferencesQueryHandler>();
             builder.Services.AddScoped<GetPluginSettingsQueryHandler>();
             builder.Services.AddScoped<GetPluginConfigurationSchemaQueryHandler>();
+            builder.Services.AddScoped<PluginDefaultConfigurationUseCases>();
             builder.Services.AddScoped<PluginSettingsCommandHandler>();
             builder.Services.AddScoped<ServicePluginBindingCommandHandler>();
             builder.Services.AddScoped<RoutePluginBindingCommandHandler>();
