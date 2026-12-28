@@ -174,6 +174,14 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         if (entries.Length == 0)
             return null;
 
+        var storedId = GetEntry(entries, "Id");
+        if (!string.Equals(storedId, id.Value, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Plugin record key '{id.Value}' does not match its stored PluginId. " +
+                "Reset or remove the invalid development record; no legacy record conversion is performed.");
+        }
+
         var metadataJson = GetEntry(entries, "Metadata");
         if (string.IsNullOrWhiteSpace(metadataJson))
         {
@@ -182,11 +190,22 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
                 "Reset development Redis before running the Plugin-first schema.");
         }
 
-        var metadata = JsonSerializer.Deserialize<PluginRegistrationMetadata>(
-            metadataJson,
-            MetadataJson)
-            ?? throw new InvalidOperationException(
-                $"Plugin '{id.Value}' has unreadable registration metadata.");
+        PluginRegistrationMetadata metadata;
+        try
+        {
+            metadata = JsonSerializer.Deserialize<PluginRegistrationMetadata>(
+                metadataJson,
+                MetadataJson)
+                ?? throw new InvalidOperationException(
+                    $"Plugin '{id.Value}' has unreadable registration metadata.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{id.Value}' has malformed registration metadata. " +
+                "Reset or remove the invalid development record; no legacy conversion is performed.",
+                exception);
+        }
 
         if (!long.TryParse(GetEntry(entries, "RegistrationIncarnation"), out var incarnation) ||
             incarnation <= 0)
@@ -196,15 +215,21 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
                 "Reset development Redis before running the lifecycle-aware schema.");
         }
 
+        if (!long.TryParse(GetEntry(entries, "RegistrationRevision"), out var revision) ||
+            revision <= 0)
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{id.Value}' has no valid persisted RegistrationRevision. " +
+                "Reset development Redis before running the lifecycle-aware schema.");
+        }
+
         return DomainPlugin.Reconstitute(
             id,
             metadata,
-            ParseTimestamp(GetEntry(entries, "RegisteredAt")),
-            ParseTimestamp(GetEntry(entries, "UpdatedAt")),
+            ParseRequiredTimestamp(GetEntry(entries, "RegisteredAt"), id, "RegisteredAt"),
+            ParseRequiredTimestamp(GetEntry(entries, "UpdatedAt"), id, "UpdatedAt"),
             incarnation,
-            long.TryParse(GetEntry(entries, "RegistrationRevision"), out var revision)
-                ? revision
-                : 1);
+            revision);
     }
 
     public async Task<List<DomainPlugin>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -478,8 +503,15 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         ];
     }
 
-    private static DateTimeOffset ParseTimestamp(string value) =>
-        DateTimeOffset.TryParse(value, out var parsed) ? parsed : DateTimeOffset.UnixEpoch;
+    private static DateTimeOffset ParseRequiredTimestamp(string value, PluginId id, string field)
+    {
+        if (DateTimeOffset.TryParse(value, out var parsed))
+            return parsed;
+
+        throw new InvalidOperationException(
+            $"Plugin '{id.Value}' has no valid persisted {field}. " +
+            "Reset or remove the invalid development record; no legacy record repair is performed.");
+    }
 
     private static DateTimeOffset? ParseNullableTimestamp(string? value)
     {
