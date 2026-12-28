@@ -3140,3 +3140,236 @@ body { background: var(--canvas); color: var(--text-primary); }
 .activation-order-list li[draggable="true"] .activation-order-grip {
   cursor: grab;
 }
+
+
+/* Execution order: focused single-workspace redesign */
+.activation-order-workspace {
+  margin: 0 20px 20px;
+  overflow: hidden;
+  border: 1px solid #DCE5F0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(34, 57, 84, .045);
+}
+.activation-order-tabs {
+  display: flex;
+  gap: 5px;
+  padding: 8px;
+  border-bottom: 1px solid #E5EBF3;
+  background: #F6F8FC;
+}
+.activation-order-tabs button {
+  display: flex;
+  min-width: 150px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 10px 13px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #64758C;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.activation-order-tabs button span { font-size: 11px; font-weight: 750; }
+.activation-order-tabs button small {
+  color: #8997A9;
+  font-size: 9px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.activation-order-tabs button:hover { background: #fff; color: #315F86; }
+.activation-order-tabs button.is-active {
+  border-color: #D8E3F0;
+  background: #fff;
+  color: #254F78;
+  box-shadow: 0 2px 5px rgba(32, 57, 84, .07);
+}
+.activation-order-tabs button.is-active small { color: #477AA4; }
+.activation-order-panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.activation-order-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 20px 21px 16px;
+}
+.activation-order-panel-head h3 {
+  margin: 5px 0 4px;
+  color: #263B57;
+  font-size: 15px;
+  font-weight: 760;
+}
+.activation-order-panel-head p {
+  max-width: 620px;
+  margin: 0;
+  color: #7A899E;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.activation-order-panel-kicker {
+  color: #7189A4;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .11em;
+}
+.activation-order-panel-head .activation-order-count {
+  padding: 6px 10px;
+  border: 1px solid #DFE8F4;
+  border-radius: 8px;
+  background: #F4F7FC;
+  color: #466A91;
+  font-size: 10px;
+}
+.activation-order-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 21px 14px;
+  padding: 11px 12px;
+  border: 1px solid #E4EBF3;
+  border-radius: 10px;
+  background: #F8FAFD;
+}
+.activation-order-hint {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: #708198;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.activation-order-hint svg { flex: 0 0 auto; color: #6585A8; }
+.activation-order-toolbar .activation-order-add { flex: 0 1 270px; }
+.activation-order-toolbar .activation-order-add select {
+  min-height: 36px;
+  border-color: #D7E1EC;
+  border-radius: 8px;
+  background: #fff;
+  color: #344A65;
+  font-size: 10px;
+}
+.activation-order-list--redesigned {
+  gap: 7px;
+  padding: 0 21px 16px;
+}
+.activation-order-list--redesigned li {
+  min-height: 58px;
+  gap: 13px;
+  padding: 9px 12px;
+  border-color: #E1E8F1;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(35, 57, 83, .025);
+  transition: border-color .16s ease, background .16s ease, box-shadow .16s ease, opacity .16s ease;
+}
+.activation-order-list--redesigned li:hover {
+  border-color: #BFCFE0;
+  background: #FBFDFF;
+  box-shadow: 0 3px 9px rgba(35, 57, 83, .055);
+}
+.activation-order-list--redesigned li[draggable="true"] { cursor: grab; }
+.activation-order-list--redesigned li[draggable="true"]:active { cursor: grabbing; }
+.activation-order-list--redesigned .activation-order-position {
+  width: 52px;
+  flex: 0 0 52px;
+  gap: 8px;
+}
+.activation-order-list--redesigned .activation-order-grip {
+  width: 27px;
+  height: 32px;
+  border-color: #E5EBF2;
+  background: #F7F9FC;
+  color: #788CA4;
+  font-size: 20px;
+}
+.activation-order-index {
+  color: #71849C;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 750;
+}
+.activation-order-list--redesigned .activation-order-plugin { gap: 4px; }
+.activation-order-list--redesigned .activation-order-plugin strong {
+  color: #2C405B;
+  font-size: 11px;
+}
+.activation-order-list--redesigned .activation-order-plugin code {
+  color: #8997A9;
+  font-size: 9px;
+}
+.activation-order-row-label {
+  margin-left: auto;
+  color: #96A2B1;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.activation-order-list--redesigned .activation-order-actions button {
+  width: 31px;
+  height: 31px;
+  border-color: #E7EAF0;
+  border-radius: 8px;
+  background: #fff;
+  color: #8996A6;
+}
+.activation-order-list--redesigned .activation-order-actions button:hover:not(:disabled) {
+  border-color: #E7C8C9;
+  background: #FFF6F6;
+  color: #A44E55;
+}
+.activation-order-empty--redesigned {
+  min-height: 145px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 21px 16px;
+  border-radius: 11px;
+  background: #FAFCFE;
+  text-align: center;
+}
+.activation-order-empty--redesigned strong {
+  color: #435A75;
+  font-size: 11px;
+}
+.activation-order-empty--redesigned span {
+  color: #8290A2;
+  font-size: 9px;
+}
+.activation-order-footer--redesigned {
+  margin: 0 21px;
+  padding: 13px 0 17px;
+}
+.activation-order-footer--redesigned > span {
+  color: #7B899D;
+  font-size: 9px;
+}
+.activation-order-footer--redesigned .activation-save-button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 10px;
+}
+.activation-order-list--redesigned li.is-drop-before::before,
+.activation-order-list--redesigned li.is-drop-after::after {
+  right: 12px;
+  left: 12px;
+  background: #397FB5;
+}
+@media (max-width: 700px) {
+  .activation-order-workspace { margin: 0 12px 13px; }
+  .activation-order-tabs button { min-width: 0; flex: 1; gap: 7px; padding: 9px; }
+  .activation-order-toolbar { align-items: stretch; flex-direction: column; }
+  .activation-order-toolbar .activation-order-add { flex-basis: auto; }
+  .activation-order-panel-head { padding: 16px 14px 13px; }
+  .activation-order-list--redesigned { padding-right: 14px; padding-left: 14px; }
+  .activation-order-empty--redesigned { margin-right: 14px; margin-left: 14px; }
+  .activation-order-footer--redesigned { margin-right: 14px; margin-left: 14px; }
+  .activation-order-row-label { display: none; }
+}
