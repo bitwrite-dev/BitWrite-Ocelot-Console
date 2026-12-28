@@ -76,7 +76,7 @@ public record SnapshotValidationResultResponse(
 );
 
 /// <summary>
-/// The artifact a snapshot would contain, resolved and validated but not stored.
+/// The artifacts a snapshot would contain, resolved and validated but not stored.
 /// </summary>
 public record PreviewSnapshotResponse(
     /// <summary>
@@ -100,7 +100,8 @@ public record PreviewSnapshotResponse(
     /// The version this snapshot would take. Reported, not consumed: these
     /// numbers are what a rollback names, so a preview must not spend one.
     /// </summary>
-    int NextVersion
+    int NextVersion,
+    SnapshotArtifactSetResponse? Artifacts = null
 );
 
 public record SnapshotListResponse(
