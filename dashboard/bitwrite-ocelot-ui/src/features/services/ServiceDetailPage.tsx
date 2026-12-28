@@ -317,6 +317,7 @@ export function ServiceDetailPage() {
             </div>
           })()}
           {serviceActivationMutation.isError && <div className="service-form-error" role="alert"><AlertCircle size={15} />{serviceActivationMutation.error instanceof Error ? serviceActivationMutation.error.message : 'Service Plugin activation could not be saved.'}</div>}
+          {serviceConfigurationMutation.isError && <div className="service-form-error" role="alert"><AlertCircle size={15} />{serviceConfigurationMutation.error instanceof Error ? serviceConfigurationMutation.error.message : 'Service Plugin configuration could not be saved.'}</div>}
           <div className="service-plugin-activation-footnote"><Clock3 size={14} /><span>Changes update desired Service configuration only. A new Snapshot and Publication are required before Gateway Nodes apply them.</span></div>
         </section>
 
