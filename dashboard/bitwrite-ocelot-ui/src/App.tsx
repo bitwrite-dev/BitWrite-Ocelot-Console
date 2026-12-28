@@ -46,7 +46,7 @@ const navigation: NavGroup[] = [
     { label: 'Plugin catalog', path: '/plugins/catalog', icon: Boxes },
     { label: 'Registrations', path: '/plugins/registrations', icon: Package },
     { label: 'Activation', path: '/plugins/activation', icon: SlidersHorizontal },
-    { label: 'Activation 2', path: '/plugins/activation-2', icon: Workflow },
+    { label: 'Execution Pipeline', path: '/plugins/activation-2', icon: Workflow },
     { label: 'Runtime observations', path: '/plugins/observations', icon: Activity },
   ] },
   { label: 'RELEASE MANAGEMENT', items: [
@@ -66,7 +66,7 @@ const pageCopy: Record<string, { eyebrow: string; title: string; description: st
   '/plugins/catalog': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin catalog', description: 'Discover Plugin Manifest metadata available to the Control Plane.' },
   '/plugins/registrations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Registrations', description: 'Manage stable Plugin identities registered with the Control Plane.' },
   '/plugins/activation': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin Activation', description: 'Manage Environment-wide desired Plugin activation and deterministic execution order.' },
-  '/plugins/activation-2': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin Activation 2', description: 'Explore the redesigned Activation workspace and visual execution pipeline.' },
+  '/plugins/activation-2': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Execution Pipeline', description: 'Compose and manage independent Gateway and ServiceRoute Plugin execution orders.' },
   '/plugins/observations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Runtime observations', description: 'Gateway-reported package and Runtime evidence, with freshness.' },
   '/snapshots': { eyebrow: 'RELEASE MANAGEMENT', title: 'Snapshots', description: 'Immutable, validated representations of desired Gateway state.' },
   '/publications': { eyebrow: 'RELEASE MANAGEMENT', title: 'Publications', description: 'Environment-wide publication history and current desired version.' },
