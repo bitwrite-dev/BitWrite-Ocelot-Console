@@ -38,7 +38,7 @@ public sealed class ResponseModifierPlugin : IRuntimePlugin
         cancellationToken.ThrowIfCancellationRequested();
 
         context.Extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
-            GatewayPipelineStage.PreQueryStringBuilder,
+            GatewayPipelineStage.PreAuthentication,
             typeof(ResponseModifierMiddleware)));
 
         return ValueTask.FromResult(RuntimeOperationResult.NoOp);
