@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
@@ -398,6 +399,153 @@ public class SnapshotValidatorTests
 
         outcome.IsValid.Should().BeTrue(
             string.Join("; ", outcome.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Fact]
+    public void CanonicalizeJson_OmitsNullOptionalFieldsButPreservesFalseAndZero()
+    {
+        var content = new ConfigurationCanonicalizer().CanonicalizeJson(new OcelotConfiguration
+        {
+            GlobalConfiguration = new OcelotGlobalConfiguration
+            {
+                BaseUrl = "https://localhost:5000",
+                RequestIdKey = "X-Request-Id",
+                DownstreamScheme = "http",
+                RateLimitOptions = null,
+            },
+            Routes =
+            [
+                new()
+                {
+                    UpstreamPathTemplate = "/api/orders",
+                    UpstreamHttpMethod = ["GET"],
+                    DownstreamPathTemplate = "/orders",
+                    DownstreamScheme = "https",
+                    DownstreamHostAndPorts = [new() { Host = "localhost", Port = 8080 }],
+                    Priority = 0,
+                    RouteIsCaseSensitive = false,
+                    DangerousAcceptAnyServerCertificateValidator = false,
+                    AuthenticationOptions = null,
+                    RouteClaimsRequirement = null,
+                    RateLimitOptions = null,
+                    QoSOptions = null,
+                    FileCacheOptions = null,
+                    LoadBalancerOptions = null,
+                    DownstreamHttpMethod = null,
+                    DownstreamHttpVersion = null,
+                    DownstreamHttpVersionPolicy = null,
+                    DelegatingHandlers = null,
+                    HttpHandlerOptions = null,
+                    Timeout = null,
+                },
+            ],
+        });
+
+        using var document = JsonDocument.Parse(content);
+        var global = document.RootElement.GetProperty("globalConfiguration");
+        global.TryGetProperty("rateLimitOptions", out _).Should().BeFalse();
+
+        var route = document.RootElement.GetProperty("routes")[0];
+        foreach (var optionalProperty in new[]
+                 {
+                     "authenticationOptions", "routeClaimsRequirement", "rateLimitOptions", "qosOptions",
+                     "fileCacheOptions", "loadBalancerOptions", "downstreamHttpMethod", "downstreamHttpVersion",
+                     "downstreamHttpVersionPolicy", "delegatingHandlers", "httpHandlerOptions", "timeout",
+                 })
+        {
+            route.TryGetProperty(optionalProperty, out _).Should().BeFalse(
+                $"{optionalProperty} is not configured and must not be emitted as null");
+        }
+
+        route.GetProperty("priority").GetInt32().Should().Be(0);
+        route.GetProperty("routeIsCaseSensitive").GetBoolean().Should().BeFalse();
+        route.GetProperty("dangerousAcceptAnyServerCertificateValidator").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public void Validate_NullRouteClaimsRequirementDoesNotRequireAuthentication()
+    {
+        const string ocelot = """
+            {
+              "GlobalConfiguration": {},
+              "Routes": [
+                {
+                  "UpstreamPathTemplate": "/orders",
+                  "UpstreamHttpMethod": [ "Get" ],
+                  "DownstreamPathTemplate": "/orders",
+                  "DownstreamScheme": "http",
+                  "DownstreamHostAndPorts": [ { "Host": "localhost", "Port": 5000 } ],
+                  "Key": "orders",
+                  "AuthenticationOptions": null,
+                  "RouteClaimsRequirement": null
+                }
+              ]
+            }
+            """;
+
+        var outcome = CreateValidator().Validate(
+            SnapshotFrom(ocelot, Plan("""{"limit":5}""")),
+            OcelotVersion.V20_0);
+
+        outcome.Diagnostics.Should().NotContain(d => d.Code == "SNAPSHOT_OCELOT_AUTHORIZATION_INVALID");
+        outcome.IsValid.Should().BeTrue(
+            string.Join("; ", outcome.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Fact]
+    public void Validate_PopulatedRouteClaimsRequirementStillRequiresAuthentication()
+    {
+        const string ocelot = """
+            {
+              "GlobalConfiguration": {},
+              "Routes": [
+                {
+                  "UpstreamPathTemplate": "/orders",
+                  "UpstreamHttpMethod": [ "Get" ],
+                  "DownstreamPathTemplate": "/orders",
+                  "DownstreamScheme": "http",
+                  "DownstreamHostAndPorts": [ { "Host": "localhost", "Port": 5000 } ],
+                  "Key": "orders",
+                  "RouteClaimsRequirement": { "role": "admin" }
+                }
+              ]
+            }
+            """;
+
+        var outcome = CreateValidator().Validate(
+            SnapshotFrom(ocelot, Plan("""{"limit":5}""")),
+            OcelotVersion.V20_0);
+
+        outcome.Diagnostics.Should().Contain(d => d.Code == "SNAPSHOT_OCELOT_AUTHORIZATION_INVALID");
+    }
+
+    [Fact]
+    public void Validate_ConfiguredDownstreamHttpVersionPolicyIsRejectedForVerifiedOcelotVersion()
+    {
+        const string ocelot = """
+            {
+              "GlobalConfiguration": {},
+              "Routes": [
+                {
+                  "UpstreamPathTemplate": "/orders",
+                  "UpstreamHttpMethod": [ "Get" ],
+                  "DownstreamPathTemplate": "/orders",
+                  "DownstreamScheme": "http",
+                  "DownstreamHostAndPorts": [ { "Host": "localhost", "Port": 5000 } ],
+                  "Key": "orders",
+                  "DownstreamHttpVersionPolicy": "RequestVersionOrLower"
+                }
+              ]
+            }
+            """;
+
+        var outcome = CreateValidator().Validate(
+            SnapshotFrom(ocelot, Plan("""{"limit":5}""")),
+            OcelotVersion.V20_0);
+
+        outcome.Diagnostics.Should().Contain(d =>
+            d.Code == "SNAPSHOT_OCELOT_UNSUPPORTED_PROPERTY" &&
+            d.Path == "ocelot.json.Routes[0].DownstreamHttpVersionPolicy");
     }
 
     [Fact]
