@@ -4,6 +4,7 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
 using PluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
+using DomainPlugin = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Plugin;
 
@@ -41,7 +42,7 @@ public sealed class PluginDefaultConfigurationUseCases
         var stored = await _defaults.GetAsync(id.Value, cancellationToken);
         if (stored is null || stored.RegistrationIncarnation != plugin.RegistrationIncarnation)
             return Empty(id.Value, plugin.RegistrationIncarnation!.Value);
-        return new(id.Value, stored.SchemaVersion, stored.RegistrationIncarnation, stored.Revision, stored.Configuration);
+        return new(id.Value, stored.SchemaVersion, stored.RegistrationIncarnation, stored.Revision, stored.Configuration.GetRawText());
     }
 
     public async Task<PluginDefaultConfigurationResponse> SaveAsync(
@@ -110,11 +111,11 @@ public sealed class PluginDefaultConfigurationUseCases
         }
     }
 
-    private async Task<Domain.Aggregates.Plugin.Plugin> RequirePlugin(PluginId id, CancellationToken cancellationToken) =>
+    private async Task<DomainPlugin> RequirePlugin(PluginId id, CancellationToken cancellationToken) =>
         await _plugins.GetAsync(id, cancellationToken)
         ?? throw new DomainException($"Plugin '{id.Value}' is not registered.", "PLUGIN_NOT_REGISTERED");
 
-    private async Task<ConfigurationSchema> GetSchema(Domain.Aggregates.Plugin.Plugin plugin, CancellationToken cancellationToken)
+    private async Task<ConfigurationSchema> GetSchema(DomainPlugin plugin, CancellationToken cancellationToken)
     {
         var scope = plugin.Metadata.Group == PluginRegistrationGroup.ServiceRoute
             ? ConfigurationScope.Service
