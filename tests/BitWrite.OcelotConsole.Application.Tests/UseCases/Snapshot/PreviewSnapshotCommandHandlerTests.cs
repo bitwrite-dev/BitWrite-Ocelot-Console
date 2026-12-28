@@ -234,10 +234,10 @@ public class PreviewSnapshotCommandHandlerTests
 
         var schema = new ConfigurationSchema
         {
-            Scope = ConfigurationScope.Gateway,
+            Scope = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope.Gateway,
             SchemaVersion = "1.0",
             JsonSchema = """{"type":"object"}""",
-            ConfigurationRequirement = ConfigurationRequirement.Optional,
+            ConfigurationRequirement = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationRequirement.Optional,
         };
         var capture = new PluginExecutionConfigurationCapture
         {
