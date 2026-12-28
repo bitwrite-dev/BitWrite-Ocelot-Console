@@ -10,7 +10,7 @@
       "propertyNames": {
         "minLength": 1,
         "maxLength": 128,
-        "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+        "pattern": "^(?!(?:[Cc][Oo][Nn][Nn][Ee][Cc][Tt][Ii][Oo][Nn]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Ee][Nn][Cc][Oo][Dd][Ii][Nn][Gg]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Ll][Ee][Nn][Gg][Tt][Hh]|[Kk][Ee][Ee][Pp]-[Aa][Ll][Ii][Vv][Ee]|[Tt][Ee]|[Tt][Rr][Aa][Ii][Ll][Ee][Rr]|[Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr]-[Ee][Nn][Cc][Oo][Dd][Ii][Nn][Gg]|[Uu][Pp][Gg][Rr][Aa][Dd][Ee])$)[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
       },
       "additionalProperties": { "type": "string", "maxLength": 1024 }
     }
