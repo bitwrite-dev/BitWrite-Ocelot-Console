@@ -2,10 +2,10 @@
 
 A proof-of-concept **ServiceRoute Runtime Plugin** for Ocelot 20.0.0.
 
-The Plugin demonstrates response processing after the downstream pipeline has
-completed. It buffers the response body while Ocelot executes, then optionally
-overrides the status code and applies configured response headers before
-copying the original body to the client.
+The Plugin registers an ASP.NET Core `OnStarting` callback before continuing
+the Ocelot pipeline. Once downstream processing has produced the response and
+immediately before response headers are committed, it optionally overrides
+the status code and configured response headers.
 
 ## Configuration
 
@@ -17,8 +17,8 @@ copying the original body to the client.
 
 ## Scope and limitations
 
-This is a proof of concept for status and response-header modification only.
-It does not rewrite the response body. Buffering means the full response is
-held in memory until Ocelot finishes; do not enable this Plugin for unbounded
-or streaming responses. It uses the supported Ocelot pipeline hook exposed by
-BitWrite and does not modify or fork Ocelot.
+This proof of concept modifies response status and headers only. It does not
+rewrite or buffer the response body. The body stream remains untouched, so the
+Plugin does not need to hold complete or streaming responses in memory. It
+uses the existing route-aware Ocelot pipeline hook exposed by BitWrite and
+does not modify or fork Ocelot.
