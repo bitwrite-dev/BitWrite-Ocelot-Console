@@ -3081,6 +3081,11 @@ body { background: var(--canvas); color: var(--text-primary); }
   position: relative;
   cursor: default;
 }
+.activation-order-position {
+  width: auto;
+  flex: 0 0 auto;
+  gap: 5px;
+}
 .activation-order-grip {
   display: inline-grid;
   width: 25px;
