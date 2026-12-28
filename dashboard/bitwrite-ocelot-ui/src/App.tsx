@@ -19,6 +19,7 @@ import { PublicationsPage } from './features/publications/PublicationsPage'
 import { PluginCatalogPage } from './features/plugins/PluginCatalogPage'
 import { PluginRegistrationsPage } from './features/plugins/PluginRegistrationsPage'
 import { PluginActivationPage } from './features/plugins/PluginActivationPage'
+import { PluginActivationV2Page } from './features/plugins/PluginActivationV2Page'
 import { RoutesPage, RouteCreatePage, RouteDetailPage, RouteEditPage } from './features/routes/RoutesPage'
 import { useEnvironment } from './app/environment-context'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
@@ -45,6 +46,7 @@ const navigation: NavGroup[] = [
     { label: 'Plugin catalog', path: '/plugins/catalog', icon: Boxes },
     { label: 'Registrations', path: '/plugins/registrations', icon: Package },
     { label: 'Activation', path: '/plugins/activation', icon: SlidersHorizontal },
+    { label: 'Activation 2', path: '/plugins/activation-2', icon: Workflow },
     { label: 'Runtime observations', path: '/plugins/observations', icon: Activity },
   ] },
   { label: 'RELEASE MANAGEMENT', items: [
@@ -64,6 +66,7 @@ const pageCopy: Record<string, { eyebrow: string; title: string; description: st
   '/plugins/catalog': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin catalog', description: 'Discover Plugin Manifest metadata available to the Control Plane.' },
   '/plugins/registrations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Registrations', description: 'Manage stable Plugin identities registered with the Control Plane.' },
   '/plugins/activation': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin Activation', description: 'Manage Environment-wide desired Plugin activation and deterministic execution order.' },
+  '/plugins/activation-2': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin Activation 2', description: 'Explore the redesigned Activation workspace and visual execution pipeline.' },
   '/plugins/observations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Runtime observations', description: 'Gateway-reported package and Runtime evidence, with freshness.' },
   '/snapshots': { eyebrow: 'RELEASE MANAGEMENT', title: 'Snapshots', description: 'Immutable, validated representations of desired Gateway state.' },
   '/publications': { eyebrow: 'RELEASE MANAGEMENT', title: 'Publications', description: 'Environment-wide publication history and current desired version.' },
@@ -278,6 +281,7 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
             <Route path="/plugins/catalog" element={<PluginCatalogPage />} />
             <Route path="/plugins/registrations" element={<PluginRegistrationsPage />} />
             <Route path="/plugins/activation" element={<PluginActivationPage />} />
+            <Route path="/plugins/activation-2" element={<PluginActivationV2Page />} />
             {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration' && path !== '/snapshots' && path !== '/snapshots/new' && path !== '/publications' && path !== '/plugins/catalog' && path !== '/plugins/registrations' && path !== '/plugins/activation').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
             <Route path="*" element={<PlaceholderPage path={location.pathname} />} />
           </Routes>
