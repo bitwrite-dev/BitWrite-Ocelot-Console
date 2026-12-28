@@ -4,7 +4,6 @@ import { getRoutes } from './api/routes'
 import { getServices } from './api/services'
 import { getPluginSettings } from './api/plugins'
 import { apiRequest } from './api/client'
-import { Navigate } from 'react-router-dom'
 import { LoginPage } from './features/auth/LoginPage'
 import { useAuth } from './app/auth-context'
 import { GatewaysPage } from './features/gateways/GatewaysPage'
@@ -18,16 +17,15 @@ import { CreateSnapshotPage } from './features/snapshots/CreateSnapshotPage'
 import { PublicationsPage } from './features/publications/PublicationsPage'
 import { PluginCatalogPage } from './features/plugins/PluginCatalogPage'
 import { PluginRegistrationsPage } from './features/plugins/PluginRegistrationsPage'
-import { PluginActivationPage } from './features/plugins/PluginActivationPage'
 import { PluginActivationV2Page } from './features/plugins/PluginActivationV2Page'
 import { RoutesPage, RouteCreatePage, RouteDetailPage, RouteEditPage } from './features/routes/RoutesPage'
 import { useEnvironment } from './app/environment-context'
-import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
   Activity, ArrowDownRight, ArrowUpRight, Boxes, ChevronDown,
   ChevronRight, CircleHelp, FileCode2, Gauge, GitBranch,
   Layers3, LayoutDashboard, LifeBuoy, Menu, Network, Package,
-  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2, SlidersHorizontal, AlertTriangle, CheckCircle2,
+  PanelLeftClose, PanelLeftOpen, RadioTower, Search, Settings2, AlertTriangle, CheckCircle2,
   ShieldCheck, Workflow, X, LogOut,
 } from 'lucide-react'
 
@@ -45,7 +43,6 @@ const navigation: NavGroup[] = [
   { label: 'PLUGIN ECOSYSTEM', items: [
     { label: 'Plugin catalog', path: '/plugins/catalog', icon: Boxes },
     { label: 'Registrations', path: '/plugins/registrations', icon: Package },
-    { label: 'Activation', path: '/plugins/activation', icon: SlidersHorizontal },
     { label: 'Execution Pipeline', path: '/plugins/activation-2', icon: Workflow },
     { label: 'Runtime observations', path: '/plugins/observations', icon: Activity },
   ] },
@@ -65,7 +62,6 @@ const pageCopy: Record<string, { eyebrow: string; title: string; description: st
   '/configuration': { eyebrow: 'GATEWAY MANAGEMENT', title: 'Global configuration', description: 'Environment-wide Ocelot configuration.' },
   '/plugins/catalog': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin catalog', description: 'Discover Plugin Manifest metadata available to the Control Plane.' },
   '/plugins/registrations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Registrations', description: 'Manage stable Plugin identities registered with the Control Plane.' },
-  '/plugins/activation': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Plugin Activation', description: 'Manage Environment-wide desired Plugin activation and deterministic execution order.' },
   '/plugins/activation-2': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Execution Pipeline', description: 'Compose and manage independent Gateway and ServiceRoute Plugin execution orders.' },
   '/plugins/observations': { eyebrow: 'PLUGIN ECOSYSTEM', title: 'Runtime observations', description: 'Gateway-reported package and Runtime evidence, with freshness.' },
   '/snapshots': { eyebrow: 'RELEASE MANAGEMENT', title: 'Snapshots', description: 'Immutable, validated representations of desired Gateway state.' },
@@ -102,7 +98,7 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, user, onLogou
             const draftCount = item.path === '/routes' ? draftCounts.routes
               : item.path === '/services' ? draftCounts.services
               : item.path === '/configuration' ? draftCounts.globalConfig
-              : item.path === '/plugins/activation' ? draftCounts.pluginSettings : null
+              : item.path === '/plugins/registrations' ? draftCounts.pluginSettings : null
             return <NavLink key={item.path} to={item.path} end={item.path === '/'} title={collapsed ? item.label : undefined}
               onClick={onMobileClose} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
               <Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>
@@ -280,7 +276,7 @@ function DashboardApp({ user, onLogout }: { user: { username: string; displayNam
             <Route path="/publications" element={<PublicationsPage />} />
             <Route path="/plugins/catalog" element={<PluginCatalogPage />} />
             <Route path="/plugins/registrations" element={<PluginRegistrationsPage />} />
-            <Route path="/plugins/activation" element={<PluginActivationPage />} />
+            <Route path="/plugins/activation" element={<Navigate to="/plugins/registrations" replace />} />
             <Route path="/plugins/activation-2" element={<PluginActivationV2Page />} />
             {Object.keys(pageCopy).filter(path => path !== '/' && path !== '/settings' && path !== '/services' && path !== '/routes' && path !== '/configuration' && path !== '/snapshots' && path !== '/snapshots/new' && path !== '/publications' && path !== '/plugins/catalog' && path !== '/plugins/registrations' && path !== '/plugins/activation').map(path => <Route key={path} path={path} element={<PlaceholderPage path={path} />} />)}
             <Route path="*" element={<PlaceholderPage path={location.pathname} />} />

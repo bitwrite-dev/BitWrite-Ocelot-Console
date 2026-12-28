@@ -122,6 +122,7 @@ export function PluginActivationV2Page() {
   const [draggedPluginId, setDraggedPluginId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ pluginId: string; position: 'before' | 'after' } | null>(null)
   const [mobileLibraryOpen, setMobileLibraryOpen] = useState(false)
+  const cleanupKeyRef = useRef<string | null>(null)
 
   const registrationsQuery = useQuery({
     queryKey: ['plugin-registrations', environment, 'all', 100],
@@ -136,16 +137,25 @@ export function PluginActivationV2Page() {
 
   const registrations = registrationsQuery.data?.plugins ?? []
   const settings = settingsQuery.data
+  const enabledPluginIds = useMemo(
+    () => new Set(registrations
+      .filter(plugin => settings?.gatewayActivation.some(item => item.pluginId === plugin.pluginId && item.activation === 'Enabled'))
+      .map(plugin => plugin.pluginId)),
+    [registrations, settings?.gatewayActivation],
+  )
   const plugins = useMemo(
     () => registrations
-      .filter(plugin => normalizedGroup(plugin.manifest.group) === group)
+      .filter(plugin => normalizedGroup(plugin.manifest.group) === group && enabledPluginIds.has(plugin.pluginId))
       .sort((a, b) => pluginName(a).localeCompare(pluginName(b))),
-    [registrations, group],
+    [registrations, group, enabledPluginIds],
   )
   const pluginById = useMemo(() => new Map(plugins.map(plugin => [plugin.pluginId, plugin])), [plugins])
-  const savedOrder = group === 'Gateway'
+  const savedOrderRaw = group === 'Gateway'
     ? settings?.gatewayPluginOrder ?? []
     : settings?.serviceRoutePluginOrder ?? []
+  const savedOrder = savedOrderRaw.filter(pluginId => enabledPluginIds.has(pluginId))
+  const staleOrderIds = savedOrderRaw.filter(pluginId => !enabledPluginIds.has(pluginId))
+  const staleOrderKey = JSON.stringify(staleOrderIds)
   const savedOrderKey = JSON.stringify(savedOrder)
   const orderedPlugins = history.present
     .map(pluginId => pluginById.get(pluginId))
@@ -196,6 +206,17 @@ export function PluginActivationV2Page() {
       await queryClient.invalidateQueries({ queryKey: ['plugin-settings', environment] })
     },
   })
+
+  useEffect(() => {
+    if (!settings || staleOrderIds.length === 0 || orderMutation.isPending) return
+    const cleanupKey = `${group}:${settings.revision}:${staleOrderKey}`
+    if (cleanupKeyRef.current === cleanupKey) return
+    cleanupKeyRef.current = cleanupKey
+    orderMutation.mutate({
+      list: group === 'Gateway' ? 'gateway' : 'service-route',
+      order: savedOrder,
+    })
+  }, [group, settings?.revision, staleOrderKey, savedOrderKey, orderMutation.isPending])
 
   function commitOrder(next: string[]) {
     if (sameOrder(next, history.present)) return
@@ -319,7 +340,7 @@ export function PluginActivationV2Page() {
 
       <div className="pipeline2-workspace">
         <div className="pipeline2-workspace-head">
-          <div><span className="pipeline2-eyebrow">ORDER WORKSPACE</span><h2>Build your execution pipeline</h2><p>Choose a Plugin group, then add and arrange its registered Plugins.</p></div>
+          <div><span className="pipeline2-eyebrow">ORDER WORKSPACE</span><h2>Build your execution pipeline</h2><p>Only Environment-enabled Plugins are available here. Add and arrange the active Plugins in this group.</p></div>
           <div className="pipeline2-group-switch" role="tablist" aria-label="Pipeline Plugin group">
             <button type="button" role="tab" aria-selected={group === 'Gateway'} className={group === 'Gateway' ? 'is-active' : ''} onClick={() => setGroup('Gateway')}><Workflow size={15} /><span>Gateway</span><small>{settings?.gatewayPluginOrder.length ?? 0}</small></button>
             <button type="button" role="tab" aria-selected={group === 'ServiceRoute'} className={group === 'ServiceRoute' ? 'is-active' : ''} onClick={() => setGroup('ServiceRoute')}><Layers3 size={15} /><span>ServiceRoute</span><small>{settings?.serviceRoutePluginOrder.length ?? 0}</small></button>
@@ -403,7 +424,7 @@ export function PluginActivationV2Page() {
         </div>
       </div>
 
-      <div className="pipeline2-bottom-note"><AlertCircle size={15} /><p><strong>Not in Pipeline</strong> Plugins remain registered and available in the Library. Removing a Plugin here only removes it from this execution-order list; it does not unregister or deactivate it.</p></div>
+      <div className="pipeline2-bottom-note"><AlertCircle size={15} /><p><strong>Activation controls Pipeline eligibility.</strong> Disabled Plugins are hidden and removed from the saved order. Re-enabling a Plugin does not add it back automatically; add it from the Library when you want it in the execution order. Removing an enabled Plugin from this Pipeline does not unregister or deactivate it.</p></div>
 
       {mobileLibraryOpen && <div className="pipeline2-mobile-library-backdrop" onClick={() => setMobileLibraryOpen(false)}><div className="pipeline2-mobile-library" onClick={event => event.stopPropagation()}><div className="pipeline2-mobile-library-head"><strong>Plugin Library</strong><button type="button" onClick={() => setMobileLibraryOpen(false)} aria-label="Close Plugin Library"><X size={18} /></button></div>{library}</div></div>}
       <button type="button" className="pipeline2-mobile-library-toggle" onClick={() => setMobileLibraryOpen(true)}><ArrowLeft size={15} /> Plugin Library</button>
