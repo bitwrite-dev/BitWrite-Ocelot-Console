@@ -42,7 +42,7 @@ public sealed class PluginDefaultConfigurationUseCases
         var stored = await _defaults.GetAsync(id.Value, cancellationToken);
         if (stored is null || stored.RegistrationIncarnation != plugin.RegistrationIncarnation)
             return Empty(id.Value, plugin.RegistrationIncarnation!.Value);
-        return new(id.Value, stored.SchemaVersion, stored.RegistrationIncarnation, stored.Revision, stored.Configuration.GetRawText());
+        return new(id.Value, stored.SchemaVersion, stored.RegistrationIncarnation, stored.Revision, stored.Configuration);
     }
 
     public async Task<PluginDefaultConfigurationResponse> SaveAsync(
