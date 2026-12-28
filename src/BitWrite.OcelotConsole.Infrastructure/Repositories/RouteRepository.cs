@@ -98,7 +98,7 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
                 GetEntry(entries, "QueryOptions"),
                 QueryTransform.Create,
                 QueryOptions.Create),
-            pluginBindings: DeserializePluginBindings(GetEntry(entries, "PluginBindings"))
+            pluginBindings: PluginBindingPersistence.Deserialize(GetEntry(entries, "PluginBindings"), "Route")
         );
 
     }
@@ -109,17 +109,12 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
 
         foreach (var id in routeIds)
         {
-            try
-            {
-                var routeId = RouteId.From(id.ToString());
-                var route = await GetAsync(routeId, cancellationToken);
-                if (route != null)
-                    routes.Add(route);
-            }
-            catch
-            {
-                // Skip invalid IDs
-            }
+            if (!Guid.TryParse(id.ToString(), out var parsedId) || parsedId == Guid.Empty)
+                continue;
+
+            var route = await GetAsync(RouteId.From(parsedId), cancellationToken);
+            if (route != null)
+                routes.Add(route);
         }
 
         return routes;
@@ -233,13 +228,7 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         new("HeaderOptions", Serialize(route.HeaderOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
         new("ClaimOptions", Serialize(route.ClaimOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
         new("QueryOptions", Serialize(route.QueryOptions, o => new TransformRecord(ToPairs(o.Add), o.Remove, ToPairs(o.Transform)))),
-        new("PluginBindings", RedisSerializer.Serialize(route.PluginBindings
-            .Select(b => new PluginBindingRecord(
-                b.PluginId.Value,
-                b.Required,
-                b.Configuration,
-                b.Activation.ToString()))
-            .ToList())),
+        new("PluginBindings", PluginBindingPersistence.Serialize(route.PluginBindings)),
         new("CreatedAt", route.CreatedAt.ToString("O")),
         new("UpdatedAt", route.UpdatedAt.ToString("O"))
     ];
@@ -519,78 +508,6 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
         if (string.IsNullOrWhiteSpace(json)) return null;
         return RedisSerializer.Deserialize<List<string>>(json);
     }
-
-    private static List<PluginBinding> DeserializePluginBindings(string json)
-    {
-        var bindings = new List<PluginBinding>();
-        if (string.IsNullOrWhiteSpace(json)) return bindings;
-
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Array) return bindings;
-
-            foreach (var element in document.RootElement.EnumerateArray())
-            {
-                if (element.ValueKind != JsonValueKind.Object) continue;
-
-                if (!element.TryGetProperty("pluginId", out var idProperty))
-                    continue;
-
-                var id = idProperty.GetString();
-                if (string.IsNullOrWhiteSpace(id)) continue;
-
-                var required = true;
-                if (element.TryGetProperty("required", out var requiredProperty) &&
-                    requiredProperty.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                {
-                    required = requiredProperty.GetBoolean();
-                }
-
-                string? configuration = null;
-                if (element.TryGetProperty("configuration", out var configProperty) &&
-                    configProperty.ValueKind == JsonValueKind.String)
-                {
-                    configuration = configProperty.GetString();
-                }
-
-                string? activation = null;
-                if (element.TryGetProperty("activation", out var activationProperty) &&
-                    activationProperty.ValueKind == JsonValueKind.String)
-                {
-                    activation = activationProperty.GetString();
-                }
-
-                try
-                {
-                    bindings.Add(new PluginBinding(
-                        PluginId.From(id.Trim()),
-                        required,
-                        configuration,
-                        Enum.TryParse<PluginActivation>(activation, out var parsedActivation)
-                            ? parsedActivation
-                            : PluginActivation.Inherit));
-                }
-                catch
-                {
-                    // Skip a plugin id that no longer parses so the route
-                    // stays readable instead of failing the whole read.
-                }
-            }
-        }
-        catch
-        {
-            return bindings;
-        }
-
-        return bindings;
-    }
-
-    private sealed record PluginBindingRecord(
-        string PluginId,
-        bool Required,
-        string? Configuration,
-        string? Activation = null);
 
     private static int? ParseStoredTimeout(string? value) =>
         int.TryParse(value, out var seconds) && seconds > 0 ? seconds : null;

@@ -314,6 +314,53 @@ public class RepositoryRoundTripTests
         loaded.PluginBindings[0].Required.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Service_ShouldRejectUnsupportedLegacyPluginBindingData()
+    {
+        var repository = NewServices();
+        var service = Service.Create("orders");
+        await repository.AddAsync(service);
+
+        ReplaceStoredPluginBindings(
+            "[{\"plugin\":\"legacy-plugin\",\"required\":true}]");
+
+        var act = () => repository.GetAsync(service.Id);
+
+        await act.Should().ThrowAsync<InvalidDataException>()
+            .WithMessage("*Service PluginBindings*PluginId-based format*");
+    }
+
+    [Fact]
+    public async Task Route_ShouldRejectInvalidPluginBindingActivationInsteadOfDefaultingToInherit()
+    {
+        var repository = NewRoutes();
+        var route = Route.Create(
+            HttpMethod.Parse("GET"),
+            UpstreamPath.From("/api/legacy-binding"),
+            ServiceId.New(),
+            new List<DownstreamTarget> { DownstreamTarget.Create("http", "host-a", 5001) },
+            key: "legacy-binding-route");
+        await repository.AddAsync(route);
+
+        ReplaceStoredPluginBindings(
+            "[{\"pluginId\":\"plugin-rate-limiting\",\"required\":true,\"configuration\":null,\"activation\":\"Active\"}]");
+
+        var act = () => repository.GetAsync(route.Id);
+
+        await act.Should().ThrowAsync<InvalidDataException>()
+            .WithMessage("*Route PluginBindings*unsupported value*");
+    }
+
+    private void ReplaceStoredPluginBindings(string json)
+    {
+        var key = _store.Keys.Single();
+        _store[key] = _store[key]
+            .Select(entry => entry.Name.ToString() == "PluginBindings"
+                ? new HashEntry("PluginBindings", json)
+                : entry)
+            .ToArray();
+    }
+
     private RedisServiceRepository NewServices()
     {
         var mux = new Mock<IConnectionMultiplexer>();
