@@ -3,7 +3,6 @@ using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.ResponseModifier;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Plugin.ResponseModifier.Tests;
@@ -11,55 +10,65 @@ namespace BitWrite.OcelotConsole.Plugin.ResponseModifier.Tests;
 public sealed class ResponseModifierMiddlewareTests
 {
     [Fact]
-    public async Task InvokeAsync_AppliesStatusAndHeadersBeforeResponseStarts_AndPreservesBody()
+    public async Task InvokeAsync_AppliesStatusAndHeadersAfterDownstreamCompletes()
     {
         var context = new DefaultHttpContext();
-        var responseFeature = new TestResponseFeature();
-        context.Features.Set<IHttpResponseFeature>(responseFeature);
-        await using var output = new MemoryStream();
-        context.Response.Body = output;
+        var callOrder = 0;
+        var responseModifier = new RecordingResponseModifier(() => ++callOrder);
+        context.Items[typeof(IRuntimeDownstreamResponseModifier)] = responseModifier;
 
         var middleware = CreateMiddleware(
-            """{"statusCode":202,"headers":{"X-Response-Stage":"before-start"}}""",
-            async httpContext =>
+            """{"statusCode":202,"headers":{"X-Response-Stage":"after-downstream"}}""",
+            _ =>
             {
-                httpContext.Response.StatusCode = StatusCodes.Status201Created;
-                httpContext.Response.Headers["X-Downstream"] = "completed";
-                await responseFeature.StartAsync();
-                await httpContext.Response.WriteAsync("downstream-body");
+                callOrder.Should().Be(0);
+                callOrder++;
+                return Task.CompletedTask;
             });
 
         await middleware.InvokeAsync(context);
 
-        context.Response.StatusCode.Should().Be(StatusCodes.Status202Accepted);
-        context.Response.Headers["X-Downstream"].ToString().Should().Be("completed");
-        context.Response.Headers["X-Response-Stage"].ToString().Should().Be("before-start");
-        output.Position = 0;
-        using var reader = new StreamReader(output);
-        (await reader.ReadToEndAsync()).Should().Be("downstream-body");
+        callOrder.Should().Be(2);
+        responseModifier.StatusCode.Should().Be(StatusCodes.Status202Accepted);
+        responseModifier.Headers.Should().ContainKey("X-Response-Stage")
+            .WhoseValue.Should().Be("after-downstream");
     }
 
     [Fact]
     public async Task InvokeAsync_PreservesDownstreamStatusWhenNoOverrideIsConfigured()
     {
         var context = new DefaultHttpContext();
-        var responseFeature = new TestResponseFeature();
-        context.Features.Set<IHttpResponseFeature>(responseFeature);
-        await using var output = new MemoryStream();
-        context.Response.Body = output;
+        var responseModifier = new RecordingResponseModifier(() => 1);
+        context.Items[typeof(IRuntimeDownstreamResponseModifier)] = responseModifier;
         var middleware = CreateMiddleware(
             """{"headers":{"X-BitWrite-Response-Modified":"true"}}""",
-            async httpContext =>
-            {
-                httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-                await responseFeature.StartAsync();
-            });
+            _ => Task.CompletedTask);
 
         await middleware.InvokeAsync(context);
 
-        context.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
-        context.Response.Headers["X-BitWrite-Response-Modified"].ToString().Should().Be("true");
-        output.Length.Should().Be(0);
+        responseModifier.StatusCode.Should().BeNull();
+        responseModifier.Headers.Should().ContainKey("X-BitWrite-Response-Modified")
+            .WhoseValue.Should().Be("true");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_FailsWhenGatewayDoesNotProvideResponseModifier()
+    {
+        var context = new DefaultHttpContext();
+        var nextCalled = false;
+        var middleware = CreateMiddleware(
+            """{"statusCode":202}""",
+            _ =>
+            {
+                nextCalled = true;
+                return Task.CompletedTask;
+            });
+
+        var act = () => middleware.InvokeAsync(context);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*did not provide the Runtime downstream response modifier*");
+        nextCalled.Should().BeFalse();
     }
 
     [Theory]
@@ -79,38 +88,18 @@ public sealed class ResponseModifierMiddlewareTests
             PluginId.Create(ResponseModifierPlugin.StablePluginId),
             RuntimeConfiguration.FromJson(configurationJson)));
 
-    private sealed class TestResponseFeature : IHttpResponseFeature
+    private sealed class RecordingResponseModifier(Func<int> nextOrder) : IRuntimeDownstreamResponseModifier
     {
-        private readonly Stack<(Func<object, Task> Callback, object State)> _onStarting = new();
+        public int? StatusCode { get; private set; }
 
-        public int StatusCode { get; set; } = StatusCodes.Status200OK;
+        public Dictionary<string, string> Headers { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public string? ReasonPhrase { get; set; }
-
-        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
-
-        public Stream Body { get; set; } = Stream.Null;
-
-        public bool HasStarted { get; private set; }
-
-        public void OnStarting(Func<object, Task> callback, object state)
+        public void Apply(int? statusCode, IReadOnlyDictionary<string, string> headers)
         {
-            if (HasStarted)
-                throw new InvalidOperationException("The response has already started.");
-
-            _onStarting.Push((callback, state));
-        }
-
-        public void OnCompleted(Func<object, Task> callback, object state)
-        {
-        }
-
-        public async Task StartAsync()
-        {
-            while (_onStarting.TryPop(out var entry))
-                await entry.Callback(entry.State);
-
-            HasStarted = true;
+            nextOrder().Should().Be(2);
+            StatusCode = statusCode;
+            foreach (var header in headers)
+                Headers[header.Key] = header.Value;
         }
     }
 }

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace BitWrite.OcelotConsole.Plugin.ResponseModifier;
 
-/// <summary>Applies configured status and header changes without buffering the response body.</summary>
+/// <summary>Overrides downstream response metadata without buffering the response body.</summary>
 public sealed class ResponseModifierMiddleware
 {
     private readonly RequestDelegate _next;
@@ -22,28 +22,22 @@ public sealed class ResponseModifierMiddleware
         _options = options!;
     }
 
-    /// <summary>Applies response changes now and reasserts them when response headers are committed.</summary>
-    public Task InvokeAsync(HttpContext context)
+    /// <summary>
+    /// Waits for the downstream Route to complete, then updates its response
+    /// metadata before Ocelot maps that branch response to the client response.
+    /// </summary>
+    public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        ApplyResponseChanges(context);
-
-        context.Response.OnStarting(() =>
+        if (!context.Items.TryGetValue(typeof(IRuntimeDownstreamResponseModifier), out var value) ||
+            value is not IRuntimeDownstreamResponseModifier responseModifier)
         {
-            ApplyResponseChanges(context);
-            return Task.CompletedTask;
-        });
+            throw new InvalidOperationException(
+                "The Gateway host did not provide the Runtime downstream response modifier for this Route.");
+        }
 
-        return _next(context);
-    }
-
-    private void ApplyResponseChanges(HttpContext context)
-    {
-        if (_options.StatusCode is { } statusCode)
-            context.Response.StatusCode = statusCode;
-
-        foreach (var header in _options.Headers)
-            context.Response.Headers[header.Key] = header.Value;
+        await _next(context);
+        responseModifier.Apply(_options.StatusCode, _options.Headers);
     }
 }
