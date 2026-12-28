@@ -847,7 +847,14 @@ public sealed class SnapshotValidator : ISnapshotValidator
             }
         }
 
-        if (TryGetPropertyIgnoreCase(route, "RouteClaimsRequirement", out _))
+        // A null or empty claim-requirement map does not enable authorization.
+        // Only a populated object represents an active Ocelot authorization rule.
+        var hasRouteClaimsRequirement =
+            TryGetPropertyIgnoreCase(route, "RouteClaimsRequirement", out var claimsRequirement) &&
+            claimsRequirement.ValueKind == JsonValueKind.Object &&
+            claimsRequirement.EnumerateObject().Any();
+
+        if (hasRouteClaimsRequirement)
         {
             features.Add("authorization");
             if (!hasAuthentication)
