@@ -89,7 +89,7 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   const defaultConfigurationQuery = useQuery({
     queryKey: ['plugin-default-configuration', environment, pluginId],
     queryFn: ({ signal }) => getPluginDefaultConfiguration(pluginId, signal),
-    enabled: scope !== 'Gateway' && !onSaveConfiguration && Boolean(pluginId) && expanded,
+    enabled: scope !== 'Gateway' && Boolean(pluginId) && expanded,
     retry: false,
   })
   const schemaQuery = useQuery({
