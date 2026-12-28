@@ -2,10 +2,9 @@
 
 A proof-of-concept **ServiceRoute Runtime Plugin** for Ocelot 20.0.0.
 
-The Plugin registers an ASP.NET Core `OnStarting` callback before continuing
-the Ocelot pipeline. Once downstream processing has produced the response and
-immediately before response headers are committed, it optionally overrides
-the status code and configured response headers.
+The Plugin applies configured status and response headers before continuing
+the Ocelot pipeline, then reasserts those values through an ASP.NET Core
+`OnStarting` callback immediately before response headers are committed.
 
 ## Configuration
 
