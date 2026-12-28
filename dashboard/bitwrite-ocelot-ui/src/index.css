@@ -3057,3 +3057,20 @@ body { background: var(--canvas); color: var(--text-primary); }
   .activation-filter-group { flex:1; justify-content:space-between; }
   .activation-filter-group button { flex:1; padding:0 5px; }
 }
+
+
+.activation-summary {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;
+}
+.activation-summary > div {
+  display:flex; min-width:0; align-items:center; justify-content:space-between; gap:12px;
+  padding:13px 16px; border:1px solid #DDE6F0; border-radius:11px; background:#fff;
+}
+.activation-summary span { color:#718198; font-size:10px; font-weight:650; }
+.activation-summary strong { color:#2D405B; font-size:20px; font-weight:750; font-variant-numeric:tabular-nums; }
+.activation-summary strong.is-enabled { color:#25845E; }
+@media (max-width: 520px) {
+  .activation-summary { gap:6px; }
+  .activation-summary > div { align-items:flex-start; flex-direction:column; gap:5px; padding:10px; }
+  .activation-summary strong { font-size:18px; }
+}
