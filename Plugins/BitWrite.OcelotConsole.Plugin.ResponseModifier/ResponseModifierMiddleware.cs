@@ -1,10 +1,9 @@
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Extensions;
 
 namespace BitWrite.OcelotConsole.Plugin.ResponseModifier;
 
-/// <summary>Buffers the Ocelot response and applies configured status/header changes after downstream execution.</summary>
+/// <summary>Applies configured status and header changes immediately before the response starts.</summary>
 public sealed class ResponseModifierMiddleware
 {
     private readonly RequestDelegate _next;
@@ -23,34 +22,22 @@ public sealed class ResponseModifierMiddleware
         _options = options!;
     }
 
-    /// <summary>Runs Ocelot, then modifies the buffered response before it is sent to the client.</summary>
-    public async Task InvokeAsync(HttpContext context)
+    /// <summary>Registers the response changes before continuing the Ocelot pipeline.</summary>
+    public Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var originalBody = context.Response.Body;
-        await using var buffer = new MemoryStream();
-        context.Response.Body = buffer;
-
-        try
+        context.Response.OnStarting(() =>
         {
-            await _next(context);
-        }
-        finally
-        {
-            context.Response.Body = originalBody;
-        }
+            if (_options.StatusCode is { } statusCode)
+                context.Response.StatusCode = statusCode;
 
-        if (context.Response.HasStarted)
-            throw new InvalidOperationException("The response started before Response Modifier could apply its changes.");
+            foreach (var header in _options.Headers)
+                context.Response.Headers[header.Key] = header.Value;
 
-        if (_options.StatusCode is { } statusCode)
-            context.Response.StatusCode = statusCode;
+            return Task.CompletedTask;
+        });
 
-        foreach (var header in _options.Headers)
-            context.Response.Headers[header.Key] = header.Value;
-
-        buffer.Position = 0;
-        await buffer.CopyToAsync(originalBody, context.RequestAborted);
+        return _next(context);
     }
 }
