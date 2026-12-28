@@ -109,8 +109,10 @@ public class RedisRouteRepository : RedisRepositoryBase, IRouteRepository
 
         foreach (var id in routeIds)
         {
-            var routeId = RouteId.From(id.ToString());
-            var route = await GetAsync(routeId, cancellationToken);
+            if (!Guid.TryParse(id.ToString(), out var parsedId) || parsedId == Guid.Empty)
+                continue;
+
+            var route = await GetAsync(RouteId.From(parsedId), cancellationToken);
             if (route != null)
                 routes.Add(route);
         }
