@@ -3,6 +3,7 @@ using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.ResponseModifier;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Xunit;
 
 namespace BitWrite.OcelotConsole.Plugin.ResponseModifier.Tests;
@@ -10,18 +11,21 @@ namespace BitWrite.OcelotConsole.Plugin.ResponseModifier.Tests;
 public sealed class ResponseModifierMiddlewareTests
 {
     [Fact]
-    public async Task InvokeAsync_AppliesStatusAndHeadersAfterDownstreamResponse_AndPreservesBody()
+    public async Task InvokeAsync_AppliesStatusAndHeadersBeforeResponseStarts_AndPreservesBody()
     {
         var context = new DefaultHttpContext();
+        var responseFeature = new TestResponseFeature();
+        context.Features.Set<IHttpResponseFeature>(responseFeature);
         await using var output = new MemoryStream();
         context.Response.Body = output;
 
         var middleware = CreateMiddleware(
-            """{"statusCode":202,"headers":{"X-Response-Stage":"after-downstream"}}""",
+            """{"statusCode":202,"headers":{"X-Response-Stage":"before-start"}}""",
             async httpContext =>
             {
                 httpContext.Response.StatusCode = StatusCodes.Status201Created;
                 httpContext.Response.Headers["X-Downstream"] = "completed";
+                await responseFeature.StartAsync();
                 await httpContext.Response.WriteAsync("downstream-body");
             });
 
@@ -29,7 +33,7 @@ public sealed class ResponseModifierMiddlewareTests
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status202Accepted);
         context.Response.Headers["X-Downstream"].ToString().Should().Be("completed");
-        context.Response.Headers["X-Response-Stage"].ToString().Should().Be("after-downstream");
+        context.Response.Headers["X-Response-Stage"].ToString().Should().Be("before-start");
         output.Position = 0;
         using var reader = new StreamReader(output);
         (await reader.ReadToEndAsync()).Should().Be("downstream-body");
@@ -39,14 +43,16 @@ public sealed class ResponseModifierMiddlewareTests
     public async Task InvokeAsync_PreservesDownstreamStatusWhenNoOverrideIsConfigured()
     {
         var context = new DefaultHttpContext();
+        var responseFeature = new TestResponseFeature();
+        context.Features.Set<IHttpResponseFeature>(responseFeature);
         await using var output = new MemoryStream();
         context.Response.Body = output;
         var middleware = CreateMiddleware(
             """{"headers":{"X-BitWrite-Response-Modified":"true"}}""",
-            httpContext =>
+            async httpContext =>
             {
                 httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-                return Task.CompletedTask;
+                await responseFeature.StartAsync();
             });
 
         await middleware.InvokeAsync(context);
@@ -72,4 +78,39 @@ public sealed class ResponseModifierMiddlewareTests
         new(next, new RuntimePluginExecutionContext(
             PluginId.Create(ResponseModifierPlugin.StablePluginId),
             RuntimeConfiguration.FromJson(configurationJson)));
+
+    private sealed class TestResponseFeature : IHttpResponseFeature
+    {
+        private readonly Stack<(Func<object, Task> Callback, object State)> _onStarting = new();
+
+        public int StatusCode { get; set; } = StatusCodes.Status200OK;
+
+        public string? ReasonPhrase { get; set; }
+
+        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+
+        public Stream Body { get; set; } = Stream.Null;
+
+        public bool HasStarted { get; private set; }
+
+        public void OnStarting(Func<object, Task> callback, object state)
+        {
+            if (HasStarted)
+                throw new InvalidOperationException("The response has already started.");
+
+            _onStarting.Push((callback, state));
+        }
+
+        public void OnCompleted(Func<object, Task> callback, object state)
+        {
+        }
+
+        public async Task StartAsync()
+        {
+            while (_onStarting.TryPop(out var entry))
+                await entry.Callback(entry.State);
+
+            HasStarted = true;
+        }
+    }
 }
