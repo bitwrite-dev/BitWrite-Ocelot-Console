@@ -1,5 +1,6 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Exceptions;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
