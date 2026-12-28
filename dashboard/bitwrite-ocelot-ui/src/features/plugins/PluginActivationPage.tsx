@@ -53,6 +53,7 @@ function OrderEditor({
 }) {
   const [draft, setDraft] = useState(savedOrder)
   const [selectedPluginId, setSelectedPluginId] = useState('')
+  const [draggedPluginId, setDraggedPluginId] = useState<string | null>(null)
 
   const savedOrderKey = JSON.stringify(savedOrder)
   useEffect(() => {
@@ -65,6 +66,19 @@ function OrderEditor({
   )
   const available = registeredPlugins.filter(plugin => !draft.includes(plugin.pluginId))
   const dirty = draft.length !== savedOrder.length || draft.some((id, index) => id !== savedOrder[index])
+
+  function moveTo(sourceId: string, targetId: string) {
+    if (sourceId === targetId) return
+    setDraft(current => {
+      const next = [...current]
+      const sourceIndex = next.indexOf(sourceId)
+      const targetIndex = next.indexOf(targetId)
+      if (sourceIndex < 0 || targetIndex < 0) return current
+      next.splice(sourceIndex, 1)
+      next.splice(targetIndex, 0, sourceId)
+      return next
+    })
+  }
 
   function move(index: number, direction: -1 | 1) {
     const target = index + direction
@@ -120,8 +134,25 @@ function OrderEditor({
           {draft.map((pluginId, index) => {
             const plugin = byId.get(pluginId)
             return (
-              <li key={pluginId}>
-                <span className="activation-order-position">{String(index + 1).padStart(2, '0')}</span>
+              <li
+                key={pluginId}
+                draggable={!disabled}
+                onDragStart={event => {
+                  setDraggedPluginId(pluginId)
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', pluginId)
+                }}
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => {
+                  event.preventDefault()
+                  const sourceId = draggedPluginId ?? event.dataTransfer.getData('text/plain')
+                  if (sourceId) moveTo(sourceId, pluginId)
+                  setDraggedPluginId(null)
+                }}
+                onDragEnd={() => setDraggedPluginId(null)}
+                className={draggedPluginId === pluginId ? 'is-dragging' : ''}
+              >
+                <span className="activation-order-position"><span className="activation-order-grip" aria-hidden="true">⠿</span>{String(index + 1).padStart(2, '0')}</span>
                 <span className="activation-order-plugin">
                   <strong>{plugin ? pluginName(plugin) : 'Registration unavailable'}</strong>
                   <code>{pluginId}</code>
