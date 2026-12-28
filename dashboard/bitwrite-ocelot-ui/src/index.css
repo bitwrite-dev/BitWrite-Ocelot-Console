@@ -3074,3 +3074,52 @@ body { background: var(--canvas); color: var(--text-primary); }
   .activation-summary > div { align-items:flex-start; flex-direction:column; gap:5px; padding:10px; }
   .activation-summary strong { font-size:18px; }
 }
+
+
+/* Execution order drag-and-drop affordances */
+.activation-order-list li {
+  position: relative;
+  cursor: default;
+}
+.activation-order-grip {
+  display: inline-grid;
+  width: 25px;
+  height: 28px;
+  flex: 0 0 25px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #8292A7;
+  font-size: 19px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.activation-order-grip:hover {
+  border-color: #D7E3EF;
+  background: #F1F6FB;
+  color: #315F86;
+}
+.activation-order-grip:active { cursor: grabbing; }
+.activation-order-grip:focus-visible {
+  outline: 3px solid rgba(57,117,174,.22);
+  outline-offset: 1px;
+}
+.activation-order-list li.is-dragging {
+  opacity: .38;
+  background: #F0F6FC;
+}
+.activation-order-list li.is-drop-before::before,
+.activation-order-list li.is-drop-after::after {
+  position: absolute;
+  right: 7px;
+  left: 7px;
+  height: 3px;
+  border-radius: 99px;
+  background: #397FB5;
+  content: "";
+  pointer-events: none;
+  box-shadow: 0 0 0 2px rgba(57,127,181,.10);
+}
+.activation-order-list li.is-drop-before::before { top: -5px; }
+.activation-order-list li.is-drop-after::after { bottom: -5px; }
