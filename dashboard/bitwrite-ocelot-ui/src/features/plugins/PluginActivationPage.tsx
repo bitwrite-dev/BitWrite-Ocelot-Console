@@ -148,7 +148,18 @@ function OrderEditor({
             return (
               <li
                 key={pluginId}
+                tabIndex={disabled ? -1 : 0}
                 draggable={!disabled}
+                onKeyDown={event => {
+                  if (disabled) return
+                  if (event.altKey && event.key === 'ArrowUp' && index > 0) {
+                    event.preventDefault()
+                    move(index, -1)
+                  } else if (event.altKey && event.key === 'ArrowDown' && index < draft.length - 1) {
+                    event.preventDefault()
+                    move(index, 1)
+                  }
+                }}
                 onDragStart={event => {
                   setDraggedPluginId(pluginId)
                   event.dataTransfer.effectAllowed = 'move'
