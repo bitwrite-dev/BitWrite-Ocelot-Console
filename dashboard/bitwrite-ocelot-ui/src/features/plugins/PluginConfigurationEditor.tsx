@@ -72,7 +72,7 @@ export function supportsSchemaDrivenForm(schema: JsonSchema): boolean {
   })
 }
 
-export function PluginConfigurationEditor({ entry, configuration, revision, onSaved, embedded = false, scope = 'Gateway', onConfigurationChange }: {
+export function PluginConfigurationEditor({ entry, configuration, revision, onSaved, embedded = false, scope = 'Gateway', onConfigurationChange, onSaveConfiguration }: {
   entry: PluginCatalogEntry
   configuration: string | null
   revision: number
@@ -80,6 +80,7 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   embedded?: boolean
   scope?: 'Gateway' | 'Service' | 'Route'
   onConfigurationChange?: (configuration: string) => void
+  onSaveConfiguration?: (configuration: unknown) => Promise<unknown>
 }) {
   const pluginId = entry.pluginId || entry.manifest?.id || ''
   const { environment } = useEnvironment()
@@ -105,7 +106,9 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   const useForm = Boolean(parsedSchema && supportsSchemaDrivenForm(parsedSchema))
   const value = useMemo(() => parseObject(json), [json])
   const save = useMutation({
-    mutationFn: () => saveGatewayPluginConfiguration(pluginId, JSON.parse(json), revision),
+    mutationFn: () => onSaveConfiguration
+      ? onSaveConfiguration(JSON.parse(json))
+      : saveGatewayPluginConfiguration(pluginId, JSON.parse(json), revision),
     onSuccess: () => { setMessage('Configuration saved as desired state. A new Snapshot and Publication are required before Gateway Nodes apply it.'); onSaved() },
   })
 
