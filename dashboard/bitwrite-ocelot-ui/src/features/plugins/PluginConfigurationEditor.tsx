@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AlertCircle, Braces, ChevronDown, Code2, FileJson, Save, ShieldCheck } from 'lucide-react'
+import { AlertCircle, Braces, ChevronDown, Code2, FileJson, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { OcelotJsonEditor } from '../../components/OcelotJsonPreview'
 import { useEnvironment } from '../../app/environment-context'
@@ -220,7 +220,7 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
     }
   }
 
-  const scopeLabel = scope === 'Gateway' ? 'Gateway · Environment-wide' : `${scope} · Resource-level`
+  const scopeLabel = scope === 'Gateway' ? 'Gateway · Environment-wide' : scope === 'Service' ? 'Service · Resource-level' : 'Route · Resource-level'
   const source = schemaResult?.defaultConfiguration
     ? `Schema defaults are available. Explicit ${scope} configuration takes precedence over defaults.`
     : 'No schema default is declared.'
@@ -328,31 +328,33 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
                         <label htmlFor={'plugin-' + pluginId + '-' + key}>{property.title || key}{required ? ' *' : ''}</label>
                         {property.type === 'object' ? (
                           <div className="plugin-config-map-fields">
+                            <div className="plugin-config-map-heading"><span>Header name</span><span>Header value</span><span /></div>
                             {Object.entries(current && typeof current === 'object' && !Array.isArray(current) ? current as Record<string, unknown> : {}).map(([name, entryValue]) => (
                               <div className="plugin-config-map-row" key={name}>
-                                <input aria-label={`${key} entry name`} value={name} onChange={event => {
+                                <input aria-label={`${key} header name`} value={name} onChange={event => {
+                                  const nextName = event.target.value
                                   const next = { ...(value[key] as Record<string, unknown> || {}) }
                                   const previous = next[name]
                                   delete next[name]
-                                  next[event.target.value] = previous
+                                  if (nextName.trim()) next[nextName] = previous
                                   updateField(key, next)
-                                }} />
-                                <input aria-label={`${key} entry value`} value={String(entryValue ?? '')} onChange={event => updateField(key, { ...(value[key] as Record<string, unknown> || {}), [name]: event.target.value })} />
-                                <button type="button" className="settings-button settings-button--secondary" onClick={() => {
+                                }} placeholder="X-Custom-Header" />
+                                <input aria-label={`${key} header value`} value={String(entryValue ?? '')} onChange={event => updateField(key, { ...(value[key] as Record<string, unknown> || {}), [name]: event.target.value })} placeholder="Header value" />
+                                <button type="button" className="plugin-config-map-remove" aria-label={`Remove ${name}`} title="Remove header" onClick={() => {
                                   const next = { ...(value[key] as Record<string, unknown> || {}) }
                                   delete next[name]
                                   updateField(key, next)
-                                }}>Remove</button>
+                                }}><Trash2 size={15} /></button>
                               </div>
                             ))}
-                            <button type="button" className="settings-button settings-button--secondary" disabled={property.maxProperties !== undefined && Object.keys(current && typeof current === 'object' ? current as object : {}).length >= property.maxProperties} onClick={() => {
+                            <button type="button" className="plugin-config-map-add" disabled={property.maxProperties !== undefined && Object.keys(current && typeof current === 'object' ? current as object : {}).length >= property.maxProperties} onClick={() => {
                               const next = { ...(value[key] as Record<string, unknown> || {}) }
                               let index = Object.keys(next).length + 1
                               let name = `X-Custom-${index}`
                               while (Object.prototype.hasOwnProperty.call(next, name)) name = `X-Custom-${++index}`
                               next[name] = ''
                               updateField(key, next)
-                            }}>Add entry</button>
+                            }}><Plus size={15} /> Add header</button>
                           </div>
                         ) : property.enum ? (
                           <select id={'plugin-' + pluginId + '-' + key} value={String(current)} onChange={event => {
@@ -408,9 +410,9 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
               )}
 
               <div className="settings-savebar">
-                <span>{message || (save.error instanceof Error ? save.error.message : onConfigurationChange ? `Changes are applied to the ${scope} draft and saved with the resource.` : 'Saving updates desired configuration only; it does not immediately change Gateway Runtime state.')}</span>
+                <span>{message || (save.error instanceof Error ? save.error.message : onConfigurationChange ? `Changes are applied to this ${scope} draft and saved with the resource.` : onSaveConfiguration ? 'These defaults are used as the starting configuration when this Plugin is bound to a Service or Route.' : 'Saving updates desired configuration only; a new Snapshot and Publication are required before Gateway Nodes apply it.')}</span>
                 <button type="button" className="settings-button settings-button--primary" disabled={(!onConfigurationChange && revision < 0) || save.isPending || !json.trim()} onClick={submit}>
-                  <Save size={14} />{save.isPending ? 'Saving…' : onConfigurationChange ? `Apply to ${scope}` : 'Save configuration'}
+                  <Save size={14} />{save.isPending ? 'Saving…' : onConfigurationChange ? `Apply to ${scope}` : onSaveConfiguration ? 'Save default configuration' : 'Save configuration'}
                 </button>
               </div>
             </>
