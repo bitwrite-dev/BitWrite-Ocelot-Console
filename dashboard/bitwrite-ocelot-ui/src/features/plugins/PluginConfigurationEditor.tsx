@@ -120,7 +120,12 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
     mutationFn: () => onSaveConfiguration
       ? onSaveConfiguration(JSON.parse(json))
       : saveGatewayPluginConfiguration(pluginId, JSON.parse(json), revision),
-    onSuccess: () => { setMessage('Configuration saved as desired state. A new Snapshot and Publication are required before Gateway Nodes apply it.'); onSaved() },
+    onSuccess: () => {
+      setMessage(onSaveConfiguration
+        ? 'Plugin default configuration saved.'
+        : 'Configuration saved as desired state. A new Snapshot and Publication are required before Gateway Nodes apply it.')
+      onSaved()
+    },
   })
 
   function updateField(key: string, next: unknown) {
