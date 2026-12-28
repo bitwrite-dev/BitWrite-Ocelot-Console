@@ -37,7 +37,6 @@ function activationFor(
 function OrderEditor({
   title,
   description,
-  group,
   savedOrder,
   registeredPlugins,
   disabled,
@@ -45,7 +44,6 @@ function OrderEditor({
 }: {
   title: string
   description: string
-  group: 'Gateway' | 'ServiceRoute'
   savedOrder: string[]
   registeredPlugins: PluginRegistration[]
   disabled: boolean
@@ -419,7 +417,6 @@ export function PluginActivationPage() {
             <OrderEditor
               title="Gateway Plugin order"
               description="One shared execution order for Gateway Plugins across this Environment."
-              group="Gateway"
               savedOrder={settings?.gatewayPluginOrder ?? []}
               registeredPlugins={gatewayPlugins}
               disabled={busy}
@@ -429,7 +426,6 @@ export function PluginActivationPage() {
             <OrderEditor
               title="ServiceRoute Plugin order"
               description="One shared administrator-defined order, filtered to each Route's active Plugin set."
-              group="ServiceRoute"
               savedOrder={settings?.serviceRoutePluginOrder ?? []}
               registeredPlugins={serviceRoutePlugins}
               disabled={busy}
