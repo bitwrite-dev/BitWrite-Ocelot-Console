@@ -15,8 +15,6 @@ using PluginGroup = BitWrite.OcelotConsole.Plugin.Abstractions.PluginGroup;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 
-namespace BitWrite.OcelotConsole.Application.UseCases.Snapshot;
-
 /// <summary>
 /// Builds and validates the artifact a snapshot would contain, without storing it.
 /// </summary>
