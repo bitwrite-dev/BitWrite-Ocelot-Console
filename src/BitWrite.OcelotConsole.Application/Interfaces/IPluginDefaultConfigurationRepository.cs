@@ -20,5 +20,10 @@ public interface IPluginDefaultConfigurationRepository
         string configuration,
         CancellationToken cancellationToken = default);
 
-    Task DeleteAsync(string pluginId, CancellationToken cancellationToken = default);
+    Task<bool> TryDeleteFencedAsync(
+        string pluginId,
+        long registrationIncarnation,
+        long expectedRevision,
+        string lockToken,
+        CancellationToken cancellationToken = default);
 }
