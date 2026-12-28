@@ -52,6 +52,26 @@ public class SnapshotExportContractTests
     }
 
     [Fact]
+    public void PreviewArtifactMapping_IncludesAllThreeArtifactContents()
+    {
+        var artifacts = Artifacts();
+
+        var mapped = SnapshotExportMapper.MapArtifacts(artifacts);
+
+        mapped.Should().NotBeNull();
+        mapped!.OcelotJson.Content.Should().Be(artifacts.OcelotJson.Content);
+        mapped.ExtensionsJson.Content.Should().Be(artifacts.ExtensionsJson.Content);
+        mapped.ManifestJson.Content.Should().Be(artifacts.ManifestJson.Content);
+        mapped.AggregateHash.Should().Be(artifacts.AggregateHash.Value);
+    }
+
+    [Fact]
+    public void PreviewArtifactMapping_ArtifactLessPreviewReturnsNull()
+    {
+        SnapshotExportMapper.MapArtifacts(null).Should().BeNull();
+    }
+
+    [Fact]
     public void ExportMapping_ArtifactLessSnapshot_HasNullArtifacts()
     {
         var result = new AppExportSnapshotResponse(

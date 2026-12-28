@@ -5,6 +5,7 @@ using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Status;
+using BitWrite.OcelotConsole.Plugin.Configuration;
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -530,6 +531,7 @@ public class SnapshotCreationClearsDraftTests
     private static ISnapshotValidator ValidSnapshotValidator() =>
         Mock.Of<ISnapshotValidator>(validator =>
             validator.ValidateForSealing(It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
-                It.IsAny<OcelotVersion>()) ==
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>?>()) ==
             new SnapshotValidationOutcome(true, Array.Empty<SnapshotValidationDiagnostic>()));
 }

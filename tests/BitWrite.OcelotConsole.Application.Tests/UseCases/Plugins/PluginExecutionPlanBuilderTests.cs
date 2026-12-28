@@ -265,7 +265,8 @@ public class PluginExecutionPlanBuilderTests
                     null,
                     null,
                     [],
-                    []),
+                    [],
+                    ["20.0.0"]),
             ]);
 
         var result = PluginExecutionPlanBuilder.Build(capture);
@@ -397,7 +398,8 @@ public class PluginExecutionPlanBuilderTests
         string? gatewayConfiguration = null,
         string[]? provides = null,
         string[]? requires = null,
-        ConfigurationSchema? schema = null) =>
+        ConfigurationSchema? schema = null,
+        string[]? supportedOcelotVersions = null) =>
         new(
             PluginId.Create(pluginId),
             group,
@@ -408,7 +410,8 @@ public class PluginExecutionPlanBuilderTests
             (schema ?? Schema()) with { Scope = ConfigurationScope.Service },
             (schema ?? Schema()) with { Scope = ConfigurationScope.Gateway },
             provides ?? [],
-            requires ?? []);
+            requires ?? [],
+            supportedOcelotVersions ?? ["20.0.0"]);
 
     private static ConfigurationSchema Schema(
         ConfigurationRequirement requirement = ConfigurationRequirement.Optional,

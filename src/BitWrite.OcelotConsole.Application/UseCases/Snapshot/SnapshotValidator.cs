@@ -63,18 +63,24 @@ public sealed class SnapshotValidator : ISnapshotValidator
 
     /// <inheritdoc />
     public SnapshotValidationOutcome Validate(SnapshotAggregate snapshot, OcelotVersion ocelotVersion) =>
-        ValidateCore(snapshot, ocelotVersion, sealing: false);
+        ValidateCore(snapshot, ocelotVersion, sealing: false, capturedGatewayPlugins: null);
 
     /// <inheritdoc />
     public SnapshotValidationOutcome ValidateForSealing(
         SnapshotAggregate snapshot,
-        OcelotVersion ocelotVersion) =>
-        ValidateCore(snapshot, ocelotVersion, sealing: true);
+        OcelotVersion ocelotVersion,
+        IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>? capturedGatewayPlugins = null) =>
+        ValidateCore(
+            snapshot,
+            ocelotVersion,
+            sealing: true,
+            capturedGatewayPlugins: capturedGatewayPlugins);
 
     private SnapshotValidationOutcome ValidateCore(
         SnapshotAggregate snapshot,
         OcelotVersion ocelotVersion,
-        bool sealing)
+        bool sealing,
+        IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>? capturedGatewayPlugins)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(ocelotVersion);
@@ -106,7 +112,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
                 // against the fenced Plugin repository immediately before the
                 // Snapshot write. The local configuration catalog is not the
                 // authority for independently packaged Runtime Plugins.
-                ValidateSchemasAndConfiguration(plan, ocelotVersion, diagnostics);
+                ValidateSchemasAndConfiguration(plan, ocelotVersion, diagnostics, capturedGatewayPlugins);
             }
         }
 
@@ -580,14 +586,31 @@ public sealed class SnapshotValidator : ISnapshotValidator
     private void ValidateSchemasAndConfiguration(
         PluginExecutionPlan plan,
         OcelotVersion ocelotVersion,
-        List<SnapshotValidationDiagnostic> diagnostics)
+        List<SnapshotValidationDiagnostic> diagnostics,
+        IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>? capturedGatewayPlugins)
     {
         foreach (var (entry, scope) in EntriesWithScope(plan))
         {
-            var manifest = _catalog.Manifests.FirstOrDefault(candidate =>
-                string.Equals(candidate?.Id, entry.PluginId.Value, StringComparison.Ordinal));
+            CapturedGatewayPluginValidationMetadata? capturedGatewayPlugin = null;
+            if (scope == ConfigurationScope.Gateway && capturedGatewayPlugins is not null &&
+                !capturedGatewayPlugins.TryGetValue(entry.PluginId.Value, out capturedGatewayPlugin))
+            {
+                Add(
+                    diagnostics,
+                    "SNAPSHOT_GATEWAY_PLUGIN_CAPTURE_MISSING",
+                    $"Gateway Plugin '{entry.PluginId.Value}' is missing from the stable configuration capture.",
+                    pluginId: entry.PluginId);
+                continue;
+            }
 
-            if (manifest?.Compatibility?.SupportedOcelotVersions is { Count: > 0 } versions &&
+            var manifest = capturedGatewayPlugin is null
+                ? _catalog.Manifests.FirstOrDefault(candidate =>
+                    string.Equals(candidate?.Id, entry.PluginId.Value, StringComparison.Ordinal))
+                : null;
+            var supportedOcelotVersions = capturedGatewayPlugin?.SupportedOcelotVersions
+                ?? manifest?.Compatibility?.SupportedOcelotVersions;
+
+            if (supportedOcelotVersions is { Count: > 0 } versions &&
                 !versions.Contains(ocelotVersion.ToString(), StringComparer.Ordinal))
             {
                 Add(
@@ -601,7 +624,12 @@ public sealed class SnapshotValidator : ISnapshotValidator
             // Configuration catalog contract. They can participate in a plan
             // without a schema only when no configuration is carried. A supplied
             // document still requires a schema and is rejected below.
-            var schema = _catalog.Find(entry.PluginId.Value)?.GetSchema(scope);
+            // Captured package schema is authoritative, including an explicit
+            // null when the exact registered package has no schema. This prevents
+            // another local/latest package from supplying a different schema.
+            var schema = capturedGatewayPlugin is not null
+                ? capturedGatewayPlugin.Schema
+                : _catalog.Find(entry.PluginId.Value)?.GetSchema(scope);
             if (schema is null)
             {
                 if (entry.Configuration.Json is not null)
@@ -819,7 +847,14 @@ public sealed class SnapshotValidator : ISnapshotValidator
             }
         }
 
-        if (TryGetPropertyIgnoreCase(route, "RouteClaimsRequirement", out _))
+        // A null or empty claim-requirement map does not enable authorization.
+        // Only a populated object represents an active Ocelot authorization rule.
+        var hasRouteClaimsRequirement =
+            TryGetPropertyIgnoreCase(route, "RouteClaimsRequirement", out var claimsRequirement) &&
+            claimsRequirement.ValueKind == JsonValueKind.Object &&
+            claimsRequirement.EnumerateObject().Any();
+
+        if (hasRouteClaimsRequirement)
         {
             features.Add("authorization");
             if (!hasAuthentication)
@@ -972,7 +1007,7 @@ public sealed class SnapshotValidator : ISnapshotValidator
     {
         foreach (var entry in plan.GatewayPlugins)
         {
-            yield return (entry, ConfigurationScope.Global);
+            yield return (entry, ConfigurationScope.Gateway);
         }
 
         foreach (var entry in plan.ServiceRoutePlans.Values.SelectMany(route => route.Plugins))

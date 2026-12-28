@@ -33,7 +33,8 @@ public sealed record CapturedPlugin(
     ConfigurationSchema? ServiceSchema,
     ConfigurationSchema? GatewaySchema,
     IReadOnlyList<string> Provides,
-    IReadOnlyList<string> Requires);
+    IReadOnlyList<string> Requires,
+    IReadOnlyList<string> SupportedOcelotVersions);
 
 /// <summary>
 /// One immutable capture of every input the Execution Plan builder needs.
@@ -59,7 +60,7 @@ public sealed record PluginExecutionConfigurationCapture
     /// <summary>The managed Gateway deployment identity.</summary>
     public required string GatewayDeploymentId { get; init; }
 
-    /// <summary>The Global/Gateway activation settings and both order lists.</summary>
+    /// <summary>The Gateway-root activation settings and both order lists.</summary>
     public required PluginActivationProfile ActivationProfile { get; init; }
 
     /// <summary>Every Ocelot-published Route with its Service and bindings.</summary>

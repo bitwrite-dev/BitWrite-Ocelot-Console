@@ -1,5 +1,7 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
+using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
+using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
 using BitWrite.OcelotConsole.Domain.Services;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Configuration;
 using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
@@ -91,6 +93,40 @@ public class PreviewSnapshotCommandHandlerResilienceTests
 
         var versions = new Mock<ISnapshotVersionAllocator>();
         versions.Setup(v => v.CurrentVersion).Returns(SnapshotVersion.From(2));
+        versions.Setup(v => v.GetNextVersionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SnapshotVersion.From(3));
+
+        var captureRoutes = (routes ?? [])
+            .Select(route => new CapturedRoute(route.Key, route.ServiceId.Value.ToString(), route.PluginBindings))
+            .ToArray();
+        var captureServices = (services ?? [])
+            .Select(service => new CapturedService(service.Id.Value.ToString(), service.PluginBindings))
+            .ToList();
+        foreach (var route in routes ?? [])
+        {
+            var serviceId = route.ServiceId.Value.ToString();
+            if (captureServices.All(service => service.ServiceId != serviceId))
+                captureServices.Add(new CapturedService(serviceId, []));
+        }
+
+        var captureProvider = new Mock<IPluginExecutionConfigurationCaptureProvider>();
+        captureProvider.Setup(provider => provider.CaptureAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PluginExecutionConfigurationCapture
+            {
+                SourceRevision = "1",
+                GatewayDeploymentId = "gateway-deployment-1",
+                ActivationProfile = PluginActivationProfile.Create(),
+                Routes = captureRoutes,
+                Services = captureServices,
+                Plugins = [],
+            });
+
+        var snapshotValidator = new Mock<ISnapshotValidator>();
+        snapshotValidator.Setup(validator => validator.ValidateForSealing(
+                It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>?>()))
+            .Returns(new SnapshotValidationOutcome(true, []));
 
         return new PreviewSnapshotCommandHandler(
             globalConfig.Object,
@@ -103,7 +139,9 @@ public class PreviewSnapshotCommandHandlerResilienceTests
             integrity.Object,
             settings.Object,
             versions.Object,
-            pluginRepository.Object);
+            pluginRepository.Object,
+            captureProvider.Object,
+            snapshotValidator.Object);
     }
 
     private static RouteAggregate SampleRoute() => RouteAggregate.Create(

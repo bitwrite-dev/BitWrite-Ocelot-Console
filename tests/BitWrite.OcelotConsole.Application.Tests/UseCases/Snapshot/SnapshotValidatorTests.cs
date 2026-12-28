@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 using BitWrite.OcelotConsole.Domain.Aggregates.Snapshot;
@@ -162,6 +163,130 @@ public class SnapshotValidatorTests
     }
 
     [Fact]
+    public void ValidateForSealing_UsesCapturedGatewayPackageSchema()
+    {
+        const string defaultConfiguration = """{"source":"Header","headerName":"X-Consumer-Id"}""";
+        var schema = new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Gateway,
+            SchemaVersion = "1.0",
+            JsonSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "source": { "type": "string", "const": "Header" },
+                    "headerName": { "type": "string" }
+                  },
+                  "required": ["source", "headerName"],
+                  "additionalProperties": false
+                }
+                """,
+            ConfigurationRequirement = ConfigurationRequirement.Optional,
+        };
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("plugin-consumers"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:consumers",
+                    RuntimeConfiguration.FromJson(defaultConfiguration)),
+            ],
+            []);
+        var snapshot = SnapshotFrom("""{"GlobalConfiguration":{},"Routes":[]}""", plan);
+        var capturedGatewayPlugins = new Dictionary<string, CapturedGatewayPluginValidationMetadata>
+        {
+            ["plugin-consumers"] = new CapturedGatewayPluginValidationMetadata(
+                schema,
+                ["20.0.0"]),
+        };
+
+        var outcome = CreateValidator(catalog: EmptyCatalog())
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
+
+        outcome.IsValid.Should().BeTrue(
+            string.Join("; ", outcome.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+    }
+
+    [Fact]
+    public void ValidateForSealing_RejectsGatewayConfigurationThatDoesNotMatchCapturedPackageSchema()
+    {
+        var schema = new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Gateway,
+            SchemaVersion = "1.0",
+            JsonSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "source": { "type": "string", "const": "Header" },
+                    "headerName": { "type": "string" }
+                  },
+                  "required": ["source", "headerName"],
+                  "additionalProperties": false
+                }
+                """,
+            ConfigurationRequirement = ConfigurationRequirement.Optional,
+        };
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("plugin-consumers"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:consumers",
+                    RuntimeConfiguration.FromJson("""{"source":"Header"}""")),
+            ],
+            []);
+        var snapshot = SnapshotFrom("""{"GlobalConfiguration":{},"Routes":[]}""", plan);
+        var capturedGatewayPlugins = new Dictionary<string, CapturedGatewayPluginValidationMetadata>
+        {
+            ["plugin-consumers"] = new CapturedGatewayPluginValidationMetadata(
+                schema,
+                ["20.0.0"]),
+        };
+
+        var outcome = CreateValidator(catalog: EmptyCatalog())
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
+
+        outcome.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "SNAPSHOT_CONFIGURATION_INVALID");
+        outcome.Diagnostics.Should().NotContain(diagnostic =>
+            diagnostic.Code == "SNAPSHOT_PLUGIN_SCHEMA_MISSING");
+    }
+
+    [Fact]
+    public void ValidateForSealing_RejectsGatewayPluginWithUnsupportedCapturedOcelotVersion()
+    {
+        var plan = PluginExecutionPlan.Create(
+            PluginExecutionPlan.CurrentContractVersion,
+            "gateway-deployment-1",
+            [
+                new PluginExecutionEntry(
+                    PluginId.Create("plugin-consumers"),
+                    SemanticVersion.Parse("1.0.0"),
+                    "sha256:consumers",
+                    RuntimeConfiguration.Empty),
+            ],
+            []);
+        var snapshot = SnapshotFrom("""{"GlobalConfiguration":{},"Routes":[]}""", plan);
+        var capturedGatewayPlugins = new Dictionary<string, CapturedGatewayPluginValidationMetadata>
+        {
+            ["plugin-consumers"] = new CapturedGatewayPluginValidationMetadata(
+                null,
+                ["19.0.0"]),
+        };
+
+        var outcome = CreateValidator(catalog: EmptyCatalog())
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
+
+        outcome.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "SNAPSHOT_PLUGIN_OCELOT_INCOMPATIBLE");
+    }
+
+    [Fact]
     public void Validate_BitWriteMetadataInOcelotArtifact_IsRejected()
     {
         const string ocelot = """
@@ -274,6 +399,153 @@ public class SnapshotValidatorTests
 
         outcome.IsValid.Should().BeTrue(
             string.Join("; ", outcome.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Fact]
+    public void CanonicalizeJson_OmitsNullOptionalFieldsButPreservesFalseAndZero()
+    {
+        var content = new ConfigurationCanonicalizer().CanonicalizeJson(new OcelotConfiguration
+        {
+            GlobalConfiguration = new OcelotGlobalConfiguration
+            {
+                BaseUrl = "https://localhost:5000",
+                RequestIdKey = "X-Request-Id",
+                DownstreamScheme = "http",
+                RateLimitOptions = null,
+            },
+            Routes =
+            [
+                new()
+                {
+                    UpstreamPathTemplate = "/api/orders",
+                    UpstreamHttpMethod = ["GET"],
+                    DownstreamPathTemplate = "/orders",
+                    DownstreamScheme = "https",
+                    DownstreamHostAndPorts = [new() { Host = "localhost", Port = 8080 }],
+                    Priority = 0,
+                    RouteIsCaseSensitive = false,
+                    DangerousAcceptAnyServerCertificateValidator = false,
+                    AuthenticationOptions = null,
+                    RouteClaimsRequirement = null,
+                    RateLimitOptions = null,
+                    QoSOptions = null,
+                    FileCacheOptions = null,
+                    LoadBalancerOptions = null,
+                    DownstreamHttpMethod = null,
+                    DownstreamHttpVersion = null,
+                    DownstreamHttpVersionPolicy = null,
+                    DelegatingHandlers = null,
+                    HttpHandlerOptions = null,
+                    Timeout = null,
+                },
+            ],
+        });
+
+        using var document = JsonDocument.Parse(content);
+        var global = document.RootElement.GetProperty("globalConfiguration");
+        global.TryGetProperty("rateLimitOptions", out _).Should().BeFalse();
+
+        var route = document.RootElement.GetProperty("routes")[0];
+        foreach (var optionalProperty in new[]
+                 {
+                     "authenticationOptions", "routeClaimsRequirement", "rateLimitOptions", "qosOptions",
+                     "fileCacheOptions", "loadBalancerOptions", "downstreamHttpMethod", "downstreamHttpVersion",
+                     "downstreamHttpVersionPolicy", "delegatingHandlers", "httpHandlerOptions", "timeout",
+                 })
+        {
+            route.TryGetProperty(optionalProperty, out _).Should().BeFalse(
+                $"{optionalProperty} is not configured and must not be emitted as null");
+        }
+
+        route.GetProperty("priority").GetInt32().Should().Be(0);
+        route.GetProperty("routeIsCaseSensitive").GetBoolean().Should().BeFalse();
+        route.GetProperty("dangerousAcceptAnyServerCertificateValidator").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public void Validate_NullRouteClaimsRequirementDoesNotRequireAuthentication()
+    {
+        const string ocelot = """
+            {
+              "GlobalConfiguration": {},
+              "Routes": [
+                {
+                  "UpstreamPathTemplate": "/orders",
+                  "UpstreamHttpMethod": [ "Get" ],
+                  "DownstreamPathTemplate": "/orders",
+                  "DownstreamScheme": "http",
+                  "DownstreamHostAndPorts": [ { "Host": "localhost", "Port": 5000 } ],
+                  "Key": "orders",
+                  "AuthenticationOptions": null,
+                  "RouteClaimsRequirement": null
+                }
+              ]
+            }
+            """;
+
+        var outcome = CreateValidator().Validate(
+            SnapshotFrom(ocelot, Plan("""{"limit":5}""")),
+            OcelotVersion.V20_0);
+
+        outcome.Diagnostics.Should().NotContain(d => d.Code == "SNAPSHOT_OCELOT_AUTHORIZATION_INVALID");
+        outcome.IsValid.Should().BeTrue(
+            string.Join("; ", outcome.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Fact]
+    public void Validate_PopulatedRouteClaimsRequirementStillRequiresAuthentication()
+    {
+        const string ocelot = """
+            {
+              "GlobalConfiguration": {},
+              "Routes": [
+                {
+                  "UpstreamPathTemplate": "/orders",
+                  "UpstreamHttpMethod": [ "Get" ],
+                  "DownstreamPathTemplate": "/orders",
+                  "DownstreamScheme": "http",
+                  "DownstreamHostAndPorts": [ { "Host": "localhost", "Port": 5000 } ],
+                  "Key": "orders",
+                  "RouteClaimsRequirement": { "role": "admin" }
+                }
+              ]
+            }
+            """;
+
+        var outcome = CreateValidator().Validate(
+            SnapshotFrom(ocelot, Plan("""{"limit":5}""")),
+            OcelotVersion.V20_0);
+
+        outcome.Diagnostics.Should().Contain(d => d.Code == "SNAPSHOT_OCELOT_AUTHORIZATION_INVALID");
+    }
+
+    [Fact]
+    public void Validate_ConfiguredDownstreamHttpVersionPolicyIsRejectedForVerifiedOcelotVersion()
+    {
+        const string ocelot = """
+            {
+              "GlobalConfiguration": {},
+              "Routes": [
+                {
+                  "UpstreamPathTemplate": "/orders",
+                  "UpstreamHttpMethod": [ "Get" ],
+                  "DownstreamPathTemplate": "/orders",
+                  "DownstreamScheme": "http",
+                  "DownstreamHostAndPorts": [ { "Host": "localhost", "Port": 5000 } ],
+                  "Key": "orders",
+                  "DownstreamHttpVersionPolicy": "RequestVersionOrLower"
+                }
+              ]
+            }
+            """;
+
+        var outcome = CreateValidator().Validate(
+            SnapshotFrom(ocelot, Plan("""{"limit":5}""")),
+            OcelotVersion.V20_0);
+
+        outcome.Diagnostics.Should().Contain(d =>
+            d.Code == "SNAPSHOT_OCELOT_UNSUPPORTED_PROPERTY" &&
+            d.Path == "ocelot.json.Routes[0].DownstreamHttpVersionPolicy");
     }
 
     [Fact]

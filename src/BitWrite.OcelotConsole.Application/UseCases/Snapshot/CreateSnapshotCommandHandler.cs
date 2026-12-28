@@ -17,6 +17,7 @@ using DomainRouteConfig = BitWrite.OcelotConsole.Domain.Services.RouteConfigurat
 using DomainSnapshot = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot;
 using DomainValidationResult = BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.ValidationResult;
 using HttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
+using PluginGroup = BitWrite.OcelotConsole.Plugin.Abstractions.PluginGroup;
 
 namespace BitWrite.OcelotConsole.Application.UseCases.Snapshot;
 
@@ -298,7 +299,20 @@ public class CreateSnapshotCommandHandler
             artifacts: artifacts);
 
         // 6.5. Complete Plugin-aware validation before the Snapshot can be sealed.
-        var snapshotValidation = _snapshotValidator.ValidateForSealing(snapshot, ocelotVersion);
+        // Gateway package schema and compatibility come from this same stable
+        // capture, not the local catalog or a newer imported package.
+        var capturedGatewayPlugins = capture.Plugins
+            .Where(plugin => plugin.Group == PluginGroup.Gateway)
+            .ToDictionary(
+                plugin => plugin.PluginId.Value,
+                plugin => new CapturedGatewayPluginValidationMetadata(
+                    plugin.GatewaySchema,
+                    plugin.SupportedOcelotVersions),
+                StringComparer.Ordinal);
+        var snapshotValidation = _snapshotValidator.ValidateForSealing(
+            snapshot,
+            ocelotVersion,
+            capturedGatewayPlugins);
         if (!snapshotValidation.IsValid)
         {
             var details = string.Join(

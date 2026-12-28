@@ -40,11 +40,14 @@ public class SnapshotVersionAllocatorAdapter : ISnapshotVersionAllocator
         return AllocateNextAsync().GetAwaiter().GetResult();
     }
 
-    public async Task<SnapshotVersion> AllocateNextAsync(CancellationToken cancellationToken = default)
+    public async Task<SnapshotVersion> GetNextVersionAsync(CancellationToken cancellationToken = default)
     {
         var latest = await _snapshotRepository.GetLatestAsync(cancellationToken);
         return latest?.Version.Next() ?? SnapshotVersion.First();
     }
+
+    public Task<SnapshotVersion> AllocateNextAsync(CancellationToken cancellationToken = default) =>
+        GetNextVersionAsync(cancellationToken);
 
     public SnapshotVersion AllocateSpecific(SnapshotVersion version)
     {

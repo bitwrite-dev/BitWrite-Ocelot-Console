@@ -451,7 +451,8 @@ public class SnapshotCompositionWorkflowTests
             Schema(ConfigurationScope.Service),
             Schema(ConfigurationScope.Gateway),
             [],
-            []);
+            [],
+            ["20.0.0"]);
 
     private static ConfigurationSchema Schema(ConfigurationScope scope) => new()
     {
@@ -519,6 +520,7 @@ public class SnapshotCompositionWorkflowTests
     private static ISnapshotValidator ValidSnapshotValidator() =>
         Mock.Of<ISnapshotValidator>(validator =>
             validator.ValidateForSealing(It.IsAny<BitWrite.OcelotConsole.Domain.Aggregates.Snapshot.Snapshot>(),
-                It.IsAny<OcelotVersion>()) ==
+                It.IsAny<OcelotVersion>(),
+                It.IsAny<IReadOnlyDictionary<string, CapturedGatewayPluginValidationMetadata>?>()) ==
             new SnapshotValidationOutcome(true, Array.Empty<SnapshotValidationDiagnostic>()));
 }

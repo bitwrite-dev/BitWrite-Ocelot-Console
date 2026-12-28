@@ -192,7 +192,8 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
             activationProfiles.Object,
             localCatalog,
             new FixedEnvironmentContext(DomainEnvironmentName.From("Production")),
-            revisionStore.Object);
+            revisionStore.Object,
+            _store);
 
         var capture = await captureProvider.CaptureAsync();
         capture.Plugins.Should().ContainSingle()
@@ -204,7 +205,8 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
         plan.Plan!.GatewayPlugins.Should().ContainSingle();
         plan.Plan.GatewayPlugins[0].PackageVersion.ToString().Should().Be(imported.PackageVersion);
         plan.Plan.GatewayPlugins[0].ContentDigest.Should().Be(imported.ContentDigest);
-        plan.Plan.GatewayPlugins[0].Configuration.Should().Be(RuntimeConfiguration.Empty);
+        plan.Plan.GatewayPlugins[0].Configuration.Json.Should()
+            .Be("""{"source":"Header","headerName":"X-Consumer-Id"}""");
 
         const string ocelotJson = """{"GlobalConfiguration":{},"Routes":[]}""";
         var artifacts = SnapshotArtifactFactory.Create(
@@ -222,6 +224,32 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
                 IsValid = true,
             }],
             artifacts: artifacts);
+
+        var consistencyValidator = new Mock<IConfigurationConsistencyValidator>();
+        consistencyValidator.Setup(validator => validator.ValidateGlobalConfiguration(
+                It.IsAny<BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.OcelotVersion>(),
+                It.IsAny<IEnumerable<string>>()))
+            .Returns(Array.Empty<BitWrite.OcelotConsole.Domain.Services.ValidationError>());
+        var featureResolver = new Mock<IOcelotFeatureResolver>();
+        featureResolver.Setup(resolver => resolver.IsFeatureSupported(
+                It.IsAny<string>(),
+                It.IsAny<BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.OcelotVersion>()))
+            .Returns(true);
+        var capturedGatewayPlugins = capture.Plugins
+            .Where(plugin => plugin.Group == PluginGroup.Gateway)
+            .ToDictionary(
+                plugin => plugin.PluginId.Value,
+                plugin => new CapturedGatewayPluginValidationMetadata(
+                    plugin.GatewaySchema,
+                    plugin.SupportedOcelotVersions),
+                StringComparer.Ordinal);
+        var snapshotValidation = new SnapshotValidator(
+                localCatalog,
+                consistencyValidator.Object,
+                featureResolver.Object)
+            .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
+        snapshotValidation.IsValid.Should().BeTrue(
+            string.Join("; ", snapshotValidation.Diagnostics.Select(diagnostic => diagnostic.Message)));
 
         SnapshotArtifactVerifier.Verify(
             snapshot.Artifacts,

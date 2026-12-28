@@ -34,6 +34,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
     private readonly IPluginRepository _pluginRepository;
     private readonly IPluginActivationProfileRepository _activationProfileRepository;
     private readonly IConfigurationPluginCatalog _pluginCatalog;
+    private readonly IPluginConfigurationSchemaProvider? _packageSchemas;
     private readonly IEnvironmentContext _environmentContext;
     private readonly IConfigurationRevisionStore _revisionStore;
 
@@ -44,13 +45,15 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         IPluginActivationProfileRepository activationProfileRepository,
         IConfigurationPluginCatalog pluginCatalog,
         IEnvironmentContext environmentContext,
-        IConfigurationRevisionStore revisionStore)
+        IConfigurationRevisionStore revisionStore,
+        IPluginConfigurationSchemaProvider? packageSchemas = null)
     {
         _routeRepository = routeRepository;
         _serviceRepository = serviceRepository;
         _pluginRepository = pluginRepository;
         _activationProfileRepository = activationProfileRepository;
         _pluginCatalog = pluginCatalog;
+        _packageSchemas = packageSchemas;
         _environmentContext = environmentContext;
         _revisionStore = revisionStore;
     }
@@ -90,7 +93,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                             service.Id.Value.ToString(),
                             Array.AsReadOnly(service.PluginBindings.ToArray())))
                         .ToArray()),
-                    Plugins = BuildCapturedPlugins(installedPlugins, activationProfile),
+                    Plugins = await BuildCapturedPluginsAsync(installedPlugins, activationProfile, cancellationToken),
                 };
             }
         }
@@ -98,30 +101,78 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         throw new ConfigurationRevisionChangedException(MaxAttempts);
     }
 
-    private IReadOnlyList<CapturedPlugin> BuildCapturedPlugins(
+    private async Task<IReadOnlyList<CapturedPlugin>> BuildCapturedPluginsAsync(
         IEnumerable<Domain.Aggregates.Plugin.Plugin> registered,
-        PluginActivationProfile activationProfile)
+        PluginActivationProfile activationProfile,
+        CancellationToken cancellationToken)
     {
         var captured = new List<CapturedPlugin>();
 
         foreach (var plugin in registered)
         {
-            var implementation = _pluginCatalog.Find(plugin.Id.Value);
+            cancellationToken.ThrowIfCancellationRequested();
+
             var metadata = plugin.Metadata;
+            var group = metadata.Group == Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway
+                ? PluginGroup.Gateway
+                : PluginGroup.ServiceRoute;
+            var isGatewayEnabled = group == PluginGroup.Gateway &&
+                PluginActivationResolver.Resolve(
+                    group,
+                    DomainPluginId.From(plugin.Id.Value),
+                    activationProfile) == PluginActivation.Enabled;
+            var hasExactGatewayPackage = group == PluginGroup.Gateway &&
+                !string.IsNullOrWhiteSpace(metadata.PackageId) &&
+                !string.IsNullOrWhiteSpace(metadata.PackageDigest);
+
+            // Disabled Gateway Plugins are not part of the Execution Plan and
+            // must not make Snapshot creation depend on package availability.
+            // Registered package-backed Plugins never fall back to the local
+            // catalog, whether active or inactive.
+            var implementation = group == PluginGroup.Gateway &&
+                                 (hasExactGatewayPackage || !isGatewayEnabled)
+                ? null
+                : _pluginCatalog.Find(plugin.Id.Value);
+            ConfigurationSchema? gatewaySchema;
+            if (hasExactGatewayPackage && isGatewayEnabled)
+            {
+                if (_packageSchemas is null)
+                {
+                    throw new InvalidOperationException(
+                        $"The exact-package configuration schema provider is unavailable for active Gateway Plugin '{plugin.Id.Value}'.");
+                }
+
+                gatewaySchema = await _packageSchemas.GetSchemaAsync(
+                    plugin.Id.Value,
+                    metadata.PackageId!,
+                    metadata.Version,
+                    metadata.PackageDigest!,
+                    ConfigurationScope.Gateway,
+                    cancellationToken);
+            }
+            else if (group == PluginGroup.Gateway)
+            {
+                gatewaySchema = isGatewayEnabled
+                    ? implementation?.GetSchema(ConfigurationScope.Gateway)
+                    : null;
+            }
+            else
+            {
+                gatewaySchema = implementation?.GetSchema(ConfigurationScope.Gateway);
+            }
 
             captured.Add(new CapturedPlugin(
                 PluginId.Create(plugin.Id.Value),
-                metadata.Group == Domain.Aggregates.Plugin.PluginRegistrationGroup.Gateway
-                    ? PluginGroup.Gateway
-                    : PluginGroup.ServiceRoute,
+                group,
                 metadata.Version,
                 metadata.PackageDigest,
                 activationProfile.GetGatewayPluginConfiguration(plugin.Id),
-                implementation?.GetSchema(ConfigurationScope.Route),
-                implementation?.GetSchema(ConfigurationScope.Service),
-                implementation?.GetSchema(ConfigurationScope.Gateway),
+                group == PluginGroup.ServiceRoute ? implementation?.GetSchema(ConfigurationScope.Route) : null,
+                group == PluginGroup.ServiceRoute ? implementation?.GetSchema(ConfigurationScope.Service) : null,
+                gatewaySchema,
                 metadata.Provides,
-                metadata.Requires));
+                metadata.Requires,
+                metadata.Compatibility.SupportedOcelotVersions));
         }
 
         return Array.AsReadOnly(captured.ToArray());
