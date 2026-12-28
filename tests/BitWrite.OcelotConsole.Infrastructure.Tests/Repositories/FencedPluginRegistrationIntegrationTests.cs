@@ -404,6 +404,71 @@ public sealed class FencedPluginRegistrationIntegrationTests : IAsyncLifetime
         await _locks.ReleaseAsync(resource, secondLock.Token!);
     }
 
+    [Fact]
+    public async Task LegacyPluginRecordWithoutManifestMetadataIsRejected()
+    {
+        await _database.HashSetAsync(
+            RedisKeyHelper.Plugin(PluginId.From(_pluginId)),
+            [
+                new HashEntry("Id", _pluginId),
+                new HashEntry("Name", "Legacy Plugin"),
+                new HashEntry("Version", "1.0.0"),
+                new HashEntry("Scope", "Global"),
+                new HashEntry("IsEnabled", "true"),
+            ]);
+
+        var act = () => _repository.GetAsync(PluginId.From(_pluginId));
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*obsolete registration shape*Reset development Redis*");
+    }
+
+    [Fact]
+    public async Task PluginRecordWithoutRegistrationRevisionIsRejected()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        try
+        {
+            await _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
+            await _database.HashDeleteAsync(
+                RedisKeyHelper.Plugin(PluginId.From(_pluginId)),
+                "RegistrationRevision");
+
+            var act = () => _repository.GetAsync(PluginId.From(_pluginId));
+
+            (await act.Should().ThrowAsync<InvalidOperationException>())
+                .WithMessage("*RegistrationRevision*Reset development Redis*");
+        }
+        finally
+        {
+            await _locks.ReleaseAsync(resource, lockResult.Token!);
+        }
+    }
+
+    [Fact]
+    public async Task PluginRecordWithMismatchedStoredIdentityIsRejected()
+    {
+        var resource = $"plugin-reference:{_pluginId}";
+        var lockResult = await _locks.AcquireFencedAsync(resource, TimeSpan.FromSeconds(30));
+        try
+        {
+            await _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
+            await _database.HashSetAsync(
+                RedisKeyHelper.Plugin(PluginId.From(_pluginId)),
+                new HashEntry("Id", "different-plugin"));
+
+            var act = () => _repository.GetAsync(PluginId.From(_pluginId));
+
+            (await act.Should().ThrowAsync<InvalidOperationException>())
+                .WithMessage("*does not match its stored PluginId*");
+        }
+        finally
+        {
+            await _locks.ReleaseAsync(resource, lockResult.Token!);
+        }
+    }
+
     private Domain.Aggregates.Plugin.Plugin NewPlugin() =>
         Domain.Aggregates.Plugin.Plugin.Register(
             PluginId.From(_pluginId),
