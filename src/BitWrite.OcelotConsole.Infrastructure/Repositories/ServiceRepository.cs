@@ -51,8 +51,10 @@ public class RedisServiceRepository : RedisRepositoryBase, IServiceRepository
 
         foreach (var id in serviceIds)
         {
-            var serviceId = ServiceId.From(id.ToString());
-            var service = await GetAsync(serviceId, cancellationToken);
+            if (!Guid.TryParse(id.ToString(), out var parsedId) || parsedId == Guid.Empty)
+                continue;
+
+            var service = await GetAsync(ServiceId.From(parsedId), cancellationToken);
             if (service != null)
                 services.Add(service);
         }
