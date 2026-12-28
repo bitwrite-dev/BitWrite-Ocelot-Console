@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, AlertCircle, ArrowDown, ArrowUp, Check, ChevronDown,
@@ -82,7 +82,7 @@ function OrderEditor({
     })
   }
 
-  function handleDrop(event: React.DragEvent<HTMLLIElement>, targetId: string) {
+  function handleDrop(event: DragEvent<HTMLLIElement>, targetId: string) {
     event.preventDefault()
     const sourceId = event.dataTransfer.getData('text/plugin-id') || draggedPluginId
     const rect = event.currentTarget.getBoundingClientRect()
