@@ -53,8 +53,8 @@ function OrderEditor({
   const [selectedPluginId, setSelectedPluginId] = useState('')
   const [draggedPluginId, setDraggedPluginId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ pluginId: string; position: 'before' | 'after' } | null>(null)
-
   const savedOrderKey = JSON.stringify(savedOrder)
+
   useEffect(() => {
     setDraft(JSON.parse(savedOrderKey) as string[])
   }, [savedOrderKey])
@@ -80,16 +80,6 @@ function OrderEditor({
     })
   }
 
-  function handleDrop(event: DragEvent<HTMLLIElement>, targetId: string) {
-    event.preventDefault()
-    const sourceId = event.dataTransfer.getData('text/plain') || draggedPluginId
-    const rect = event.currentTarget.getBoundingClientRect()
-    const position = event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before'
-    if (sourceId) moveTo(sourceId, targetId, position)
-    setDraggedPluginId(null)
-    setDropTarget(null)
-  }
-
   function move(index: number, direction: -1 | 1) {
     const target = index + direction
     if (target < 0 || target >= draft.length) return
@@ -100,21 +90,31 @@ function OrderEditor({
     })
   }
 
+  function handleDrop(event: DragEvent<HTMLDivElement>, targetId: string) {
+    event.preventDefault()
+    const sourceId = event.dataTransfer.getData('text/plain') || draggedPluginId
+    const rect = event.currentTarget.getBoundingClientRect()
+    const position = event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before'
+    if (sourceId) moveTo(sourceId, targetId, position)
+    setDraggedPluginId(null)
+    setDropTarget(null)
+  }
+
   return (
-    <section className="activation-order-panel">
-      <div className="activation-order-panel-head">
+    <section className="pipeline-editor">
+      <header className="pipeline-editor-head">
         <div>
-          <span className="activation-order-panel-kicker">ORDERED PLUGINS</span>
+          <span className="pipeline-eyebrow">EXECUTION PIPELINE</span>
           <h3>{title}</h3>
           <p>{description}</p>
         </div>
-        <span className="activation-order-count">{draft.length} {draft.length === 1 ? 'Plugin' : 'Plugins'}</span>
-      </div>
+        <div className="pipeline-total"><strong>{draft.length}</strong><span>ordered steps</span></div>
+      </header>
 
-      <div className="activation-order-toolbar">
-        <div className="activation-order-hint"><Layers3 size={16} /><span>Drag a row to change its position. The saved order is independent of Activation.</span></div>
-        <label className="activation-order-add">
-          <span className="sr-only">Add Plugin to execution order</span>
+      <div className="pipeline-toolbar">
+        <div className="pipeline-direction"><span className="pipeline-direction-dot" /><span>Execution flows from top to bottom</span></div>
+        <label className="pipeline-add">
+          <span className="sr-only">Add Plugin to execution pipeline</span>
           <select
             value={selectedPluginId}
             onChange={event => {
@@ -124,11 +124,9 @@ function OrderEditor({
             }}
             disabled={disabled || available.length === 0}
           >
-            <option value="">Add Plugin…</option>
+            <option value="">Add Plugin to pipeline…</option>
             {available.map(plugin => (
-              <option key={plugin.pluginId} value={plugin.pluginId}>
-                {pluginName(plugin)} · {plugin.pluginId}
-              </option>
+              <option key={plugin.pluginId} value={plugin.pluginId}>{pluginName(plugin)} · {plugin.pluginId}</option>
             ))}
           </select>
           <ChevronDown size={15} aria-hidden="true" />
@@ -136,79 +134,70 @@ function OrderEditor({
       </div>
 
       {draft.length === 0 ? (
-        <div className="activation-order-empty activation-order-empty--redesigned">
-          <Layers3 size={22} />
-          <strong>No Plugins in this execution order</strong>
-          <span>Add registered Plugins explicitly. The platform will not infer an order.</span>
+        <div className="pipeline-empty">
+          <div className="pipeline-empty-icon"><Layers3 size={24} /></div>
+          <strong>Your execution pipeline is empty</strong>
+          <span>Add a registered {title.startsWith('Gateway') ? 'Gateway' : 'ServiceRoute'} Plugin to define the first step.</span>
         </div>
       ) : (
-        <ol className="activation-order-list activation-order-list--redesigned" aria-label={title}>
-          {draft.map((pluginId, index) => {
-            const plugin = byId.get(pluginId)
-            return (
-              <li
-                key={pluginId}
-                tabIndex={disabled ? -1 : 0}
-                draggable={!disabled}
-                onKeyDown={event => {
-                  if (disabled) return
-                  if (event.altKey && event.key === 'ArrowUp' && index > 0) {
+        <div className="pipeline-canvas" aria-label={title}>
+          <div className="pipeline-origin"><span className="pipeline-origin-mark"><Layers3 size={15} /></span><span>PIPELINE START</span></div>
+          <div className="pipeline-track">
+            {draft.map((pluginId, index) => {
+              const plugin = byId.get(pluginId)
+              const isDragging = draggedPluginId === pluginId
+              const targetClass = dropTarget?.pluginId === pluginId ? ` is-drop-${dropTarget.position}` : ''
+              return (
+                <div className={`pipeline-step${isDragging ? ' is-dragging' : ''}${targetClass}`} key={pluginId}
+                  draggable={!disabled}
+                  onDragStart={event => {
+                    setDraggedPluginId(pluginId)
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', pluginId)
+                  }}
+                  onDragOver={event => {
+                    if (disabled || !draggedPluginId || draggedPluginId === pluginId) return
                     event.preventDefault()
-                    move(index, -1)
-                  } else if (event.altKey && event.key === 'ArrowDown' && index < draft.length - 1) {
-                    event.preventDefault()
-                    move(index, 1)
-                  }
-                }}
-                onDragStart={event => {
-                  setDraggedPluginId(pluginId)
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('text/plain', pluginId)
-                }}
-                onDragOver={event => {
-                  if (disabled || !draggedPluginId || draggedPluginId === pluginId) return
-                  event.preventDefault()
-                  event.dataTransfer.dropEffect = 'move'
-                  const rect = event.currentTarget.getBoundingClientRect()
-                  setDropTarget({
-                    pluginId,
-                    position: event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before',
-                  })
-                }}
-                onDrop={event => handleDrop(event, pluginId)}
-                onDragEnd={() => {
-                  setDraggedPluginId(null)
-                  setDropTarget(null)
-                }}
-                className={[
-                  draggedPluginId === pluginId ? 'is-dragging' : '',
-                  dropTarget?.pluginId === pluginId ? `is-drop-${dropTarget.position}` : '',
-                ].filter(Boolean).join(' ')}
-              >
-                <span className="activation-order-position">
-                  <span className="activation-order-grip" aria-hidden="true" title="Drag to reorder">⠿</span>
-                  <span className="activation-order-index">{String(index + 1).padStart(2, '0')}</span>
-                </span>
-                <span className="activation-order-plugin">
-                  <strong>{plugin ? pluginName(plugin) : 'Registration unavailable'}</strong>
-                  <code>{pluginId}</code>
-                </span>
-                <span className="activation-order-row-label">Execution step {index + 1}</span>
-                <div className="activation-order-actions">
-                  <button type="button" aria-label={`Remove ${pluginId} from order`} title="Remove from order" disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId))}><X size={15} /></button>
+                    event.dataTransfer.dropEffect = 'move'
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    setDropTarget({ pluginId, position: event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before' })
+                  }}
+                  onDrop={event => handleDrop(event, pluginId)}
+                  onDragEnd={() => { setDraggedPluginId(null); setDropTarget(null) }}
+                >
+                  <div className="pipeline-rail">
+                    <span className="pipeline-step-number">{String(index + 1).padStart(2, '0')}</span>
+                    {index < draft.length - 1 && <span className="pipeline-connector" />}
+                  </div>
+                  <article className="pipeline-node">
+                    <div className="pipeline-node-grip" title="Drag to reorder" aria-hidden="true">⠿</div>
+                    <div className="pipeline-node-icon"><Layers3 size={17} /></div>
+                    <div className="pipeline-node-copy">
+                      <span className="pipeline-node-kicker">EXECUTION STEP {index + 1}</span>
+                      <strong>{plugin ? pluginName(plugin) : 'Registration unavailable'}</strong>
+                      <code>{pluginId}</code>
+                    </div>
+                    <div className="pipeline-node-actions">
+                      <button type="button" title="Move up" aria-label={`Move ${pluginId} up`} disabled={disabled || index === 0} onClick={() => move(index, -1)}>↑</button>
+                      <button type="button" title="Move down" aria-label={`Move ${pluginId} down`} disabled={disabled || index === draft.length - 1} onClick={() => move(index, 1)}>↓</button>
+                      <button type="button" className="pipeline-remove" title="Remove from pipeline" aria-label={`Remove ${pluginId} from pipeline`} disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId))}><X size={15} /></button>
+                    </div>
+                  </article>
                 </div>
-              </li>
-            )
-          })}
-        </ol>
+              )
+            })}
+          </div>
+          <div className="pipeline-end"><span className="pipeline-end-mark"><Check size={14} /></span><span>PIPELINE END</span></div>
+        </div>
       )}
 
-      <div className="activation-order-footer activation-order-footer--redesigned">
-        <span>{dirty ? 'You have unsaved order changes.' : 'Execution order is up to date.'}</span>
+      <footer className="pipeline-footer">
+        <span className={dirty ? 'is-dirty' : ''}>{dirty ? 'Unsaved pipeline changes' : 'Pipeline matches the saved execution order'}</span>
         <button type="button" className="activation-save-button" disabled={disabled || !dirty} onClick={() => onSave(draft)}>
-          <Check size={15} /> Save order
+          <Check size={15} /> Save execution order
         </button>
-      </div>
+      </footer>
+      <p className="pipeline-footnote"><Info size={14} /> Pipeline position defines execution order only. It does not activate or enable a Plugin.</p>
     </section>
   )
 }
