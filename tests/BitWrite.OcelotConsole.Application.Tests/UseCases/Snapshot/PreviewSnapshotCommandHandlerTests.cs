@@ -318,10 +318,11 @@ public class PreviewSnapshotCommandHandlerTests
     public async Task ReportsTheFirstVersionWhenNoSnapshotsExist()
     {
         var harness = new Harness();
-        harness.Versions.Setup(v => v.GetNextVersionAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SnapshotVersion.First());
-
-        var preview = await BuildHandler(harness).HandleAsync();
+        var preview = await BuildHandler(
+            harness,
+            arrange: h => h.Versions.Setup(v => v.GetNextVersionAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(SnapshotVersion.First()))
+            .HandleAsync();
 
         preview.NextVersion.Should().Be(1);
         harness.Versions.Verify(v => v.AllocateNext(), Times.Never);
