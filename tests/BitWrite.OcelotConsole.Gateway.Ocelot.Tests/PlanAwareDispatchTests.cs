@@ -86,13 +86,13 @@ public sealed class PlanAwareDispatchTests
                     typeof(RouteRecordingMiddleware)));
             });
 
-        recorder.Observations.Should().ContainSingle()
-            .Which.Should().Match<DispatchObservation>(observation =>
-                observation.PluginId == pluginId && observation.RouteKey == "route-a");
-
         var client = gateway.CreateClient();
         using var responseA = await client.GetAsync("/branch-a");
         using var responseB = await client.GetAsync("/branch-b");
+
+        recorder.Observations.Should().ContainSingle()
+            .Which.Should().Match<DispatchObservation>(observation =>
+                observation.PluginId == pluginId && observation.RouteKey == "route-a");
 
         responseA.StatusCode.Should().Be(HttpStatusCode.Accepted);
         responseA.Headers.GetValues("X-Response-Modified").Should().ContainSingle()
