@@ -37,7 +37,17 @@ export function usePublications(page: number) {
   })
 }
 
-export function useRuntimeGateways() {\n  const api = useApi()\n  return useQuery({\n    queryKey: ['runtime', 'gateways'],\n    queryFn: ({ signal }) => api.resources.runtime.gateways({ signal }),\n    refetchInterval: 5000,\n    placeholderData: (previous) => previous,\n  })\n}\n\nexport function useCurrentPublication() {
+export function useRuntimeGateways() {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['runtime', 'gateways'],
+    queryFn: ({ signal }) => api.resources.runtime.gateways({ signal }),
+    refetchInterval: 5000,
+    placeholderData: (previous) => previous,
+  })
+}
+
+export function useCurrentPublication() {
   const api = useApi()
 
   return useQuery({
