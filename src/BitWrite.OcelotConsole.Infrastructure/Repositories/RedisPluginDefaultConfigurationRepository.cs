@@ -8,9 +8,24 @@ namespace BitWrite.OcelotConsole.Infrastructure.Repositories;
 
 public sealed class RedisPluginDefaultConfigurationRepository : IPluginDefaultConfigurationRepository
 {
-    private const int CurrentSchemaVersion = 1;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IDatabase _database;
+
+    private const string DeleteScript = """
+        local lockKey = KEYS[1]
+        local registrationKey = KEYS[2]
+        local valueKey = KEYS[3]
+        if redis.call('GET', lockKey) ~= ARGV[1] then return -1 end
+        if redis.call('TYPE', registrationKey)['ok'] ~= 'hash' then return -2 end
+        if redis.call('HGET', registrationKey, 'RegistrationIncarnation') ~= ARGV[2] then return -3 end
+        local current = redis.call('GET', valueKey)
+        if not current then return 0 end
+        local ok, decoded = pcall(cjson.decode, current)
+        if not ok or decoded['registrationIncarnation'] ~= tonumber(ARGV[2]) then return -4 end
+        if decoded['revision'] ~= tonumber(ARGV[3]) then return 0 end
+        redis.call('DEL', valueKey)
+        return 1
+        """;
 
     private const string SaveScript = """
         local lockKey = KEYS[1]
@@ -78,10 +93,26 @@ public sealed class RedisPluginDefaultConfigurationRepository : IPluginDefaultCo
         return result > 0;
     }
 
-    public async Task DeleteAsync(string pluginId, CancellationToken cancellationToken = default)
+    public async Task<bool> TryDeleteFencedAsync(
+        string pluginId,
+        long registrationIncarnation,
+        long expectedRevision,
+        string lockToken,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var id = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId.From(pluginId);
-        await _database.KeyDeleteAsync(RedisKeyHelper.PluginDefaultConfiguration(id));
+        var result = (long)await _database.ScriptEvaluateAsync(
+            DeleteScript,
+            [
+                RedisKeyHelper.DistributedLock($"plugin-reference:{pluginId}"),
+                RedisKeyHelper.Plugin(id),
+                RedisKeyHelper.PluginDefaultConfiguration(id),
+            ],
+            [lockToken, registrationIncarnation, expectedRevision]);
+        if (result == -1) throw new DomainException("Plugin registration lock was lost.", "PLUGIN_LOCK_FENCED_OUT");
+        if (result == -2 || result == -3) throw new DomainException("Plugin registration changed while deleting its default configuration.", "PLUGIN_INCARNATION_CONFLICT");
+        if (result == -4) throw new DomainException("Stored Plugin default configuration belongs to another registration.", "PLUGIN_DEFAULT_CONFIGURATION_STALE");
+        return result == 1;
     }
 }
