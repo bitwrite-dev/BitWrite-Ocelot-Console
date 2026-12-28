@@ -71,7 +71,7 @@ public sealed class RedisPluginDefaultConfigurationRepository : IPluginDefaultCo
         var value = await _database.StringGetAsync(RedisKeyHelper.PluginDefaultConfiguration(
             BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId.From(pluginId)));
         if (value.IsNull) return null;
-        return JsonSerializer.Deserialize<PluginDefaultConfigurationRecord>(value!, JsonOptions)
+        return JsonSerializer.Deserialize<PluginDefaultConfigurationRecord>(value.ToString(), JsonOptions)
             ?? throw new InvalidOperationException("Stored Plugin default configuration is unreadable.");
     }
 
