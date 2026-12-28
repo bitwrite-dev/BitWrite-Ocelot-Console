@@ -82,7 +82,7 @@ public sealed class PlanAwareDispatchTests
                     GatewayPipelineStage.PreAuthentication,
                     typeof(ResponseModifierMiddleware)));
                 extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
-                    GatewayPipelineStage.PreQueryStringBuilder,
+                    GatewayPipelineStage.PreAuthentication,
                     typeof(RouteRecordingMiddleware)));
             });
 
