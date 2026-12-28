@@ -184,7 +184,7 @@ function OrderEditor({
                 </span>
                 <span className="activation-order-row-label">Execution step {index + 1}</span>
                 <div className="activation-order-actions">
-                  <button type="button" aria-label={`Remove ${pluginId} from order`} title="Remove from order" disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId)}><X size={15} /></button>
+                  <button type="button" aria-label={`Remove ${pluginId} from order`} title="Remove from order" disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId))}><X size={15} /></button>
                 </div>
               </li>
             )
