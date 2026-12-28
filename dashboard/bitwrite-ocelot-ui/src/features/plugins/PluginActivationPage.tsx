@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, AlertCircle, ArrowDown, ArrowUp, Check, ChevronDown,
+  Activity, AlertCircle, Check, ChevronDown,
   CircleHelp, Info, Layers3, RefreshCw, Search, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-react'
 
@@ -84,7 +84,7 @@ function OrderEditor({
 
   function handleDrop(event: DragEvent<HTMLLIElement>, targetId: string) {
     event.preventDefault()
-    const sourceId = event.dataTransfer.getData('text/plugin-id') || draggedPluginId
+    const sourceId = event.dataTransfer.getData('text/plain') || draggedPluginId
     const rect = event.currentTarget.getBoundingClientRect()
     const position = event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before'
     if (sourceId) moveTo(sourceId, targetId, position)
@@ -148,6 +148,12 @@ function OrderEditor({
             return (
               <li
                 key={pluginId}
+                draggable={!disabled}
+                onDragStart={event => {
+                  setDraggedPluginId(pluginId)
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', pluginId)
+                }}
                 onDragOver={event => {
                   if (disabled || !draggedPluginId || draggedPluginId === pluginId) return
                   event.preventDefault()
@@ -159,40 +165,17 @@ function OrderEditor({
                   })
                 }}
                 onDrop={event => handleDrop(event, pluginId)}
+                onDragEnd={() => {
+                  setDraggedPluginId(null)
+                  setDropTarget(null)
+                }}
                 className={[
                   draggedPluginId === pluginId ? 'is-dragging' : '',
                   dropTarget?.pluginId === pluginId ? `is-drop-${dropTarget.position}` : '',
                 ].filter(Boolean).join(' ')}
               >
                 <span className="activation-order-position">
-                  <span
-                    className="activation-order-grip"
-                    role="button"
-                    tabIndex={disabled ? -1 : 0}
-                    draggable={!disabled}
-                    aria-label={`Drag to reorder ${plugin ? pluginName(plugin) : pluginId}`}
-                    title="Drag to reorder"
-                    onDragStart={event => {
-                      event.stopPropagation()
-                      setDraggedPluginId(pluginId)
-                      event.dataTransfer.effectAllowed = 'move'
-                      event.dataTransfer.setData('text/plugin-id', pluginId)
-                    }}
-                    onDragEnd={() => {
-                      setDraggedPluginId(null)
-                      setDropTarget(null)
-                    }}
-                    onKeyDown={event => {
-                      if (disabled) return
-                      if (event.key === 'ArrowUp' && index > 0) {
-                        event.preventDefault()
-                        move(index, -1)
-                      } else if (event.key === 'ArrowDown' && index < draft.length - 1) {
-                        event.preventDefault()
-                        move(index, 1)
-                      }
-                    }}
-                  >⠿</span>
+                  <span className="activation-order-grip" aria-hidden="true" title="Drag row to reorder">⠿</span>
                   {String(index + 1).padStart(2, '0')}
                 </span>
                 <span className="activation-order-plugin">
@@ -200,8 +183,6 @@ function OrderEditor({
                   <code>{pluginId}</code>
                 </span>
                 <div className="activation-order-actions">
-                  <button type="button" aria-label={`Move ${pluginId} up`} title="Move up" disabled={disabled || index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
-                  <button type="button" aria-label={`Move ${pluginId} down`} title="Move down" disabled={disabled || index === draft.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
                   <button type="button" aria-label={`Remove ${pluginId} from order`} title="Remove from order" disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId))}><X size={14} /></button>
                 </div>
               </li>
