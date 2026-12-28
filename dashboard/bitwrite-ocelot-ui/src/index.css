@@ -3128,3 +3128,15 @@ body { background: var(--canvas); color: var(--text-primary); }
 }
 .activation-order-list li.is-drop-before::before { top: -5px; }
 .activation-order-list li.is-drop-after::after { bottom: -5px; }
+
+
+/* Make the complete execution-order row the native drag source. */
+.activation-order-list li[draggable="true"] {
+  cursor: grab;
+}
+.activation-order-list li[draggable="true"]:active {
+  cursor: grabbing;
+}
+.activation-order-list li[draggable="true"] .activation-order-grip {
+  cursor: grab;
+}
