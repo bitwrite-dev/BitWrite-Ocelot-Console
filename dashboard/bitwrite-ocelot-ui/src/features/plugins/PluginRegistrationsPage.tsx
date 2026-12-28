@@ -10,9 +10,9 @@ import {
   Search, Settings2, ShieldAlert, ShieldCheck, Trash2, Workflow, X,
 } from 'lucide-react'
 import {
-  getPluginCatalog, getPluginConfigurationSchema, getPluginDefaultConfiguration, getPluginPackages, getPluginRegistrations, getPluginSettings,
-  registerPlugin, replacePluginRegistration, savePluginDefaultConfiguration, unregisterPlugin,
-  type PluginCatalogEntry, type PluginPackageMetadata, type PluginRegistration,
+  getAllPluginRegistrations, getPluginCatalog, getPluginConfigurationSchema, getPluginDefaultConfiguration, getPluginPackages, getPluginSettings,
+  registerPlugin, replacePluginRegistration, savePluginDefaultConfiguration, setPluginActivation, unregisterPlugin,
+  type PluginActivationState, type PluginCatalogEntry, type PluginPackageMetadata, type PluginRegistration,
 } from '../../api/plugins'
 import { PluginConfigurationEditor, isGatewayPluginGroup } from './PluginConfigurationEditor'
 
@@ -52,7 +52,7 @@ export function PluginRegistrationsPage() {
 
   const registrations = useQuery({
     queryKey: ['plugin-registrations', environment],
-    queryFn: ({ signal }) => getPluginRegistrations(1, 50, signal),
+    queryFn: ({ signal }) => getAllPluginRegistrations(signal),
   })
   const catalog = useQuery({
     queryKey: ['plugin-catalog', 'registration', environment],
@@ -119,6 +119,19 @@ export function PluginRegistrationsPage() {
       await client.invalidateQueries({ queryKey: ['plugin-catalog'] })
     },
   })
+  const activationMutation = useMutation({
+    mutationFn: ({ pluginId, activation }: { pluginId: string; activation: Exclude<PluginActivationState, 'Inherit'> }) => {
+      if (!pluginSettings.data) throw new Error('Plugin Activation Profile is not available. Please retry.')
+      return setPluginActivation(pluginId, activation, pluginSettings.data.revision)
+    },
+    onSuccess: async result => {
+      client.setQueryData(['plugin-settings', environment], result)
+      await client.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] })
+    },
+    onError: async () => {
+      await client.invalidateQueries({ queryKey: ['plugin-settings', environment] })
+    },
+  })
   const unregisterMutation = useMutation({
     mutationFn: unregisterPlugin,
     onSuccess: async () => {
@@ -146,10 +159,22 @@ export function PluginRegistrationsPage() {
     })
   }, [availablePlugins, groupFilter, search])
 
+  const registeredPlugins = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    return (registrations.data?.plugins ?? []).filter(item => {
+      const group = groupLabel(item.manifest.group)
+      const groupMatches = groupFilter === 'All' || group === groupFilter
+      const searchMatches = !term || [item.pluginId, item.manifest.name, item.manifest.description, item.manifest.publisher]
+        .some(value => value?.toLowerCase().includes(term))
+      return groupMatches && searchMatches
+    })
+  }, [registrations.data?.plugins, search, groupFilter])
+
   const refresh = () => {
     void registrations.refetch()
     void catalog.refetch()
     void packages.refetch()
+    void pluginSettings.refetch()
   }
   const filters: RegistrationGroupFilter[] = ['All', 'Gateway', 'ServiceRoute']
 
@@ -221,12 +246,12 @@ export function PluginRegistrationsPage() {
 
     <section className="registration-list-section">
       <div className="registration-list-heading"><div><span className="registration-eyebrow">CONTROL PLANE INVENTORY</span><h2>Registered Plugins <span>{registrations.data?.totalCount ?? 0}</span></h2></div><small>Stable identities · independent of package versions</small></div>
-      {registrations.isPending ? <div className="registration-list-placeholder" role="status">Loading registrations…</div>
-        : registrations.isError ? <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(registrations.error)}<button className="secondary-button" type="button" onClick={() => void registrations.refetch()}>Retry</button></div>
+      {registrations.isPending || pluginSettings.isPending ? <div className="registration-list-placeholder" role="status">Loading registrations and Activation Profile…</div>
+        : registrations.isError || pluginSettings.isError ? <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(registrations.error ?? pluginSettings.error)}<button className="secondary-button" type="button" onClick={() => { void registrations.refetch(); void pluginSettings.refetch() }}>Retry</button></div>
         : registrations.data?.plugins.length === 0 ? <div className="registration-empty registration-empty--registered">
           <div className="registration-empty-visual"><div className="registration-empty-ring"/><div className="registration-empty-icon"><Fingerprint size={30}/></div></div>
           <div className="registration-empty-copy"><span className="registration-eyebrow">A CLEAN SLATE</span><h3>No Plugin identities registered</h3><p>When you register a Plugin, its stable Control Plane identity and lifecycle metadata will appear here.</p></div>
-        </div> : <div className="registration-card-grid registration-card-grid--registered">{registrations.data?.plugins.map(item => {
+        </div> : registeredPlugins.length === 0 ? <div className="registration-filter-empty"><Search size={20}/><strong>No registered Plugins match these filters</strong><p>Try another search term or view all groups.</p><button type="button" onClick={() => { setSearch(''); setGroupFilter('All') }}>Clear filters</button></div> : <div className="registration-card-grid registration-card-grid--registered">{registeredPlugins.map(item => {
           const configurationEntry = registeredCatalog.data?.plugins.find(entry =>
             entry.pluginId === item.pluginId && entry.registered === true,
           )
@@ -236,7 +261,10 @@ export function PluginRegistrationsPage() {
             configurationEntry={configurationEntry}
             confirming={confirming === item.pluginId}
             confirmingReplace={confirmingReplace === item.pluginId}
-            busy={busy}
+            busy={busy || activationMutation.isPending}
+            activation={pluginSettings.data?.gatewayActivation.find(value => value.pluginId === item.pluginId)?.activation === 'Enabled' ? 'Enabled' : 'Disabled'}
+            activationBusy={activationMutation.isPending && activationMutation.variables?.pluginId === item.pluginId}
+            onToggleActivation={() => activationMutation.mutate({ pluginId: item.pluginId, activation: pluginSettings.data?.gatewayActivation.find(value => value.pluginId === item.pluginId)?.activation === 'Enabled' ? 'Disabled' : 'Enabled' })}
             onReplace={() => { setConfirming(null); setConfirmingReplace(item.pluginId) }}
             onConfirmReplace={() => replaceMutation.mutate(item)}
             onCancelReplace={() => setConfirmingReplace(null)}
@@ -246,6 +274,7 @@ export function PluginRegistrationsPage() {
             onConfigure={() => setConfigurationPluginId(item.pluginId)}
           />
         })}</div>}
+      {activationMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(activationMutation.error)}</div>}
       {replaceMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(replaceMutation.error)}</div>}
       {unregisterMutation.error && <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(unregisterMutation.error)}</div>}
     </section>
@@ -404,9 +433,12 @@ function PluginConfigurationDrawer({ item, entry, configuration, revision, regis
   </div>, document.body)
 }
 
-function RegistrationCard({ item, configurationEntry, confirming, confirmingReplace, busy, onConfigure, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister }: {
+function RegistrationCard({ item, configurationEntry, confirming, confirmingReplace, busy, activation, activationBusy, onToggleActivation, onConfigure, onReplace, onConfirmReplace, onCancelReplace, onConfirm, onCancel, onUnregister }: {
   item: PluginRegistration
   configurationEntry?: PluginCatalogEntry
+  activation: 'Enabled' | 'Disabled'
+  activationBusy: boolean
+  onToggleActivation: () => void
   onConfigure: () => void
   confirming: boolean
   confirmingReplace: boolean
@@ -451,6 +483,11 @@ function RegistrationCard({ item, configurationEntry, confirming, confirmingRepl
       <div><span>PACKAGE</span><strong title={manifest.packageId || 'Not reported'}>{manifest.packageId || 'Not reported'}</strong></div>
       <div><span>VERSION</span><strong>{manifest.version ? `v${manifest.version}` : 'Not reported'}</strong></div>
       <div><span>CATALOG</span><strong title={availability}>{availability}</strong></div>
+    </div>
+
+    <div className="registration-activation-row">
+      <div className="registration-activation-copy"><span className={`registration-activation-indicator ${activation === 'Enabled' ? 'is-enabled' : 'is-disabled'}`} /><span><strong>Gateway activation</strong><small>{activation === 'Enabled' ? 'Enabled in desired Environment configuration' : 'Disabled in desired Environment configuration'}</small></span></div>
+      <button type="button" role="switch" aria-checked={activation === 'Enabled'} aria-label={`${activation === 'Enabled' ? 'Disable' : 'Enable'} ${manifest.name || item.pluginId}`} className={`activation-toggle ${activation === 'Enabled' ? 'is-on' : ''}`} disabled={busy || activationBusy || group === 'Plugin'} onClick={onToggleActivation}><span /></button>
     </div>
 
     <div className="registration-registered-meta">
@@ -502,7 +539,7 @@ function RegistrationCard({ item, configurationEntry, confirming, confirmingRepl
         <div><span>SOURCE REPOSITORY</span><strong>{manifest.sourceRepository ? <a href={manifest.sourceRepository} target="_blank" rel="noreferrer">Open repository</a> : 'Not declared'}</strong></div>
         <div><span>PACKAGE DIGEST</span><strong className="registration-registered-digest">{manifest.packageDigest || 'Not reported'}</strong></div>
       </div>
-      <p>Registration represents the stable Control Plane identity only. Activation, configuration, runtime availability and publication are managed separately.</p>
+      <p>Registration represents the stable Control Plane identity only. The control above edits the root Gateway Activation decision in the Environment Activation Profile; Service and Route overrides remain managed at their owning resources. Runtime availability and publication remain separate.</p>
     </details>
   </article>
 }
