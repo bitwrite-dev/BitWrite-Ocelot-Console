@@ -81,7 +81,14 @@ public sealed class PlanAwareDispatchTests
                 extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
                     GatewayPipelineStage.PreQueryStringBuilder,
                     typeof(ResponseModifierMiddleware)));
+                extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
+                    GatewayPipelineStage.PreQueryStringBuilder,
+                    typeof(RouteRecordingMiddleware)));
             });
+
+        recorder.Observations.Should().ContainSingle()
+            .Which.Should().Match<DispatchObservation>(observation =>
+                observation.PluginId == pluginId && observation.RouteKey == "route-a");
 
         var client = gateway.CreateClient();
         using var responseA = await client.GetAsync("/branch-a");
