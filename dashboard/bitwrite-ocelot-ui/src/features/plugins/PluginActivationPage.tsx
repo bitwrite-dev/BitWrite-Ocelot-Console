@@ -103,19 +103,20 @@ function OrderEditor({
   }
 
   return (
-    <section className="activation-order-card">
-      <div className="activation-order-heading">
+    <section className="activation-order-panel">
+      <div className="activation-order-panel-head">
         <div>
-          <span className="activation-eyebrow">{group === 'Gateway' ? 'GATEWAY PLUGINS' : 'SERVICE & ROUTE PLUGINS'}</span>
+          <span className="activation-order-panel-kicker">ORDERED PLUGINS</span>
           <h3>{title}</h3>
           <p>{description}</p>
         </div>
-        <span className="activation-order-count">{draft.length} ordered</span>
+        <span className="activation-order-count">{draft.length} {draft.length === 1 ? 'Plugin' : 'Plugins'}</span>
       </div>
 
-      <label className="activation-order-add">
-        <span>Add a registered Plugin to the end of this order</span>
-        <div>
+      <div className="activation-order-toolbar">
+        <div className="activation-order-hint"><Layers3 size={16} /><span>Drag a row to change its position. The saved order is independent of Activation.</span></div>
+        <label className="activation-order-add">
+          <span className="sr-only">Add Plugin to execution order</span>
           <select
             value={selectedPluginId}
             onChange={event => {
@@ -125,7 +126,7 @@ function OrderEditor({
             }}
             disabled={disabled || available.length === 0}
           >
-            <option value="">Select Plugin to add…</option>
+            <option value="">Add Plugin…</option>
             {available.map(plugin => (
               <option key={plugin.pluginId} value={plugin.pluginId}>
                 {pluginName(plugin)} · {plugin.pluginId}
@@ -133,16 +134,17 @@ function OrderEditor({
             ))}
           </select>
           <ChevronDown size={15} aria-hidden="true" />
-        </div>
-      </label>
+        </label>
+      </div>
 
       {draft.length === 0 ? (
-        <div className="activation-order-empty">
-          <Layers3 size={18} />
-          <span>No execution order has been saved. Add Plugins explicitly; the platform will not infer an order.</span>
+        <div className="activation-order-empty activation-order-empty--redesigned">
+          <Layers3 size={22} />
+          <strong>No Plugins in this execution order</strong>
+          <span>Add registered Plugins explicitly. The platform will not infer an order.</span>
         </div>
       ) : (
-        <ol className="activation-order-list">
+        <ol className="activation-order-list activation-order-list--redesigned" aria-label={title}>
           {draft.map((pluginId, index) => {
             const plugin = byId.get(pluginId)
             return (
@@ -175,15 +177,16 @@ function OrderEditor({
                 ].filter(Boolean).join(' ')}
               >
                 <span className="activation-order-position">
-                  <span className="activation-order-grip" aria-hidden="true" title="Drag row to reorder">⠿</span>
-                  {String(index + 1).padStart(2, '0')}
+                  <span className="activation-order-grip" aria-hidden="true" title="Drag to reorder">⠿</span>
+                  <span className="activation-order-index">{String(index + 1).padStart(2, '0')}</span>
                 </span>
                 <span className="activation-order-plugin">
                   <strong>{plugin ? pluginName(plugin) : 'Registration unavailable'}</strong>
                   <code>{pluginId}</code>
                 </span>
+                <span className="activation-order-row-label">Execution step {index + 1}</span>
                 <div className="activation-order-actions">
-                  <button type="button" aria-label={`Remove ${pluginId} from order`} title="Remove from order" disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId))}><X size={14} /></button>
+                  <button type="button" aria-label={`Remove ${pluginId} from order`} title="Remove from order" disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId)}><X size={15} /></button>
                 </div>
               </li>
             )
@@ -191,14 +194,9 @@ function OrderEditor({
         </ol>
       )}
 
-      <div className="activation-order-footer">
-        <span>Order is maintained independently from Activation state.</span>
-        <button
-          type="button"
-          className="activation-save-button"
-          disabled={disabled || !dirty}
-          onClick={() => onSave(draft)}
-        >
+      <div className="activation-order-footer activation-order-footer--redesigned">
+        <span>{dirty ? 'You have unsaved order changes.' : 'Execution order is up to date.'}</span>
+        <button type="button" className="activation-save-button" disabled={disabled || !dirty} onClick={() => onSave(draft)}>
           <Check size={15} /> Save order
         </button>
       </div>
@@ -211,6 +209,7 @@ export function PluginActivationPage() {
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState<'All' | 'Gateway' | 'ServiceRoute'>('All')
   const [activationFilter, setActivationFilter] = useState<'All' | 'Enabled' | 'Disabled'>('All')
+  const [orderGroup, setOrderGroup] = useState<'Gateway' | 'ServiceRoute'>('Gateway')
   const queryClient = useQueryClient()
   const registrationsQuery = useQuery({
     queryKey: ['plugin-registrations', environment, 'all', 100],
@@ -407,25 +406,36 @@ export function PluginActivationPage() {
         <div className="activation-section-heading">
           <div><span className="activation-eyebrow">DETERMINISTIC EXECUTION</span><h2>Plugin execution order</h2><p>Gateway and ServiceRoute execution orders are independent. The order is never inferred from Plugin IDs or package discovery.</p></div>
         </div>
-        <div className="activation-order-grid">
-          <OrderEditor
-            title="Gateway Plugin order"
-            description="One shared order for active Gateway Plugins across the Environment."
-            group="Gateway"
-            savedOrder={settings?.gatewayPluginOrder ?? []}
-            registeredPlugins={gatewayPlugins}
-            disabled={busy}
-            onSave={order => saveOrder('gateway', order)}
-          />
-          <OrderEditor
-            title="ServiceRoute Plugin order"
-            description="One shared administrator-defined order, filtered to each Route's active Plugin set."
-            group="ServiceRoute"
-            savedOrder={settings?.serviceRoutePluginOrder ?? []}
-            registeredPlugins={serviceRoutePlugins}
-            disabled={busy}
-            onSave={order => saveOrder('service-route', order)}
-          />
+        <div className="activation-order-workspace">
+          <div className="activation-order-tabs" role="tablist" aria-label="Plugin execution order group">
+            <button type="button" role="tab" aria-selected={orderGroup === 'Gateway'} className={orderGroup === 'Gateway' ? 'is-active' : ''} onClick={() => setOrderGroup('Gateway')}>
+              <span>Gateway</span><small>{settings?.gatewayPluginOrder.length ?? 0} ordered</small>
+            </button>
+            <button type="button" role="tab" aria-selected={orderGroup === 'ServiceRoute'} className={orderGroup === 'ServiceRoute' ? 'is-active' : ''} onClick={() => setOrderGroup('ServiceRoute')}>
+              <span>ServiceRoute</span><small>{settings?.serviceRoutePluginOrder.length ?? 0} ordered</small>
+            </button>
+          </div>
+          {orderGroup === 'Gateway' ? (
+            <OrderEditor
+              title="Gateway Plugin order"
+              description="One shared execution order for Gateway Plugins across this Environment."
+              group="Gateway"
+              savedOrder={settings?.gatewayPluginOrder ?? []}
+              registeredPlugins={gatewayPlugins}
+              disabled={busy}
+              onSave={order => saveOrder('gateway', order)}
+            />
+          ) : (
+            <OrderEditor
+              title="ServiceRoute Plugin order"
+              description="One shared administrator-defined order, filtered to each Route's active Plugin set."
+              group="ServiceRoute"
+              savedOrder={settings?.serviceRoutePluginOrder ?? []}
+              registeredPlugins={serviceRoutePlugins}
+              disabled={busy}
+              onSave={order => saveOrder('service-route', order)}
+            />
+          )}
         </div>
       </section>
 
