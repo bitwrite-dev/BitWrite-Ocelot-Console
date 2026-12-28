@@ -5,7 +5,7 @@ import { AlertCircle, Braces, ChevronDown, Code2, FileJson, Save, ShieldCheck } 
 import { OcelotJsonEditor } from '../../components/OcelotJsonPreview'
 import { useEnvironment } from '../../app/environment-context'
 import {
-  getPluginConfigurationSchema, saveGatewayPluginConfiguration,
+  getPluginConfigurationSchema, getPluginDefaultConfiguration, saveGatewayPluginConfiguration,
   type PluginCatalogEntry,
 } from '../../api/plugins'
 
@@ -86,6 +86,12 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   const { environment } = useEnvironment()
   const [expanded, setExpanded] = useState(embedded)
   const [editorMode, setEditorMode] = useState<'visual' | 'json'>('visual')
+  const defaultConfigurationQuery = useQuery({
+    queryKey: ['plugin-default-configuration', environment, pluginId],
+    queryFn: ({ signal }) => getPluginDefaultConfiguration(pluginId, signal),
+    enabled: scope !== 'Gateway' && !onSaveConfiguration && Boolean(pluginId) && expanded,
+    retry: false,
+  })
   const schemaQuery = useQuery({
     queryKey: ['plugin-configuration-schema', environment, pluginId, scope],
     queryFn: ({ signal }) => getPluginConfigurationSchema(pluginId, scope, signal),
@@ -96,7 +102,12 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   const [message, setMessage] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  useEffect(() => setJson(configuration || schemaQuery.data?.defaultConfiguration || '{}'), [configuration, schemaQuery.data?.defaultConfiguration])
+  useEffect(() => setJson(
+    configuration ||
+    defaultConfigurationQuery.data?.configuration ||
+    schemaQuery.data?.defaultConfiguration ||
+    '{}',
+  ), [configuration, defaultConfigurationQuery.data?.configuration, schemaQuery.data?.defaultConfiguration])
 
   const schemaResult = schemaQuery.data
   const parsedSchema = useMemo(() => {
