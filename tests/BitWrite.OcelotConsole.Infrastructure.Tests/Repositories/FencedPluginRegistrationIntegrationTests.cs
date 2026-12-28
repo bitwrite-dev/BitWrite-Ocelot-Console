@@ -456,7 +456,7 @@ public sealed class FencedPluginRegistrationIntegrationTests : IAsyncLifetime
             await _repository.AddFencedAsync(NewPlugin(), lockResult.Token!);
             await _database.HashSetAsync(
                 RedisKeyHelper.Plugin(PluginId.From(_pluginId)),
-                new HashEntry("Id", "different-plugin"));
+                [new HashEntry("Id", "different-plugin")]);
 
             var act = () => _repository.GetAsync(PluginId.From(_pluginId));
 
