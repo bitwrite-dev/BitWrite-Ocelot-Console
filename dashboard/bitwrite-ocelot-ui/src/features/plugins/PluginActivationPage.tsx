@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, AlertCircle, ArrowDown, ArrowUp, Check, ChevronDown,
-  CircleHelp, Info, Layers3, RefreshCw, ShieldCheck, SlidersHorizontal, X,
+  Activity, AlertCircle, Check, ChevronDown,
+  CircleHelp, Info, Layers3, RefreshCw, Search, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-react'
 
 import {
@@ -37,7 +37,6 @@ function activationFor(
 function OrderEditor({
   title,
   description,
-  group,
   savedOrder,
   registeredPlugins,
   disabled,
@@ -45,7 +44,6 @@ function OrderEditor({
 }: {
   title: string
   description: string
-  group: 'Gateway' | 'ServiceRoute'
   savedOrder: string[]
   registeredPlugins: PluginRegistration[]
   disabled: boolean
@@ -53,8 +51,10 @@ function OrderEditor({
 }) {
   const [draft, setDraft] = useState(savedOrder)
   const [selectedPluginId, setSelectedPluginId] = useState('')
-
+  const [draggedPluginId, setDraggedPluginId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<{ pluginId: string; position: 'before' | 'after' } | null>(null)
   const savedOrderKey = JSON.stringify(savedOrder)
+
   useEffect(() => {
     setDraft(JSON.parse(savedOrderKey) as string[])
   }, [savedOrderKey])
@@ -66,6 +66,20 @@ function OrderEditor({
   const available = registeredPlugins.filter(plugin => !draft.includes(plugin.pluginId))
   const dirty = draft.length !== savedOrder.length || draft.some((id, index) => id !== savedOrder[index])
 
+  function moveTo(sourceId: string, targetId: string, position: 'before' | 'after') {
+    if (sourceId === targetId) return
+    setDraft(current => {
+      const sourceIndex = current.indexOf(sourceId)
+      const targetIndex = current.indexOf(targetId)
+      if (sourceIndex < 0 || targetIndex < 0) return current
+      const next = [...current]
+      next.splice(sourceIndex, 1)
+      const insertionIndex = targetIndex + (position === 'after' ? 1 : 0) - (sourceIndex < targetIndex ? 1 : 0)
+      next.splice(insertionIndex, 0, sourceId)
+      return next
+    })
+  }
+
   function move(index: number, direction: -1 | 1) {
     const target = index + direction
     if (target < 0 || target >= draft.length) return
@@ -76,20 +90,31 @@ function OrderEditor({
     })
   }
 
+  function handleDrop(event: DragEvent<HTMLDivElement>, targetId: string) {
+    event.preventDefault()
+    const sourceId = event.dataTransfer.getData('text/plain') || draggedPluginId
+    const rect = event.currentTarget.getBoundingClientRect()
+    const position = event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before'
+    if (sourceId) moveTo(sourceId, targetId, position)
+    setDraggedPluginId(null)
+    setDropTarget(null)
+  }
+
   return (
-    <section className="activation-order-card">
-      <div className="activation-order-heading">
+    <section className="pipeline-editor">
+      <header className="pipeline-editor-head">
         <div>
-          <span className="activation-eyebrow">{group === 'Gateway' ? 'GATEWAY PLUGINS' : 'SERVICE & ROUTE PLUGINS'}</span>
+          <span className="pipeline-eyebrow">EXECUTION PIPELINE</span>
           <h3>{title}</h3>
           <p>{description}</p>
         </div>
-        <span className="activation-order-count">{draft.length} ordered</span>
-      </div>
+        <div className="pipeline-total"><strong>{draft.length}</strong><span>ordered steps</span></div>
+      </header>
 
-      <label className="activation-order-add">
-        <span>Add a registered Plugin to the end of this order</span>
-        <div>
+      <div className="pipeline-toolbar">
+        <div className="pipeline-direction"><span className="pipeline-direction-dot" /><span>Execution flows from top to bottom</span></div>
+        <label className="pipeline-add">
+          <span className="sr-only">Add Plugin to execution pipeline</span>
           <select
             value={selectedPluginId}
             onChange={event => {
@@ -99,61 +124,90 @@ function OrderEditor({
             }}
             disabled={disabled || available.length === 0}
           >
-            <option value="">Select Plugin to add…</option>
+            <option value="">Add Plugin to pipeline…</option>
             {available.map(plugin => (
-              <option key={plugin.pluginId} value={plugin.pluginId}>
-                {pluginName(plugin)} · {plugin.pluginId}
-              </option>
+              <option key={plugin.pluginId} value={plugin.pluginId}>{pluginName(plugin)} · {plugin.pluginId}</option>
             ))}
           </select>
           <ChevronDown size={15} aria-hidden="true" />
-        </div>
-      </label>
+        </label>
+      </div>
 
       {draft.length === 0 ? (
-        <div className="activation-order-empty">
-          <Layers3 size={18} />
-          <span>No execution order has been saved. Add Plugins explicitly; the platform will not infer an order.</span>
+        <div className="pipeline-empty">
+          <div className="pipeline-empty-icon"><Layers3 size={24} /></div>
+          <strong>Your execution pipeline is empty</strong>
+          <span>Add a registered {title.startsWith('Gateway') ? 'Gateway' : 'ServiceRoute'} Plugin to define the first step.</span>
         </div>
       ) : (
-        <ol className="activation-order-list">
-          {draft.map((pluginId, index) => {
-            const plugin = byId.get(pluginId)
-            return (
-              <li key={pluginId}>
-                <span className="activation-order-position">{String(index + 1).padStart(2, '0')}</span>
-                <span className="activation-order-plugin">
-                  <strong>{plugin ? pluginName(plugin) : 'Registration unavailable'}</strong>
-                  <code>{pluginId}</code>
-                </span>
-                <div className="activation-order-actions">
-                  <button type="button" aria-label={`Move ${pluginId} up`} title="Move up" disabled={disabled || index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
-                  <button type="button" aria-label={`Move ${pluginId} down`} title="Move down" disabled={disabled || index === draft.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
-                  <button type="button" aria-label={`Remove ${pluginId} from order`} title="Remove from order" disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId))}><X size={14} /></button>
+        <div className="pipeline-canvas" aria-label={title}>
+          <div className="pipeline-origin"><span className="pipeline-origin-mark"><Layers3 size={15} /></span><span>PIPELINE START</span></div>
+          <div className="pipeline-track">
+            {draft.map((pluginId, index) => {
+              const plugin = byId.get(pluginId)
+              const isDragging = draggedPluginId === pluginId
+              const targetClass = dropTarget?.pluginId === pluginId ? ` is-drop-${dropTarget.position}` : ''
+              return (
+                <div className={`pipeline-step${isDragging ? ' is-dragging' : ''}${targetClass}`} key={pluginId}
+                  draggable={!disabled}
+                  onDragStart={event => {
+                    setDraggedPluginId(pluginId)
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', pluginId)
+                  }}
+                  onDragOver={event => {
+                    if (disabled || !draggedPluginId || draggedPluginId === pluginId) return
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = 'move'
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    setDropTarget({ pluginId, position: event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before' })
+                  }}
+                  onDrop={event => handleDrop(event, pluginId)}
+                  onDragEnd={() => { setDraggedPluginId(null); setDropTarget(null) }}
+                >
+                  <div className="pipeline-rail">
+                    <span className="pipeline-step-number">{String(index + 1).padStart(2, '0')}</span>
+                    {index < draft.length - 1 && <span className="pipeline-connector" />}
+                  </div>
+                  <article className="pipeline-node">
+                    <div className="pipeline-node-grip" title="Drag to reorder" aria-hidden="true">⠿</div>
+                    <div className="pipeline-node-icon"><Layers3 size={17} /></div>
+                    <div className="pipeline-node-copy">
+                      <span className="pipeline-node-kicker">EXECUTION STEP {index + 1}</span>
+                      <strong>{plugin ? pluginName(plugin) : 'Registration unavailable'}</strong>
+                      <code>{pluginId}</code>
+                    </div>
+                    <div className="pipeline-node-actions">
+                      <button type="button" title="Move up" aria-label={`Move ${pluginId} up`} disabled={disabled || index === 0} onClick={() => move(index, -1)}>↑</button>
+                      <button type="button" title="Move down" aria-label={`Move ${pluginId} down`} disabled={disabled || index === draft.length - 1} onClick={() => move(index, 1)}>↓</button>
+                      <button type="button" className="pipeline-remove" title="Remove from pipeline" aria-label={`Remove ${pluginId} from pipeline`} disabled={disabled} onClick={() => setDraft(current => current.filter(id => id !== pluginId))}><X size={15} /></button>
+                    </div>
+                  </article>
                 </div>
-              </li>
-            )
-          })}
-        </ol>
+              )
+            })}
+          </div>
+          <div className="pipeline-end"><span className="pipeline-end-mark"><Check size={14} /></span><span>PIPELINE END</span></div>
+        </div>
       )}
 
-      <div className="activation-order-footer">
-        <span>Order is maintained independently from Activation state.</span>
-        <button
-          type="button"
-          className="activation-save-button"
-          disabled={disabled || !dirty}
-          onClick={() => onSave(draft)}
-        >
-          <Check size={15} /> Save order
+      <footer className="pipeline-footer">
+        <span className={dirty ? 'is-dirty' : ''}>{dirty ? 'Unsaved pipeline changes' : 'Pipeline matches the saved execution order'}</span>
+        <button type="button" className="activation-save-button" disabled={disabled || !dirty} onClick={() => onSave(draft)}>
+          <Check size={15} /> Save execution order
         </button>
-      </div>
+      </footer>
+      <p className="pipeline-footnote"><Info size={14} /> Pipeline position defines execution order only. It does not activate or enable a Plugin.</p>
     </section>
   )
 }
 
 export function PluginActivationPage() {
   const { environment } = useEnvironment()
+  const [search, setSearch] = useState('')
+  const [groupFilter, setGroupFilter] = useState<'All' | 'Gateway' | 'ServiceRoute'>('All')
+  const [activationFilter, setActivationFilter] = useState<'All' | 'Enabled' | 'Disabled'>('All')
+  const [orderGroup, setOrderGroup] = useState<'Gateway' | 'ServiceRoute'>('Gateway')
   const queryClient = useQueryClient()
   const registrationsQuery = useQuery({
     queryKey: ['plugin-registrations', environment, 'all', 100],
@@ -174,6 +228,15 @@ export function PluginActivationPage() {
   )
   const gatewayPlugins = useMemo(() => sortedPlugins.filter(plugin => normalizedGroup(plugin.manifest.group) === 'Gateway'), [sortedPlugins])
   const serviceRoutePlugins = useMemo(() => sortedPlugins.filter(plugin => normalizedGroup(plugin.manifest.group) === 'ServiceRoute'), [sortedPlugins])
+  const enabledCount = sortedPlugins.filter(plugin => activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled') === 'Enabled').length
+  const filteredPlugins = useMemo(() => sortedPlugins.filter(plugin => {
+    const group = normalizedGroup(plugin.manifest.group)
+    const activation = activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled')
+    const query = search.trim().toLowerCase()
+    return (groupFilter === 'All' || group === groupFilter)
+      && (activationFilter === 'All' || activation === activationFilter)
+      && (!query || pluginName(plugin).toLowerCase().includes(query) || plugin.pluginId.toLowerCase().includes(query))
+  }), [sortedPlugins, settings?.gatewayActivation, groupFilter, activationFilter, search])
 
   const activationMutation = useMutation({
     mutationFn: async (change: { pluginId: string; activation: Exclude<PluginActivationState, 'Inherit'> }) => {
@@ -251,7 +314,7 @@ export function PluginActivationPage() {
         <div className="activation-hero-copy">
           <span className="activation-eyebrow">PLUGIN ECOSYSTEM / DESIRED STATE</span>
           <h1>Plugin <em>Activation</em></h1>
-          <p>Choose which registered Plugins are active in the Environment and maintain their independent execution orders.</p>
+          <p>Manage Environment-wide Plugin activation and maintain independent execution orders.</p>
           <div className="activation-hero-meta">
             <span><ShieldCheck size={14} /> Environment-scoped</span>
             <i />
@@ -270,53 +333,69 @@ export function PluginActivationPage() {
         <p><strong>Activation is desired configuration, not Runtime state.</strong> Saving here does not load or execute a Plugin. A new Snapshot and Publication are required before Gateway Nodes apply these changes.</p>
       </div>
 
+      <div className="activation-summary" aria-label="Plugin activation summary">
+        <div><span>Registered Plugins</span><strong>{sortedPlugins.length}</strong></div>
+        <div><span>Enabled</span><strong className="is-enabled">{enabledCount}</strong></div>
+        <div><span>Disabled</span><strong>{sortedPlugins.length - enabledCount}</strong></div>
+      </div>
+
       <section className="activation-workspace">
         <div className="activation-section-heading">
-          <div><span className="activation-eyebrow">ENVIRONMENT-WIDE ACTIVATION</span><h2>Environment-wide Plugin activation</h2><p>Gateway is the root activation scope shared by every Gateway Node in the selected Environment. ServiceRoute Plugins may be overridden at Service and Route.</p></div>
+          <div><span className="activation-eyebrow">ENVIRONMENT-WIDE ACTIVATION</span><h2>Plugin activation</h2><p>Set the desired Environment-wide state for registered Plugins. ServiceRoute activation can still be overridden at Service and Route.</p></div>
           <span className="activation-revision">REVISION {settings?.revision ?? '—'}</span>
         </div>
 
-        <div className="activation-scope-description">
-          Plugins are Disabled by default. Service and Route bindings can override Gateway activation for ServiceRoute Plugins; Gateway Plugins apply only at this level.
+        <div className="activation-table-toolbar">
+          <label className="activation-search">
+            <Search size={16} aria-hidden="true" />
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by Plugin name or ID…" aria-label="Search Plugins" />
+            {search && <button type="button" onClick={() => setSearch('')} aria-label="Clear search"><X size={14} /></button>}
+          </label>
+          <div className="activation-filter-group" aria-label="Plugin group filter">
+            {(['All', 'Gateway', 'ServiceRoute'] as const).map(value => <button key={value} type="button" className={groupFilter === value ? 'is-active' : ''} onClick={() => setGroupFilter(value)}>{value === 'ServiceRoute' ? 'ServiceRoute' : value}</button>)}
+          </div>
+          <div className="activation-filter-group" aria-label="Activation filter">
+            {(['All', 'Enabled', 'Disabled'] as const).map(value => <button key={value} type="button" className={activationFilter === value ? 'is-active' : ''} onClick={() => setActivationFilter(value)}>{value}</button>)}
+          </div>
+          <span className="activation-filter-count">{filteredPlugins.length} of {sortedPlugins.length} Plugins</span>
         </div>
 
         {mutationError && <div className="activation-error" role="alert"><AlertCircle size={15} />{mutationError instanceof Error ? mutationError.message : 'The Activation change could not be saved.'}</div>}
 
         {sortedPlugins.length === 0 ? (
           <div className="activation-empty-inline"><Layers3 size={20} /><strong>No registered Plugins</strong><span>Register an imported Plugin before configuring its Activation.</span></div>
+        ) : filteredPlugins.length === 0 ? (
+          <div className="activation-empty-inline"><Search size={20} /><strong>No matching Plugins</strong><span>Try changing the search term or filters.</span></div>
         ) : (
-          <div className="activation-plugin-grid">
-            {sortedPlugins.map(plugin => {
-              const gateway = activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled')
-              return (
-                <article className="activation-plugin-card" key={plugin.pluginId}>
-                  <div className="activation-plugin-main">
-                    <div className="activation-plugin-symbol"><Layers3 size={18} /></div>
-                    <div className="activation-plugin-identity">
-                      <strong>{pluginName(plugin)}</strong>
-                      <code>{plugin.pluginId}</code>
-                    </div>
-                    <span className={normalizedGroup(plugin.manifest.group) === 'Gateway' ? 'activation-group-tag is-gateway' : 'activation-group-tag'}>
-                      {normalizedGroup(plugin.manifest.group)}
-                    </span>
-                  </div>
-                  <div className="activation-plugin-controls">
-                    <label>
-                      <span>Activation</span>
-                      <select value={gateway} disabled={busy} onChange={event => changeActivation(plugin.pluginId, event.target.value as 'Enabled' | 'Disabled')}>
-                        <option value="Enabled">Enabled</option>
-                        <option value="Disabled">Disabled</option>
-                      </select>
-                    </label>
-                    <div className="activation-effective">
-                      <span>Effective Gateway state</span>
-                      <strong className={gateway === 'Enabled' ? 'is-enabled' : 'is-disabled'}>{gateway}</strong>
-                    </div>
-                  </div>
-                  {plugin.deprecated && <div className="activation-plugin-warning"><CircleHelp size={13} /> Registration is deprecated; verify its replacement before activation.</div>}
-                </article>
-              )
-            })}
+          <div className="activation-table-wrap">
+            <table className="activation-table">
+              <thead><tr><th>Plugin</th><th>Group</th><th>Activation</th><th className="activation-table-state-heading">Desired state</th></tr></thead>
+              <tbody>
+                {filteredPlugins.map(plugin => {
+                  const group = normalizedGroup(plugin.manifest.group)
+                  const activation = activationFor(settings?.gatewayActivation, plugin.pluginId, 'Disabled')
+                  const enabled = activation === 'Enabled'
+                  return (
+                    <tr key={plugin.pluginId} className={enabled ? 'is-enabled' : ''}>
+                      <td>
+                        <div className="activation-table-plugin">
+                          <span className="activation-table-symbol"><Layers3 size={16} /></span>
+                          <span><strong>{pluginName(plugin)}</strong><code>{plugin.pluginId}</code></span>
+                          {plugin.deprecated && <span className="activation-deprecated" title="Registration is deprecated"><CircleHelp size={13} /> Deprecated</span>}
+                        </div>
+                      </td>
+                      <td><span className={group === 'Gateway' ? 'activation-group-tag is-gateway' : 'activation-group-tag'}>{group}</span></td>
+                      <td>
+                        <button type="button" role="switch" aria-checked={enabled} aria-label={`Activate ${pluginName(plugin)}`} className={`activation-toggle ${enabled ? 'is-on' : ''}`} disabled={busy || group === 'Unknown'} onClick={() => changeActivation(plugin.pluginId, enabled ? 'Disabled' : 'Enabled')}>
+                          <span />
+                        </button>
+                      </td>
+                      <td><span className={`activation-state-label ${enabled ? 'is-enabled' : 'is-disabled'}`}><i />{activation}</span></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
@@ -325,25 +404,34 @@ export function PluginActivationPage() {
         <div className="activation-section-heading">
           <div><span className="activation-eyebrow">DETERMINISTIC EXECUTION</span><h2>Plugin execution order</h2><p>Gateway and ServiceRoute execution orders are independent. The order is never inferred from Plugin IDs or package discovery.</p></div>
         </div>
-        <div className="activation-order-grid">
-          <OrderEditor
-            title="Gateway Plugin order"
-            description="One shared order for active Gateway Plugins across the Environment."
-            group="Gateway"
-            savedOrder={settings?.gatewayPluginOrder ?? []}
-            registeredPlugins={gatewayPlugins}
-            disabled={busy}
-            onSave={order => saveOrder('gateway', order)}
-          />
-          <OrderEditor
-            title="ServiceRoute Plugin order"
-            description="One shared administrator-defined order, filtered to each Route's active Plugin set."
-            group="ServiceRoute"
-            savedOrder={settings?.serviceRoutePluginOrder ?? []}
-            registeredPlugins={serviceRoutePlugins}
-            disabled={busy}
-            onSave={order => saveOrder('service-route', order)}
-          />
+        <div className="activation-order-workspace">
+          <div className="activation-order-tabs" role="tablist" aria-label="Plugin execution order group">
+            <button type="button" role="tab" aria-selected={orderGroup === 'Gateway'} className={orderGroup === 'Gateway' ? 'is-active' : ''} onClick={() => setOrderGroup('Gateway')}>
+              <span>Gateway</span><small>{settings?.gatewayPluginOrder.length ?? 0} ordered</small>
+            </button>
+            <button type="button" role="tab" aria-selected={orderGroup === 'ServiceRoute'} className={orderGroup === 'ServiceRoute' ? 'is-active' : ''} onClick={() => setOrderGroup('ServiceRoute')}>
+              <span>ServiceRoute</span><small>{settings?.serviceRoutePluginOrder.length ?? 0} ordered</small>
+            </button>
+          </div>
+          {orderGroup === 'Gateway' ? (
+            <OrderEditor
+              title="Gateway Plugin order"
+              description="One shared execution order for Gateway Plugins across this Environment."
+              savedOrder={settings?.gatewayPluginOrder ?? []}
+              registeredPlugins={gatewayPlugins}
+              disabled={busy}
+              onSave={order => saveOrder('gateway', order)}
+            />
+          ) : (
+            <OrderEditor
+              title="ServiceRoute Plugin order"
+              description="One shared administrator-defined order, filtered to each Route's active Plugin set."
+              savedOrder={settings?.serviceRoutePluginOrder ?? []}
+              registeredPlugins={serviceRoutePlugins}
+              disabled={busy}
+              onSave={order => saveOrder('service-route', order)}
+            />
+          )}
         </div>
       </section>
 
