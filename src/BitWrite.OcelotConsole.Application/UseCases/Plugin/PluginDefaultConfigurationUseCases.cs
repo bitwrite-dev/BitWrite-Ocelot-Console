@@ -109,7 +109,9 @@ public sealed class PluginDefaultConfigurationUseCases
             if (await _plugins.GetAsync(id, cancellationToken) is not { } current ||
                 current.RegistrationIncarnation != command.RegistrationIncarnation)
                 throw new DomainException("Plugin registration changed.", "PLUGIN_INCARNATION_CONFLICT");
-            await _defaults.DeleteAsync(id.Value, cancellationToken);
+            if (!await _defaults.TryDeleteFencedAsync(
+                id.Value, command.RegistrationIncarnation, command.ExpectedRevision, lease.Token, cancellationToken))
+                throw new DomainException("Plugin default configuration revision conflict.", "PLUGIN_DEFAULT_CONFIGURATION_REVISION_CONFLICT");
         }
         finally
         {
