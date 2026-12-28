@@ -48,6 +48,8 @@ export function PluginRegistrationsPage() {
   const [confirmingReplace, setConfirmingReplace] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState<RegistrationGroupFilter>('All')
+  const [registeredSearch, setRegisteredSearch] = useState('')
+  const [registeredGroupFilter, setRegisteredGroupFilter] = useState<RegistrationGroupFilter>('All')
   const [configurationPluginId, setConfigurationPluginId] = useState<string | null>(null)
 
   const registrations = useQuery({
@@ -163,12 +165,13 @@ export function PluginRegistrationsPage() {
     const term = search.trim().toLowerCase()
     return (registrations.data?.plugins ?? []).filter(item => {
       const group = groupLabel(item.manifest.group)
-      const groupMatches = groupFilter === 'All' || group === groupFilter
-      const searchMatches = !term || [item.pluginId, item.manifest.name, item.manifest.description, item.manifest.publisher]
-        .some(value => value?.toLowerCase().includes(term))
+      const groupMatches = registeredGroupFilter === 'All' || group === registeredGroupFilter
+      const searchTerm = registeredSearch.trim().toLowerCase()
+      const searchMatches = !searchTerm || [item.pluginId, item.manifest.name, item.manifest.description, item.manifest.publisher]
+        .some(value => value?.toLowerCase().includes(searchTerm))
       return groupMatches && searchMatches
     })
-  }, [registrations.data?.plugins, search, groupFilter])
+  }, [registrations.data?.plugins, registeredSearch, registeredGroupFilter])
 
   const refresh = () => {
     void registrations.refetch()
@@ -245,13 +248,17 @@ export function PluginRegistrationsPage() {
     </section>
 
     <section className="registration-list-section">
-      <div className="registration-list-heading"><div><span className="registration-eyebrow">CONTROL PLANE INVENTORY</span><h2>Registered Plugins <span>{registrations.data?.totalCount ?? 0}</span></h2></div><small>Stable identities · independent of package versions</small></div>
+      <div className="registration-list-heading"><div><span className="registration-eyebrow">CONTROL PLANE INVENTORY</span><h2>Registered Plugins <span>{registrations.data?.totalCount ?? 0}</span></h2></div><small>Activation Profile · stable identities</small></div>
+      <div className="registration-discovery-tools registration-registered-tools">
+        <label className="registration-search"><Search size={16}/><input aria-label="Search registered Plugins" value={registeredSearch} onChange={event => setRegisteredSearch(event.target.value)} placeholder="Search registered Plugin name or ID…"/>{registeredSearch && <button type="button" aria-label="Clear registered Plugin search" onClick={() => setRegisteredSearch('')}><X size={14}/></button>}</label>
+        <div className="registration-filter" aria-label="Filter registered Plugins by group">{filters.map(filter => <button key={filter} type="button" className={registeredGroupFilter === filter ? 'is-active' : ''} aria-pressed={registeredGroupFilter === filter} onClick={() => setRegisteredGroupFilter(filter)}>{filter === 'All' ? 'All groups' : filter}</button>)}</div>
+      </div>
       {registrations.isPending || pluginSettings.isPending ? <div className="registration-list-placeholder" role="status">Loading registrations and Activation Profile…</div>
         : registrations.isError || pluginSettings.isError ? <div className="registration-alert" role="alert"><AlertCircle size={17}/>{errorMessage(registrations.error ?? pluginSettings.error)}<button className="secondary-button" type="button" onClick={() => { void registrations.refetch(); void pluginSettings.refetch() }}>Retry</button></div>
         : registrations.data?.plugins.length === 0 ? <div className="registration-empty registration-empty--registered">
           <div className="registration-empty-visual"><div className="registration-empty-ring"/><div className="registration-empty-icon"><Fingerprint size={30}/></div></div>
           <div className="registration-empty-copy"><span className="registration-eyebrow">A CLEAN SLATE</span><h3>No Plugin identities registered</h3><p>When you register a Plugin, its stable Control Plane identity and lifecycle metadata will appear here.</p></div>
-        </div> : registeredPlugins.length === 0 ? <div className="registration-filter-empty"><Search size={20}/><strong>No registered Plugins match these filters</strong><p>Try another search term or view all groups.</p><button type="button" onClick={() => { setSearch(''); setGroupFilter('All') }}>Clear filters</button></div> : <div className="registration-card-grid registration-card-grid--registered">{registeredPlugins.map(item => {
+        </div> : registeredPlugins.length === 0 ? <div className="registration-filter-empty"><Search size={20}/><strong>No registered Plugins match these filters</strong><p>Try another search term or view all groups.</p><button type="button" onClick={() => { setRegisteredSearch(''); setRegisteredGroupFilter('All') }}>Clear filters</button></div> : <div className="registration-card-grid registration-card-grid--registered">{registeredPlugins.map(item => {
           const configurationEntry = registeredCatalog.data?.plugins.find(entry =>
             entry.pluginId === item.pluginId && entry.registered === true,
           )
