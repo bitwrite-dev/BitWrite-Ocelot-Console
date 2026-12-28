@@ -39,7 +39,7 @@ public sealed class PluginDefaultConfigurationUseCases
     {
         var id = PluginId.From(query.PluginId);
         var plugin = await RequirePlugin(id, cancellationToken);
-        if (plugin.Metadata.Group != PluginRegistrationGroup.ServiceRoute)
+        if (plugin.Metadata.Group != Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute)
             throw new DomainException("Plugin Default Configuration is available only for ServiceRoute Plugins.", "PLUGIN_DEFAULT_CONFIGURATION_GROUP_INVALID");
         var stored = await _defaults.GetAsync(id.Value, cancellationToken);
         if (stored is null || stored.RegistrationIncarnation != plugin.RegistrationIncarnation)
@@ -56,13 +56,13 @@ public sealed class PluginDefaultConfigurationUseCases
     {
         var id = PluginId.From(command.PluginId);
         var plugin = await RequirePlugin(id, cancellationToken);
-        if (plugin.Metadata.Group != PluginRegistrationGroup.ServiceRoute)
+        if (plugin.Metadata.Group != Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute)
             throw new DomainException("Plugin Default Configuration is available only for ServiceRoute Plugins.", "PLUGIN_DEFAULT_CONFIGURATION_GROUP_INVALID");
         if (plugin.RegistrationIncarnation != command.RegistrationIncarnation)
             throw new DomainException("Plugin registration changed.", "PLUGIN_INCARNATION_CONFLICT");
 
         var schema = await GetSchema(plugin, cancellationToken);
-        if (!ConfigurationDocument.TryFromJson(command.Configuration, out var document, out _ ) || document is null)
+        if (!ConfigurationDocument.TryFromJson(command.Configuration, out var document, out _) || document is null)
             throw new DomainException("Configuration must be a valid JSON object.", "PLUGIN_CONFIGURATION_INVALID");
         if (document.Root is not { ValueKind: System.Text.Json.JsonValueKind.Object })
             throw new DomainException("Configuration must have an object root.", "PLUGIN_CONFIGURATION_INVALID");
@@ -80,7 +80,13 @@ public sealed class PluginDefaultConfigurationUseCases
             if (await _plugins.GetAsync(id, cancellationToken) is not { } current ||
                 current.RegistrationIncarnation != command.RegistrationIncarnation)
                 throw new DomainException("Plugin registration changed.", "PLUGIN_INCARNATION_CONFLICT");
-            if (!await _defaults.TrySaveAsync(id.Value, command.RegistrationIncarnation, command.ExpectedRevision, lease.Token, document.Json ?? "{}", cancellationToken))
+            if (!await _defaults.TrySaveAsync(
+                    id.Value,
+                    command.RegistrationIncarnation,
+                    command.ExpectedRevision,
+                    lease.Token,
+                    document.Json ?? "{}",
+                    cancellationToken))
                 throw new DomainException("Plugin default configuration was changed by another operation.", "PLUGIN_DEFAULT_CONFIGURATION_REVISION_CONFLICT");
             return await GetAsync(new GetPluginDefaultConfigurationQuery(id.Value), cancellationToken);
         }
@@ -125,7 +131,7 @@ public sealed class PluginDefaultConfigurationUseCases
 
     private async Task<ConfigurationSchema> GetSchema(DomainPlugin plugin, CancellationToken cancellationToken)
     {
-        var scope = plugin.Metadata.Group == PluginRegistrationGroup.ServiceRoute
+        var scope = plugin.Metadata.Group == Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute
             ? ConfigurationScope.Service
             : ConfigurationScope.Gateway;
         var schema = await _schemas.GetSchemaAsync(plugin.Id.Value, plugin.Metadata.PackageId, plugin.Metadata.Version,
