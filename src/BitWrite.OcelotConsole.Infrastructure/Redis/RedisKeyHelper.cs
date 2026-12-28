@@ -65,6 +65,8 @@ public static class RedisKeyHelper
     public static string PublicationSnapshotUniqueness(EnvironmentName environment, SnapshotId snapshotId) =>
         $"ocelot:index:publication-snapshot:{environment.Value}:{snapshotId.Value}";
     public static string Plugin(PluginId id) => $"ocelot:plugin:{id.Value}";
+    /// <summary>Registration-owned default configuration for one Plugin identity.</summary>
+    public static string PluginDefaultConfiguration(PluginId id) => $"ocelot:plugin-default-configuration:{id.Value}";
     public static string RuntimeInstance(GatewayId id) => $"ocelot:runtime:gateway:{id.Value}";
     /// <summary>
     /// What the runtime last reported, on its own key.

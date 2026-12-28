@@ -167,9 +167,6 @@ public sealed class PluginPackageStore : IPluginConfigurationSchemaProvider
         ConfigurationScope scope,
         CancellationToken cancellationToken = default)
     {
-        if (scope != ConfigurationScope.Gateway)
-            return null;
-
         var metadata = await GetAsync(packageId, packageVersion, cancellationToken);
         if (metadata is null ||
             !string.Equals(metadata.PluginId, pluginId, StringComparison.Ordinal) ||
@@ -192,7 +189,7 @@ public sealed class PluginPackageStore : IPluginConfigurationSchemaProvider
 
         return new ConfigurationSchema
         {
-            Scope = ConfigurationScope.Gateway,
+            Scope = scope,
             SchemaVersion = "1.0",
             JsonSchema = schemaJson,
             DefaultConfiguration = defaultConfiguration,

@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
+using BitWrite.OcelotConsole.Plugin.ResponseModifier;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -54,6 +55,53 @@ public sealed class PlanAwareDispatchTests
         recorder.Observations.Should().Contain(o => o.PluginId == "plugin-b" && o.RouteKey == "route-b");
         recorder.Observations.Should().NotContain(o => o.PluginId == "plugin-a" && o.RouteKey == "route-b");
         recorder.Observations.Should().NotContain(o => o.PluginId == "plugin-b" && o.RouteKey == "route-a");
+    }
+
+    [Fact]
+    public async Task ResponseModifierAppliesOnlyToItsConfiguredServiceRoute()
+    {
+        var recorder = new DispatchRecorder();
+        using var downstream = await StartDownstreamAsync();
+        const string pluginId = ResponseModifierPlugin.StablePluginId;
+        const string configuration = """{"statusCode":202,"headers":{"X-Response-Modified":"route-a"}}""";
+
+        using var gateway = CreateGateway(
+            downstream.Port,
+            recorder,
+            routes: [KeyedRoute("branch-a", "route-a"), KeyedRoute("branch-b", "route-b")],
+            plan: Plan(
+                routePlans:
+                [
+                    RoutePlan("route-a", Entry(pluginId, configuration)),
+                    RoutePlan("route-b"),
+                ]),
+            register: registry =>
+            {
+                var extensions = new RuntimePluginExtensionRegistry(registry, PluginId.Create(pluginId));
+                extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
+                    GatewayPipelineStage.PreAuthentication,
+                    typeof(ResponseModifierMiddleware)));
+                extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
+                    GatewayPipelineStage.PreAuthentication,
+                    typeof(RouteRecordingMiddleware)));
+            });
+
+        var client = gateway.CreateClient();
+        using var responseA = await client.GetAsync("/branch-a");
+        using var responseB = await client.GetAsync("/branch-b");
+
+        recorder.Observations.Should().ContainSingle()
+            .Which.Should().Match<DispatchObservation>(observation =>
+                observation.PluginId == pluginId && observation.RouteKey == "route-a");
+
+        responseA.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        responseA.Headers.GetValues("X-Response-Modified").Should().ContainSingle()
+            .Which.Should().Be("route-a");
+        (await responseA.Content.ReadAsStringAsync()).Should().Be("""{"branch":"ok"}""");
+
+        responseB.StatusCode.Should().Be(HttpStatusCode.OK);
+        responseB.Headers.Contains("X-Response-Modified").Should().BeFalse();
+        (await responseB.Content.ReadAsStringAsync()).Should().Be("""{"branch":"ok"}""");
     }
 
     [Fact]

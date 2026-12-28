@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>BitWrite.OcelotConsole.Plugin.ResponseModifier</RootNamespace>
+    <AssemblyName>BitWrite.OcelotConsole.Plugin.ResponseModifier</AssemblyName>
+    <PackageId>BitWrite.OcelotConsole.Plugin.ResponseModifier</PackageId>
+    <PackageVersion>1.0.0-preview.1</PackageVersion>
+    <Authors>BitWrite</Authors>
+    <Description>Proof-of-concept ServiceRoute Runtime Plugin that modifies downstream response status and headers.</Description>
+    <PackageTags>bitwrite;ocelot;plugin;service-route;response;modifier</PackageTags>
+    <PackageProjectUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/bitwrite-dev/BitWrite-Ocelot-Console</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <GenerateDependencyFile>true</GenerateDependencyFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\BitWrite.OcelotConsole.Gateway.Abstractions\BitWrite.OcelotConsole.Gateway.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="manifest.json" Pack="true" PackagePath="bitwrite/manifest.json" />
+    <None Update="runtime.json" Pack="true" PackagePath="bitwrite/runtime.json" />
+    <None Update="configuration.schema.json" Pack="true" PackagePath="bitwrite/configuration.schema.json" />
+    <None Update="configuration.default.json" Pack="true" PackagePath="bitwrite/configuration.default.json" />
+    <None Update="README.md" Pack="true" PackagePath="README.md" />
+    <None Include="bin/$(Configuration)/$(TargetFramework)/$(AssemblyName).deps.json"
+          Pack="true"
+          PackagePath="lib/net10.0/$(AssemblyName).deps.json"
+          Visible="false" />
+  </ItemGroup>
+</Project>

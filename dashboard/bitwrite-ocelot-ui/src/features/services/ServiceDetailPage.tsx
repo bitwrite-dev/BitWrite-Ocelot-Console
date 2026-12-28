@@ -10,6 +10,7 @@ import {
 import { deleteService, getService, getServicePluginBindings, getServiceRoutes, removeServicePluginBinding, setServicePluginBinding, updateService } from '../../api/services'
 import type { CreateServiceRequest, ServiceEndpointRequest } from '../../api/services'
 import { getAllPluginRegistrations, getPluginSettings } from '../../api/plugins'
+import { PluginConfigurationEditor } from '../plugins/PluginConfigurationEditor'
 import { environmentQueryKeys } from '../../api/query-keys'
 import { useEnvironment } from '../../app/environment-context'
 
@@ -177,6 +178,29 @@ export function ServiceDetailPage() {
       await queryClient.invalidateQueries({ queryKey: servicePluginBindingsKey })
     },
   })
+  const serviceConfigurationMutation = useMutation({
+    mutationFn: ({ pluginId, configuration }: { pluginId: string; configuration: string }) => {
+      const current = servicePluginBindingsQuery.data?.find(binding => binding.pluginId === pluginId)
+      return setServicePluginBinding(serviceId, pluginId, {
+        required: current?.required ?? true,
+        configuration,
+        activation: current?.activation ?? 'Inherit',
+      })
+    },
+    onSuccess: async bindings => {
+      queryClient.setQueryData(servicePluginBindingsKey, bindings)
+      if (environment) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment) }),
+          queryClient.invalidateQueries({ queryKey: environmentQueryKeys.services(environment, 'detail', serviceId) }),
+          queryClient.invalidateQueries({ queryKey: ['environment', environment, 'draft-status'] }),
+        ])
+      }
+    },
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: servicePluginBindingsKey })
+    },
+  })
   const deleteMutation = useMutation({
     mutationFn: () => deleteService(serviceId),
     onSuccess: async () => {
@@ -261,6 +285,17 @@ export function ServiceDetailPage() {
                       <option value="Inherit">Inherit</option><option value="Enabled">Enabled</option><option value="Disabled">Disabled</option>
                     </select>
                   </label>
+                  <div className="service-plugin-configuration">
+                    <PluginConfigurationEditor
+                      entry={plugin}
+                      configuration={binding?.configuration ?? null}
+                      revision={-1}
+                      onSaved={() => undefined}
+                      embedded
+                      scope="Service"
+                      onConfigurationChange={configuration => serviceConfigurationMutation.mutate({ pluginId: plugin.pluginId, configuration })}
+                    />
+                  </div>
                 </div>
               })}
               {unregisteredBindings.map(binding => (
@@ -282,6 +317,7 @@ export function ServiceDetailPage() {
             </div>
           })()}
           {serviceActivationMutation.isError && <div className="service-form-error" role="alert"><AlertCircle size={15} />{serviceActivationMutation.error instanceof Error ? serviceActivationMutation.error.message : 'Service Plugin activation could not be saved.'}</div>}
+          {serviceConfigurationMutation.isError && <div className="service-form-error" role="alert"><AlertCircle size={15} />{serviceConfigurationMutation.error instanceof Error ? serviceConfigurationMutation.error.message : 'Service Plugin configuration could not be saved.'}</div>}
           <div className="service-plugin-activation-footnote"><Clock3 size={14} /><span>Changes update desired Service configuration only. A new Snapshot and Publication are required before Gateway Nodes apply them.</span></div>
         </section>
 

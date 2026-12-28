@@ -717,6 +717,14 @@ public static class RuntimePipelineCompositionExtensions
                     diagnostics);
             }
 
+            // Ocelot's MultiplexingMiddleware executes each Route in a branch-local
+            // HttpContext, then copies that branch's DownstreamResponse back to
+            // the original context. Response/Features changes made on the branch
+            // are not copied, so Runtime Plugins receive a host adapter that
+            // updates the branch-local DownstreamResponse before it is mapped.
+            context.Items[typeof(IRuntimeDownstreamResponseModifier)] =
+                new OcelotDownstreamResponseModifier(context);
+
             context.Items[PluginDispatchChainFactory.SelectedRouteChainItem] = routeChain;
             return stageChains.GatewayChain(context);
         };

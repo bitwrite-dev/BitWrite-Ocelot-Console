@@ -140,6 +140,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
         if not revision or revision ~= ARGV[3] then return 'REVISION_CONFLICT' end
         if not validCounter(redis.call('GET', KEYS[4])) then return 'INVALID_COUNTER' end
         redis.call('DEL', KEYS[2])
+        redis.call('DEL', KEYS[5])
         redis.call('SREM', KEYS[3], ARGV[4])
         redis.call('INCR', KEYS[4])
         return 1
@@ -425,6 +426,7 @@ public class RedisPluginRepository : RedisRepositoryBase, IPluginRepository
                 RedisKeyHelper.Plugin(id),
                 PluginsIndexKey,
                 ConfigurationRevisionKey,
+                RedisKeyHelper.PluginDefaultConfiguration(id),
             ],
             [lockToken, expectedIncarnation, expectedRevision, id.Value]);
 
