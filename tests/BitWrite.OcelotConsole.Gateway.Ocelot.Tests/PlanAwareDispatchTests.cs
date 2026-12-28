@@ -79,7 +79,7 @@ public sealed class PlanAwareDispatchTests
             {
                 var extensions = new RuntimePluginExtensionRegistry(registry, PluginId.Create(pluginId));
                 extensions.AddMiddleware(new RuntimeMiddlewareRegistration(
-                    GatewayPipelineStage.PreAuthentication,
+                    GatewayPipelineStage.PreQueryStringBuilder,
                     typeof(ResponseModifierMiddleware)));
             });
 
