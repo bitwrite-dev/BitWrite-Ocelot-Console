@@ -16,7 +16,9 @@ type JsonSchema = {
   description?: string
   properties?: Record<string, JsonSchema>
   required?: string[]
-  additionalProperties?: boolean
+  additionalProperties?: boolean | JsonSchema
+  propertyNames?: { pattern?: string; minLength?: number; maxLength?: number }
+  maxProperties?: number
   enum?: (string | number | boolean)[]
   minimum?: number
   maximum?: number
@@ -59,26 +61,33 @@ function supportedForm(schema: JsonSchema): boolean {
       rule.then.required.length > 0 &&
       rule.then.required.every(key => Object.prototype.hasOwnProperty.call(schema.properties, key)))
   })
-  return supportedRules && Object.values(schema.properties).every(property =>
-    ['string', 'number', 'integer', 'boolean'].includes(property.type ?? '') &&
-    !property.properties && !property.enum?.some(value => typeof value === 'object'),
-  )
+  return supportedRules && Object.values(schema.properties).every(property => {
+    const scalar = ['string', 'number', 'integer', 'boolean'].includes(property.type ?? '') &&
+      !property.properties && !property.enum?.some(value => typeof value === 'object')
+    const stringMap = property.type === 'object' &&
+      typeof property.additionalProperties === 'object' &&
+      property.additionalProperties.type === 'string' &&
+      !property.properties
+    return scalar || stringMap
+  })
 }
 
-export function PluginConfigurationEditor({ entry, configuration, revision, onSaved, embedded = false }: {
+export function PluginConfigurationEditor({ entry, configuration, revision, onSaved, embedded = false, scope = 'Gateway', onConfigurationChange }: {
   entry: PluginCatalogEntry
   configuration: string | null
   revision: number
   onSaved: () => void
   embedded?: boolean
+  scope?: 'Gateway' | 'Service' | 'Route'
+  onConfigurationChange?: (configuration: string) => void
 }) {
   const pluginId = entry.pluginId || entry.manifest?.id || ''
   const { environment } = useEnvironment()
   const [expanded, setExpanded] = useState(embedded)
   const [editorMode, setEditorMode] = useState<'visual' | 'json'>('visual')
   const schemaQuery = useQuery({
-    queryKey: ['plugin-configuration-schema', environment, pluginId, 'Gateway'],
-    queryFn: ({ signal }) => getPluginConfigurationSchema(pluginId, 'Gateway', signal),
+    queryKey: ['plugin-configuration-schema', environment, pluginId, scope],
+    queryFn: ({ signal }) => getPluginConfigurationSchema(pluginId, scope, signal),
     enabled: Boolean(pluginId) && expanded,
     retry: false,
   })
@@ -141,6 +150,20 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
         }
       }
       if (property.enum && !property.enum.includes(current as string | number | boolean)) errors[key] = 'Choose one of the declared values.'
+      if (property.type === 'object' && current && typeof current === 'object' && !Array.isArray(current)) {
+        const entries = Object.entries(current as Record<string, unknown>)
+        if (property.maxProperties !== undefined && entries.length > property.maxProperties) errors[key] = `Maximum entries: ${property.maxProperties}.`
+        const valueSchema = typeof property.additionalProperties === 'object' ? property.additionalProperties : undefined
+        for (const [name, entryValue] of entries) {
+          if (property.propertyNames?.minLength !== undefined && name.length < property.propertyNames.minLength) errors[key] = 'Header name is too short.'
+          if (property.propertyNames?.maxLength !== undefined && name.length > property.propertyNames.maxLength) errors[key] = 'Header name is too long.'
+          if (property.propertyNames?.pattern) {
+            try { if (!new RegExp(property.propertyNames.pattern).test(name)) errors[key] = `Invalid entry name: ${name}.` } catch { errors[key] = 'Entry names require JSON editor mode.' }
+          }
+          if (typeof entryValue !== 'string') errors[key] = `Value for ${name} must be text.`
+          else if (valueSchema?.maxLength !== undefined && entryValue.length > valueSchema.maxLength) errors[key] = `Value for ${name} exceeds ${valueSchema.maxLength} characters.`
+        }
+      }
     }
     return errors
   }
@@ -165,16 +188,22 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
   function submit() {
     setMessage(null)
     let parsed: unknown
-    try { parsed = JSON.parse(json) } catch { setMessage('Enter valid JSON before saving.'); return }
+    try { parsed = JSON.parse(json) } catch { setMessage('Enter valid JSON before applying.'); return }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { setMessage('Plugin configuration must be a JSON object.'); return }
     const errors = validateFields()
     setFieldErrors(errors)
     if (Object.values(errors).some(Boolean)) return
-    save.mutate()
+    if (onConfigurationChange) {
+      onConfigurationChange(json)
+      setMessage(`Configuration applied to this ${scope} draft. Save the resource to persist it.`)
+    } else {
+      save.mutate()
+    }
   }
 
+  const scopeLabel = scope === 'Gateway' ? 'Gateway · Environment-wide' : `${scope} · Resource-level`
   const source = schemaResult?.defaultConfiguration
-    ? 'Schema defaults are available. Explicit Gateway settings take precedence over defaults.'
+    ? `Schema defaults are available. Explicit ${scope} configuration takes precedence over defaults.`
     : 'No schema default is declared.'
   const hasExplicitConfiguration = Object.keys(parseObject(configuration)).length > 0
 
@@ -193,7 +222,7 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
           <code>{pluginId}</code>
         </span>
         <span className="plugin-config-card-meta">
-          <span>Gateway · Environment-wide</span>
+          <span>{scopeLabel}</span>
           <span className={'plugin-config-state' + (hasExplicitConfiguration ? ' is-configured' : '')}>
             {hasExplicitConfiguration ? 'Override configured' : 'No custom override'}
           </span>
@@ -278,7 +307,35 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
                     return (
                       <div className="settings-field" key={key}>
                         <label htmlFor={'plugin-' + pluginId + '-' + key}>{property.title || key}{required ? ' *' : ''}</label>
-                        {property.enum ? (
+                        {property.type === 'object' ? (
+                          <div className="plugin-config-map-fields">
+                            {Object.entries(current && typeof current === 'object' && !Array.isArray(current) ? current as Record<string, unknown> : {}).map(([name, entryValue]) => (
+                              <div className="plugin-config-map-row" key={name}>
+                                <input aria-label={`${key} entry name`} value={name} onChange={event => {
+                                  const next = { ...(value[key] as Record<string, unknown> || {}) }
+                                  const previous = next[name]
+                                  delete next[name]
+                                  next[event.target.value] = previous
+                                  updateField(key, next)
+                                }} />
+                                <input aria-label={`${key} entry value`} value={String(entryValue ?? '')} onChange={event => updateField(key, { ...(value[key] as Record<string, unknown> || {}), [name]: event.target.value })} />
+                                <button type="button" className="settings-button settings-button--secondary" onClick={() => {
+                                  const next = { ...(value[key] as Record<string, unknown> || {}) }
+                                  delete next[name]
+                                  updateField(key, next)
+                                }}>Remove</button>
+                              </div>
+                            ))}
+                            <button type="button" className="settings-button settings-button--secondary" disabled={property.maxProperties !== undefined && Object.keys(current && typeof current === 'object' ? current as object : {}).length >= property.maxProperties} onClick={() => {
+                              const next = { ...(value[key] as Record<string, unknown> || {}) }
+                              let index = Object.keys(next).length + 1
+                              let name = `X-Custom-${index}`
+                              while (Object.prototype.hasOwnProperty.call(next, name)) name = `X-Custom-${++index}`
+                              next[name] = ''
+                              updateField(key, next)
+                            }}>Add entry</button>
+                          </div>
+                        ) : property.enum ? (
                           <select id={'plugin-' + pluginId + '-' + key} value={String(current)} onChange={event => {
                             const selected = property.enum!.find(item => String(item) === event.target.value)
                             if (key === 'source') {
@@ -332,9 +389,9 @@ export function PluginConfigurationEditor({ entry, configuration, revision, onSa
               )}
 
               <div className="settings-savebar">
-                <span>{message || (save.error instanceof Error ? save.error.message : 'Saving updates desired configuration only; it does not immediately change Gateway Runtime state.')}</span>
-                <button type="button" className="settings-button settings-button--primary" disabled={revision < 0 || save.isPending || !json.trim()} onClick={submit}>
-                  <Save size={14} />{save.isPending ? 'Saving…' : 'Save configuration'}
+                <span>{message || (save.error instanceof Error ? save.error.message : onConfigurationChange ? `Changes are applied to the ${scope} draft and saved with the resource.` : 'Saving updates desired configuration only; it does not immediately change Gateway Runtime state.')}</span>
+                <button type="button" className="settings-button settings-button--primary" disabled={(!onConfigurationChange && revision < 0) || save.isPending || !json.trim()} onClick={submit}>
+                  <Save size={14} />{save.isPending ? 'Saving…' : onConfigurationChange ? `Apply to ${scope}` : 'Save configuration'}
                 </button>
               </div>
             </>
