@@ -153,6 +153,8 @@ public class PreviewSnapshotCommandHandlerTests
                 DateTimeOffset.UtcNow));
 
         harness.Versions.Setup(v => v.CurrentVersion).Returns(SnapshotVersion.From(104));
+        harness.Versions.Setup(v => v.GetNextVersionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SnapshotVersion.From(105));
 
         // Last, so a caller's arrangement is what the handler actually sees:
         // an earlier Setup on the same mock is overwritten by a later one.
@@ -310,6 +312,19 @@ public class PreviewSnapshotCommandHandlerTests
         // on a preview that gets abandoned.
         harness.Versions.Verify(v => v.AllocateNext(), Times.Never);
         harness.Versions.Verify(v => v.AllocateSpecific(It.IsAny<SnapshotVersion>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ReportsTheFirstVersionWhenNoSnapshotsExist()
+    {
+        var harness = new Harness();
+        harness.Versions.Setup(v => v.GetNextVersionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SnapshotVersion.First());
+
+        var preview = await BuildHandler(harness).HandleAsync();
+
+        preview.NextVersion.Should().Be(1);
+        harness.Versions.Verify(v => v.AllocateNext(), Times.Never);
     }
 
     [Fact]

@@ -148,7 +148,7 @@ public class PreviewSnapshotCommandHandler
         // Not consumed: a preview does not allocate. The next number is reported
         // as what the snapshot would take, which is the number a rollback names,
         // so it must not be spent on a preview that gets abandoned.
-        var nextVersion = _versionAllocator.CurrentVersion.Value + 1;
+        var nextVersion = (await _versionAllocator.GetNextVersionAsync(cancellationToken)).Value;
         var actor = string.IsNullOrWhiteSpace(initiatedBy) ? "dashboard" : initiatedBy.Trim();
         SnapshotArtifactSet? artifacts = null;
 
