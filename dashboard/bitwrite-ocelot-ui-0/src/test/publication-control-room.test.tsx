@@ -8,6 +8,20 @@ import { ApiClientContext } from '@/app-providers'
 import { PublicationControlRoom } from '@/features/publications/PublicationControlRoom'
 import type { RuntimeStatusResponse } from '@/api'
 
+Object.defineProperty(window, 'matchMedia', {
+  writable: true,
+  value: vi.fn().mockImplementation((query: string): MediaQueryList => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })),
+})
+
 const GATEWAYS: RuntimeStatusResponse[] = [
   { gatewayId: 'gw-1', name: 'edge-eu', status: 'Active', currentVersion: 12, targetVersion: 12, lastHeartbeat: '2026-12-28T20:00:00Z', lastSynchronized: null, lastConfigApplied: null, runtimeInfo: { region: 'eu-central' }, activeRoutes: [] },
   { gatewayId: 'gw-2', name: 'edge-us', status: 'Applying', currentVersion: 11, targetVersion: 12, lastHeartbeat: '2026-12-28T20:00:00Z', lastSynchronized: null, lastConfigApplied: null, runtimeInfo: {}, activeRoutes: [] },
