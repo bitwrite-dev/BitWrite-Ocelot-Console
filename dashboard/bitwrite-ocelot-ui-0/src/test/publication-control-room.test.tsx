@@ -50,7 +50,7 @@ describe('PublicationControlRoom', () => {
     expect(screen.getByText('edge-offline')).toBeInTheDocument()
     expect(screen.getByText('Desired Snapshot')).toBeInTheDocument()
     expect(screen.getAllByText('Failure reported').length).toBeGreaterThan(0)
-    expect(screen.getByText('Unknown / stale')).toBeInTheDocument()
+    expect(screen.getAllByText('Unknown / stale').length).toBeGreaterThan(0)
   })
 
   it('opens the selected Gateway detail panel with reported runtime data', async () => {
