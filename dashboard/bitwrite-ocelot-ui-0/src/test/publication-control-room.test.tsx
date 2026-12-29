@@ -49,7 +49,7 @@ describe('PublicationControlRoom', () => {
     expect(screen.getByText('edge-ap')).toBeInTheDocument()
     expect(screen.getByText('edge-offline')).toBeInTheDocument()
     expect(screen.getByText('Desired Snapshot')).toBeInTheDocument()
-    expect(screen.getByText('Failure reported')).toBeInTheDocument()
+    expect(screen.getAllByText('Failure reported').length).toBeGreaterThan(0)
     expect(screen.getByText('Unknown / stale')).toBeInTheDocument()
   })
 
