@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { Activity, CheckCircle2, CircleAlert, CircleHelp, Clock3, Layers3, Minus, Plus, RadioTower, RefreshCw, Server, XCircle } from 'lucide-react'
+import { Activity, CheckCircle2, CircleHelp, Clock3, Layers3, Minus, Plus, RadioTower, RefreshCw, Server, XCircle } from 'lucide-react'
 import { getGateways, getGatewayRuntime, type GatewayRuntimeDetail } from '../../api/gateways'
 import { useEnvironment } from '../../app/environment-context'
 import type { Publication } from '../../api/publications'
@@ -84,5 +84,5 @@ export function PublicationTopology({ current }: { current: Publication | null }
         </> : <div className="publication-detail-placeholder"><div><RadioTower size={22}/></div><strong>Select a Gateway Node</strong><p>Choose a node in the topology to inspect its desired and reported versions, heartbeat, runtime status and additional information.</p><span>{nodes.length} Gateway Node(s) available</span></div>}
       </aside>
     </div>
-  </section>>
+  </section>
 }
