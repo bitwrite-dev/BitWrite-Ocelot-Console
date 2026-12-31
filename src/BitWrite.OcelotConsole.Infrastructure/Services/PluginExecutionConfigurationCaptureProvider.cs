@@ -35,6 +35,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
     private readonly IPluginActivationProfileRepository _activationProfileRepository;
     private readonly IConfigurationPluginCatalog _pluginCatalog;
     private readonly IPluginConfigurationSchemaProvider? _packageSchemas;
+    private readonly IPluginDefaultConfigurationRepository? _defaultConfigurations;
     private readonly IEnvironmentContext _environmentContext;
     private readonly IConfigurationRevisionStore _revisionStore;
 
@@ -46,7 +47,8 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         IConfigurationPluginCatalog pluginCatalog,
         IEnvironmentContext environmentContext,
         IConfigurationRevisionStore revisionStore,
-        IPluginConfigurationSchemaProvider? packageSchemas = null)
+        IPluginConfigurationSchemaProvider? packageSchemas = null,
+        IPluginDefaultConfigurationRepository? defaultConfigurations = null)
     {
         _routeRepository = routeRepository;
         _serviceRepository = serviceRepository;
@@ -54,6 +56,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         _activationProfileRepository = activationProfileRepository;
         _pluginCatalog = pluginCatalog;
         _packageSchemas = packageSchemas;
+        _defaultConfigurations = defaultConfigurations;
         _environmentContext = environmentContext;
         _revisionStore = revisionStore;
     }
@@ -121,34 +124,59 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                     group,
                     DomainPluginId.From(plugin.Id.Value),
                     activationProfile) == PluginActivation.Enabled;
-            var hasExactGatewayPackage = group == PluginGroup.Gateway &&
+            var hasExactPackage =
                 !string.IsNullOrWhiteSpace(metadata.PackageId) &&
                 !string.IsNullOrWhiteSpace(metadata.PackageDigest);
 
             // Disabled Gateway Plugins are not part of the Execution Plan and
             // must not make Snapshot creation depend on package availability.
-            // Registered package-backed Plugins never fall back to the local
-            // catalog, whether active or inactive.
-            var implementation = group == PluginGroup.Gateway &&
-                                 (hasExactGatewayPackage || !isGatewayEnabled)
+            // Package-backed Plugins always resolve schemas from their exact
+            // registered package; they never fall back to the local catalog.
+            var usePackageSchemas = hasExactPackage &&
+                (group == PluginGroup.ServiceRoute || isGatewayEnabled);
+            var implementation = usePackageSchemas || (group == PluginGroup.Gateway && !isGatewayEnabled)
                 ? null
                 : _pluginCatalog.Find(plugin.Id.Value);
-            ConfigurationSchema? gatewaySchema;
-            if (hasExactGatewayPackage && isGatewayEnabled)
+
+            ConfigurationSchema? gatewaySchema = null;
+            ConfigurationSchema? serviceSchema = null;
+            ConfigurationSchema? routeSchema = null;
+
+            if (usePackageSchemas)
             {
                 if (_packageSchemas is null)
                 {
                     throw new InvalidOperationException(
-                        $"The exact-package configuration schema provider is unavailable for active Gateway Plugin '{plugin.Id.Value}'.");
+                        $"The exact-package configuration schema provider is unavailable for registered Plugin '{plugin.Id.Value}'.");
                 }
 
-                gatewaySchema = await _packageSchemas.GetSchemaAsync(
-                    plugin.Id.Value,
-                    metadata.PackageId!,
-                    metadata.Version,
-                    metadata.PackageDigest!,
-                    ConfigurationScope.Gateway,
-                    cancellationToken);
+                if (group == PluginGroup.Gateway)
+                {
+                    gatewaySchema = await _packageSchemas.GetSchemaAsync(
+                        plugin.Id.Value,
+                        metadata.PackageId!,
+                        metadata.Version,
+                        metadata.PackageDigest!,
+                        ConfigurationScope.Gateway,
+                        cancellationToken);
+                }
+                else
+                {
+                    routeSchema = await _packageSchemas.GetSchemaAsync(
+                        plugin.Id.Value,
+                        metadata.PackageId!,
+                        metadata.Version,
+                        metadata.PackageDigest!,
+                        ConfigurationScope.Route,
+                        cancellationToken);
+                    serviceSchema = await _packageSchemas.GetSchemaAsync(
+                        plugin.Id.Value,
+                        metadata.PackageId!,
+                        metadata.Version,
+                        metadata.PackageDigest!,
+                        ConfigurationScope.Service,
+                        cancellationToken);
+                }
             }
             else if (group == PluginGroup.Gateway)
             {
@@ -158,7 +186,21 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             }
             else
             {
-                gatewaySchema = implementation?.GetSchema(ConfigurationScope.Gateway);
+                routeSchema = implementation?.GetSchema(ConfigurationScope.Route);
+                serviceSchema = implementation?.GetSchema(ConfigurationScope.Service);
+            }
+
+            string? pluginDefaultConfiguration = null;
+            if (group == PluginGroup.ServiceRoute && _defaultConfigurations is not null)
+            {
+                var storedDefault = await _defaultConfigurations.GetAsync(
+                    plugin.Id.Value,
+                    cancellationToken);
+                if (storedDefault is not null &&
+                    plugin.RegistrationIncarnation == storedDefault.RegistrationIncarnation)
+                {
+                    pluginDefaultConfiguration = storedDefault.Configuration;
+                }
             }
 
             captured.Add(new CapturedPlugin(
@@ -167,12 +209,13 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                 metadata.Version,
                 metadata.PackageDigest,
                 activationProfile.GetGatewayPluginConfiguration(plugin.Id),
-                group == PluginGroup.ServiceRoute ? implementation?.GetSchema(ConfigurationScope.Route) : null,
-                group == PluginGroup.ServiceRoute ? implementation?.GetSchema(ConfigurationScope.Service) : null,
+                routeSchema,
+                serviceSchema,
                 gatewaySchema,
                 metadata.Provides,
                 metadata.Requires,
-                metadata.Compatibility.SupportedOcelotVersions));
+                metadata.Compatibility.SupportedOcelotVersions,
+                pluginDefaultConfiguration));
         }
 
         return Array.AsReadOnly(captured.ToArray());
