@@ -25,6 +25,9 @@ public enum PluginConfigurationSource
 
     /// <summary>The Route-level binding.</summary>
     Route = 4,
+
+    /// <summary>The editable Plugin registration default.</summary>
+    PluginDefaultConfiguration = 5,
 }
 
 /// <summary>
@@ -46,10 +49,10 @@ public sealed record EffectivePluginConfiguration(
 /// </summary>
 /// <remarks>
 /// <para>
-/// Gateway Plugins resolve from Gateway settings only, then the schema default.
-/// ServiceRoute Plugins resolve Route → Service, then the schema default; a
-/// present Route configuration fully replaces the Service configuration and the
-/// legacy Plugin-wide configuration is not a ServiceRoute fallback.
+/// Gateway Plugins resolve from Gateway settings, then the schema default.
+/// ServiceRoute Plugins resolve Route → Service → editable Plugin default →
+/// package schema default. A present Route configuration fully replaces the
+/// Service configuration; configuration documents are never merged.
 /// </para>
 /// <para>
 /// Absence is <see langword="null"/> or whitespace. A present empty object
@@ -76,14 +79,21 @@ public static class PluginConfigurationResolver
         ConfigurationSchema? routeSchema,
         string? gatewayConfiguration = null,
         IReadOnlyList<PluginBinding>? serviceBindings = null,
-        IReadOnlyList<PluginBinding>? routeBindings = null)
+        IReadOnlyList<PluginBinding>? routeBindings = null,
+        string? pluginDefaultConfiguration = null)
     {
         ArgumentNullException.ThrowIfNull(pluginId);
 
         var diagnostics = new List<string>();
         var (source, json, selectedSchema) = group == PluginGroup.Gateway
             ? (PluginConfigurationSource.GatewaySettings, gatewayConfiguration, gatewaySchema)
-            : ResolveServiceRoute(pluginId, serviceSchema, routeSchema, serviceBindings, routeBindings);
+            : ResolveServiceRoute(
+                pluginId,
+                serviceSchema,
+                routeSchema,
+                serviceBindings,
+                routeBindings,
+                pluginDefaultConfiguration);
 
         if (selectedSchema is null)
         {
@@ -136,7 +146,8 @@ public static class PluginConfigurationResolver
             ConfigurationSchema? serviceSchema,
             ConfigurationSchema? routeSchema,
             IReadOnlyList<PluginBinding>? serviceBindings,
-            IReadOnlyList<PluginBinding>? routeBindings)
+            IReadOnlyList<PluginBinding>? routeBindings,
+            string? pluginDefaultConfiguration)
     {
         var route = Find(routeBindings, pluginId);
         if (!string.IsNullOrWhiteSpace(route?.Configuration))
@@ -148,6 +159,14 @@ public static class PluginConfigurationResolver
         if (!string.IsNullOrWhiteSpace(service?.Configuration))
         {
             return (PluginConfigurationSource.Service, service.Configuration, serviceSchema);
+        }
+
+        if (!string.IsNullOrWhiteSpace(pluginDefaultConfiguration))
+        {
+            return (
+                PluginConfigurationSource.PluginDefaultConfiguration,
+                pluginDefaultConfiguration,
+                serviceSchema);
         }
 
         return (PluginConfigurationSource.None, null, routeSchema ?? serviceSchema);

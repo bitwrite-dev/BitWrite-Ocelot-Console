@@ -255,7 +255,8 @@ public static class PluginExecutionPlanBuilder
             plugin.RouteSchema,
             gatewayConfiguration,
             serviceBindings,
-            routeBindings);
+            routeBindings,
+            plugin.PluginDefaultConfiguration);
 
         foreach (var code in effective.Diagnostics)
         {
@@ -341,6 +342,7 @@ public static class PluginExecutionPlanBuilder
             var validationScope = effective.Source switch
             {
                 PluginConfigurationSource.Service => ConfigurationScope.Service,
+                PluginConfigurationSource.PluginDefaultConfiguration => ConfigurationScope.Service,
                 PluginConfigurationSource.Route => ConfigurationScope.Route,
                 PluginConfigurationSource.GatewaySettings => ConfigurationScope.Gateway,
                 _ => group == PluginGroup.Gateway
