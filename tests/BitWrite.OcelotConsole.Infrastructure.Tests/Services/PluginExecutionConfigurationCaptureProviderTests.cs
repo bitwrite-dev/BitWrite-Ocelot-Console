@@ -415,6 +415,9 @@ public class PluginExecutionConfigurationCaptureProviderTests
             repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<Route>()));
         var serviceRepository = services ?? Mock.Of<IServiceRepository>(
             repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<Service>()));
+        var defaults = defaultConfigurations ?? Mock.Of<IPluginDefaultConfigurationRepository>(
+            repository => repository.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()) ==
+                Task.FromResult<PluginDefaultConfigurationRecord?>(null));
         return new PluginExecutionConfigurationCaptureProvider(
             routeRepository,
             serviceRepository,
@@ -426,7 +429,7 @@ public class PluginExecutionConfigurationCaptureProviderTests
                 catalog => catalog.Manifests == Array.Empty<BitWrite.OcelotConsole.Plugin.Abstractions.PluginManifest>()),
             environmentContext ?? new FixedEnvironmentContext(EnvironmentName.From("development")),
             revision,
-            packageSchemas,
-            defaultConfigurations);
+            defaults,
+            packageSchemas);
     }
 }
