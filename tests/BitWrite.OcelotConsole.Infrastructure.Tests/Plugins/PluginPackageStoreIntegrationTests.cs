@@ -193,6 +193,7 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
             localCatalog,
             new FixedEnvironmentContext(DomainEnvironmentName.From("Production")),
             revisionStore.Object,
+            Mock.Of<IPluginDefaultConfigurationRepository>(),
             _store);
 
         var capture = await captureProvider.CaptureAsync();
