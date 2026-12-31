@@ -166,7 +166,7 @@ public static class PluginConfigurationResolver
             return (
                 PluginConfigurationSource.PluginDefaultConfiguration,
                 pluginDefaultConfiguration,
-                serviceSchema ?? routeSchema);
+                serviceSchema);
         }
 
         return (PluginConfigurationSource.None, null, routeSchema ?? serviceSchema);
