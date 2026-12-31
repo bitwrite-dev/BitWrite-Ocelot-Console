@@ -1,6 +1,8 @@
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
 using BitWrite.OcelotConsole.Domain.Aggregates.Plugin;
+using BitWrite.OcelotConsole.Domain.Aggregates.Route;
+using BitWrite.OcelotConsole.Domain.Aggregates.Service;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
 using DomainPluginId = BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId;
@@ -78,6 +80,8 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             var capturedPlugins = await BuildCapturedPluginsAsync(
                 installedPlugins,
                 activationProfile,
+                routes,
+                services,
                 cancellationToken);
 
             var r1 = await _revisionStore.GetCurrentAsync(cancellationToken);
@@ -111,6 +115,8 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
     private async Task<IReadOnlyList<CapturedPlugin>> BuildCapturedPluginsAsync(
         IEnumerable<Domain.Aggregates.Plugin.Plugin> registered,
         PluginActivationProfile activationProfile,
+        IReadOnlyList<Route> routes,
+        IReadOnlyList<Service> services,
         CancellationToken cancellationToken)
     {
         var captured = new List<CapturedPlugin>();
@@ -131,14 +137,31 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             var hasExactPackage =
                 !string.IsNullOrWhiteSpace(metadata.PackageId) &&
                 !string.IsNullOrWhiteSpace(metadata.PackageDigest);
+            var isServiceRouteEnabled = group == PluginGroup.ServiceRoute &&
+                routes.Any(route =>
+                {
+                    var serviceBindings = services.FirstOrDefault(service =>
+                        string.Equals(
+                            service.Id.Value.ToString(),
+                            route.ServiceId.Value.ToString(),
+                            StringComparison.Ordinal))?.PluginBindings;
+                    return PluginActivationResolver.Resolve(
+                        group,
+                        DomainPluginId.From(plugin.Id.Value),
+                        activationProfile,
+                        serviceBindings,
+                        route.PluginBindings) == PluginActivation.Enabled;
+                });
 
-            // Disabled Gateway Plugins are not part of the Execution Plan and
-            // must not make Snapshot creation depend on package availability.
-            // Package-backed Plugins always resolve schemas from their exact
-            // registered package; they never fall back to the local catalog.
+            // Inactive Plugins are not part of the Execution Plan and must not
+            // make Snapshot creation depend on package/schema availability.
+            // Active package-backed Plugins resolve schemas from their exact
+            // registered package and never fall back to the local catalog.
             var usePackageSchemas = hasExactPackage &&
-                (group == PluginGroup.ServiceRoute || isGatewayEnabled);
-            var implementation = usePackageSchemas || (group == PluginGroup.Gateway && !isGatewayEnabled)
+                (group == PluginGroup.Gateway ? isGatewayEnabled : isServiceRouteEnabled);
+            var implementation = usePackageSchemas ||
+                                 (hasExactPackage && !isGatewayEnabled && group == PluginGroup.Gateway) ||
+                                 (hasExactPackage && !isServiceRouteEnabled && group == PluginGroup.ServiceRoute)
                 ? null
                 : _pluginCatalog.Find(plugin.Id.Value);
 
@@ -195,7 +218,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             }
 
             string? pluginDefaultConfiguration = null;
-            if (group == PluginGroup.ServiceRoute)
+            if (isServiceRouteEnabled)
             {
                 var storedDefault = await _defaultConfigurations.GetAsync(
                     plugin.Id.Value,
