@@ -312,7 +312,12 @@ public class PluginExecutionConfigurationCaptureProviderTests
             PackageDigest = packageDigest,
             Group = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute,
         };
-        var registered = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin.Register(pluginId, metadata);
+        var registered = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin.Reconstitute(
+            pluginId,
+            metadata,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow,
+            registrationIncarnation: 7);
         var plugins = new Mock<IPluginRepository>();
         plugins.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([registered]);
