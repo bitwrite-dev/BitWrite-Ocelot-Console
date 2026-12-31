@@ -293,6 +293,114 @@ public class PluginExecutionConfigurationCaptureProviderTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task Capture_UsesExactServiceRoutePackageSchemasAndRegistrationDefaultInTheExecutionPlan()
+    {
+        const string pluginIdValue = "plugin-response-modifier";
+        const string packageId = "BitWrite.OcelotConsole.Plugin.ResponseModifier";
+        const string packageDigest = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        const string defaultConfiguration = """{"statusCode":202,"headers":{"X-Processed":"true"}}""";
+
+        var revision = new Mock<IConfigurationRevisionStore>();
+        revision.Setup(store => store.GetCurrentAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfigurationRevision.From(12));
+
+        var pluginId = DomainPluginId.From(pluginIdValue);
+        var metadata = TestPluginRegistration.Metadata(pluginIdValue) with
+        {
+            PackageId = packageId,
+            PackageDigest = packageDigest,
+            Group = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.PluginRegistrationGroup.ServiceRoute,
+        };
+        var registered = BitWrite.OcelotConsole.Domain.Aggregates.Plugin.Plugin.Register(pluginId, metadata);
+        var plugins = new Mock<IPluginRepository>();
+        plugins.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([registered]);
+
+        var route = Route.Create(
+            HttpMethod.Get,
+            UpstreamPath.From("/api/orders"),
+            ServiceId.New(),
+            [DownstreamTarget.Create("http", "localhost", 5001)],
+            "orders-route",
+            pluginBindings: [new PluginBinding(pluginId, Required: true, Activation: PluginActivation.Enabled)]);
+        var routes = new Mock<IRouteRepository>();
+        routes.Setup(repository => repository.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([route]);
+
+        var profile = PluginActivationProfile.Create();
+        profile.SetServiceRoutePluginOrder([pluginId]);
+
+        var routeSchema = new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Route,
+            SchemaVersion = "1.0",
+            JsonSchema = """{"type":"object"}""",
+            ConfigurationRequirement = ConfigurationRequirement.Optional,
+        };
+        var serviceSchema = new ConfigurationSchema
+        {
+            Scope = ConfigurationScope.Service,
+            SchemaVersion = "1.0",
+            JsonSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "statusCode": { "type": "integer", "minimum": 200, "maximum": 599 },
+                    "headers": { "type": "object" }
+                  },
+                  "required": ["statusCode"],
+                  "additionalProperties": false
+                }
+                """,
+            ConfigurationRequirement = ConfigurationRequirement.Required,
+        };
+        var packageSchemas = new Mock<IPluginConfigurationSchemaProvider>();
+        packageSchemas.Setup(provider => provider.GetSchemaAsync(
+                pluginIdValue, packageId, "1.0.0", packageDigest,
+                ConfigurationScope.Route, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(routeSchema);
+        packageSchemas.Setup(provider => provider.GetSchemaAsync(
+                pluginIdValue, packageId, "1.0.0", packageDigest,
+                ConfigurationScope.Service, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(serviceSchema);
+
+        var defaults = new Mock<IPluginDefaultConfigurationRepository>();
+        defaults.Setup(repository => repository.GetAsync(pluginIdValue, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PluginDefaultConfigurationRecord(
+                1,
+                registered.RegistrationIncarnation!.Value,
+                1,
+                defaultConfiguration));
+
+        var capture = await CreateProvider(
+                revision.Object,
+                routes: routes.Object,
+                activationProfile: profile,
+                pluginRepository: plugins.Object,
+                packageSchemas: packageSchemas.Object,
+                defaultConfigurations: defaults.Object)
+            .CaptureAsync();
+
+        var capturedPlugin = capture.Plugins.Should().ContainSingle().Subject;
+        capturedPlugin.RouteSchema.Should().BeSameAs(routeSchema);
+        capturedPlugin.ServiceSchema.Should().BeSameAs(serviceSchema);
+        capturedPlugin.PluginDefaultConfiguration.Should().Be(defaultConfiguration);
+
+        var build = PluginExecutionPlanBuilder.Build(capture);
+        build.IsValid.Should().BeTrue(
+            string.Join("; ", build.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        build.Plan!.ServiceRoutePlans["orders-route"].Plugins.Should().ContainSingle()
+            .Which.Configuration.Json.Should().Be(defaultConfiguration);
+
+        packageSchemas.Verify(provider => provider.GetSchemaAsync(
+            pluginIdValue, packageId, "1.0.0", packageDigest,
+            ConfigurationScope.Route, It.IsAny<CancellationToken>()), Times.Once);
+        packageSchemas.Verify(provider => provider.GetSchemaAsync(
+            pluginIdValue, packageId, "1.0.0", packageDigest,
+            ConfigurationScope.Service, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static PluginExecutionConfigurationCaptureProvider CreateProvider(
         IConfigurationRevisionStore revision,
         IRouteRepository? routes = null,
@@ -300,7 +408,8 @@ public class PluginExecutionConfigurationCaptureProviderTests
         PluginActivationProfile? activationProfile = null,
         IPluginRepository? pluginRepository = null,
         IEnvironmentContext? environmentContext = null,
-        IPluginConfigurationSchemaProvider? packageSchemas = null)
+        IPluginConfigurationSchemaProvider? packageSchemas = null,
+        IPluginDefaultConfigurationRepository? defaultConfigurations = null)
     {
         var routeRepository = routes ?? Mock.Of<IRouteRepository>(
             repository => repository.GetAllAsync(It.IsAny<CancellationToken>()) == Task.FromResult(new List<Route>()));
@@ -317,6 +426,7 @@ public class PluginExecutionConfigurationCaptureProviderTests
                 catalog => catalog.Manifests == Array.Empty<BitWrite.OcelotConsole.Plugin.Abstractions.PluginManifest>()),
             environmentContext ?? new FixedEnvironmentContext(EnvironmentName.From("development")),
             revision,
-            packageSchemas);
+            packageSchemas,
+            defaultConfigurations);
     }
 }
