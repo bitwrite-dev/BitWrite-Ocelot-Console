@@ -84,6 +84,43 @@ public class PluginConfigurationResolverTests
     }
 
     [Fact]
+    public void Resolve_UsesEditablePluginDefaultAfterRouteAndServiceBindings()
+    {
+        const string pluginDefault = """{"statusCode":202}""";
+
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute,
+            Plugin,
+            gatewaySchema: null,
+            serviceSchema: Schema() with { Scope = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope.Service },
+            routeSchema: Schema(),
+            pluginDefaultConfiguration: pluginDefault);
+
+        result.Source.Should().Be(PluginConfigurationSource.PluginDefaultConfiguration);
+        result.Json.Should().Be(pluginDefault);
+        result.Schema!.Scope.Should().Be(BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope.Service);
+    }
+
+    [Fact]
+    public void Resolve_RouteConfigurationOverridesEditablePluginDefault()
+    {
+        const string pluginDefault = """{"statusCode":202}""";
+        const string routeConfiguration = """{"statusCode":204}""";
+
+        var result = PluginConfigurationResolver.Resolve(
+            PluginGroup.ServiceRoute,
+            Plugin,
+            gatewaySchema: null,
+            serviceSchema: Schema() with { Scope = BitWrite.OcelotConsole.Plugin.Abstractions.ConfigurationScope.Service },
+            routeSchema: Schema(),
+            routeBindings: [new PluginBinding(Plugin, Configuration: routeConfiguration)],
+            pluginDefaultConfiguration: pluginDefault);
+
+        result.Source.Should().Be(PluginConfigurationSource.Route);
+        result.Json.Should().Be(routeConfiguration);
+    }
+
+    [Fact]
     public void Resolve_NoConfigurationAndNoDefaultIsNone()
     {
         var schema = Schema() with { DefaultConfiguration = null };
