@@ -35,7 +35,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
     private readonly IPluginActivationProfileRepository _activationProfileRepository;
     private readonly IConfigurationPluginCatalog _pluginCatalog;
     private readonly IPluginConfigurationSchemaProvider? _packageSchemas;
-    private readonly IPluginDefaultConfigurationRepository? _defaultConfigurations;
+    private readonly IPluginDefaultConfigurationRepository _defaultConfigurations;
     private readonly IEnvironmentContext _environmentContext;
     private readonly IConfigurationRevisionStore _revisionStore;
 
@@ -47,8 +47,8 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         IConfigurationPluginCatalog pluginCatalog,
         IEnvironmentContext environmentContext,
         IConfigurationRevisionStore revisionStore,
-        IPluginConfigurationSchemaProvider? packageSchemas = null,
-        IPluginDefaultConfigurationRepository? defaultConfigurations = null)
+        IPluginDefaultConfigurationRepository defaultConfigurations,
+        IPluginConfigurationSchemaProvider? packageSchemas = null)
     {
         _routeRepository = routeRepository;
         _serviceRepository = serviceRepository;
@@ -56,7 +56,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
         _activationProfileRepository = activationProfileRepository;
         _pluginCatalog = pluginCatalog;
         _packageSchemas = packageSchemas;
-        _defaultConfigurations = defaultConfigurations;
+        _defaultConfigurations = defaultConfigurations ?? throw new ArgumentNullException(nameof(defaultConfigurations));
         _environmentContext = environmentContext;
         _revisionStore = revisionStore;
     }
@@ -75,6 +75,10 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             var services = await _serviceRepository.GetAllAsync(cancellationToken);
             var installedPlugins = await _pluginRepository.GetAllAsync(cancellationToken);
             var activationProfile = await _activationProfileRepository.GetAsync(cancellationToken);
+            var capturedPlugins = await BuildCapturedPluginsAsync(
+                installedPlugins,
+                activationProfile,
+                cancellationToken);
 
             var r1 = await _revisionStore.GetCurrentAsync(cancellationToken);
 
@@ -96,7 +100,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
                             service.Id.Value.ToString(),
                             Array.AsReadOnly(service.PluginBindings.ToArray())))
                         .ToArray()),
-                    Plugins = await BuildCapturedPluginsAsync(installedPlugins, activationProfile, cancellationToken),
+                    Plugins = capturedPlugins,
                 };
             }
         }
@@ -191,7 +195,7 @@ public sealed class PluginExecutionConfigurationCaptureProvider :
             }
 
             string? pluginDefaultConfiguration = null;
-            if (group == PluginGroup.ServiceRoute && _defaultConfigurations is not null)
+            if (group == PluginGroup.ServiceRoute)
             {
                 var storedDefault = await _defaultConfigurations.GetAsync(
                     plugin.Id.Value,
