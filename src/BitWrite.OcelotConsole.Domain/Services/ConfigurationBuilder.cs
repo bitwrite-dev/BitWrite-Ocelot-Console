@@ -482,10 +482,10 @@ public class OcelotLoadBalancerOptions
 }
 
 /// <summary>
-/// Ocelot 18 route-level authorization, which is a flat set of claim requirements.
+/// Ocelot 20 route-level authorization, which is a flat set of claim requirements.
 /// </summary>
 /// <remarks>
-/// This is the whole of authorization in 18. There is no policy concept at route
+/// This is the native route-level authorization shape in Ocelot 20. There is no policy concept at route
 /// level and no scope, so \`AuthorizationOptions.Policies\` and \`.Scopes\` have
 /// nowhere to go — see the emission guard.
 /// </remarks>
