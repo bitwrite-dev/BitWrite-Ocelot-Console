@@ -279,7 +279,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
                 <small>Select one or more methods. The current API still accepts a single method, so saving is temporarily limited to one selection.</small>
               </div>
               <label className="service-field route-editor-span-2"><span>Upstream path <i>Required</i></span><input required maxLength={500} value={form.upstreamPath} onChange={event => set('upstreamPath', event.target.value)} placeholder="/api/orders/{id}" /><small>Path exposed by the Gateway to incoming clients.</small></label>
-              <label className="service-field"><span>Host restriction</span><input maxLength={200} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /><small>Leave empty to match any host.</small></label>
+              <label className="service-field"><span>Incoming host match <i>Optional</i></span><input maxLength={200} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /><small>Matches the incoming HTTP Host header. Only requests for this host use the route; leave empty to accept any host.</small></label>
               <label className="service-field"><span>Priority</span><input type="number" min={0} max={1000} value={form.priority} onChange={event => set('priority', Number(event.target.value))} /></label>
               <label className="route-editor-toggle route-editor-span-2"><input type="checkbox" checked={form.routeIsCaseSensitive} onChange={event => set('routeIsCaseSensitive', event.target.checked)} /><span><b>Case-sensitive path matching</b><small>Distinguish uppercase and lowercase characters in the upstream path.</small></span></label>
             </div>
@@ -295,7 +295,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
                 setTargets(selected ? targetsFromServiceEndpoints(selected.downstreamTargets) : [])
               }}><option value="">Select a Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
             </div>
-            <div className="route-editor-target-head"><div><h3>Downstream targets</h3><p>Active endpoints are copied from the selected Service. This Route keeps its own target list; later Service edits do not silently change existing Routes.</p></div><button className="service-button service-button--secondary service-button--small" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={14}/> Add target</button></div>
+            <div className="route-editor-target-head"><div><h3>Downstream targets</h3><p>Active endpoints are copied from the selected Service. This Route keeps its own target list; later Service edits do not silently change existing Routes.</p></div><button className="route-editor-add-target" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={15} aria-hidden="true" /><span>Add target</span></button></div>
             {targets.length === 0 && <p className="route-editor-empty-targets">The selected Service has no active endpoints. Add an active endpoint to the Service or add a Route-specific target.</p>}
             <div className="route-editor-targets">
               {targets.map((target, index) => <div className="route-editor-target" key={index}>
