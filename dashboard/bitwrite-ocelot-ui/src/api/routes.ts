@@ -149,7 +149,7 @@ export function createRoute(request: RouteWriteRequest) {
 export function updateRoute(id: string, request: RouteWriteRequest) {
   // The replacement endpoint requires the Route key just like the create endpoint.
   // Keep it in the PUT body; omitting it makes the domain reject the update.
-  return apiRequest<RouteRecord>(`/api/v1/routes/${encodeURIComponent(id)}`, { method: 'PUT', environmentScoped: true, body: JSON.stringify(request) })
+  return apiRequest<RouteRecord>(`/api/v1/routes/${encodeURIComponent(id)}`, { method: 'PUT', environmentScoped: true, body: JSON.stringify(toRouteWireRequest(request)) })
 }
 
 export function setRouteEnabled(id: string, enabled: boolean) {
