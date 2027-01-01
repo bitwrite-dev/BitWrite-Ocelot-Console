@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BitWrite.OcelotConsole.Application.Interfaces;
 using BitWrite.OcelotConsole.Application.UseCases.Plugin;
+using BitWrite.OcelotConsole.Plugin.Abstractions;
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -14,12 +15,7 @@ public class PluginCatalogUseCasesTests
     public void CatalogContractDoesNotExposeAssemblyPaths()
     {
         var json = JsonSerializer.Serialize(
-            new PluginCatalogEntryResponse(
-                "plugin-a",
-                null,
-                "Available",
-                false,
-                []),
+            new PluginCatalogEntryResponse("plugin-a", null, "Available", false, []),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
         json.Should().Contain("pluginId");
@@ -28,21 +24,15 @@ public class PluginCatalogUseCasesTests
     }
 
     [Fact]
-    public async Task CatalogDiscoveryDoesNotMutateRegistrationState()
+    public async Task CatalogListsImportedPackageManifestsWithoutMutatingRegistrations()
     {
-        var fake = new FakePlugin();
-        fake.Manifest.Id = "Com.Example_Plugin";
-        var catalog = new Mock<IConfigurationPluginCatalog>();
-        catalog.SetupGet(value => value.Discovery)
-            .Returns(new PluginDiscoveryResult(
-            [
-                new PluginDiscoveryEntry(
-                    fake.Manifest,
-                    "plugin.dll",
-                    PluginDiscoveryState.Available,
-                    []),
-            ],
-            []));
+        var manifest = new PluginManifest
+        {
+            Id = "Com.Example_Plugin",
+            Name = "Example Plugin",
+            Version = "1.0.0",
+            Publisher = "Example"
+        };
         var registrations = new Mock<IPluginRepository>();
         registrations.Setup(repository => repository.GetAsync(
                 It.IsAny<BitWrite.OcelotConsole.Domain.ValueObjects.Identity.PluginId>(),
@@ -50,13 +40,14 @@ public class PluginCatalogUseCasesTests
             .ReturnsAsync((DomainPlugin?)null);
         var manifests = new Mock<IPluginManifestCatalog>();
         manifests.Setup(source => source.ListAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([fake.Manifest]);
-        var handler = new GetPluginCatalogQueryHandler(catalog.Object, manifests.Object, registrations.Object);
+            .ReturnsAsync([manifest]);
+        var handler = new GetPluginCatalogQueryHandler(manifests.Object, registrations.Object);
 
         var result = await handler.HandleAsync(new PluginCatalogQuery());
 
         result.Plugins.Should().ContainSingle();
         result.Plugins[0].PluginId.Should().Be("Com.Example_Plugin");
+        result.Plugins[0].DiscoveryState.Should().Be("Available");
         result.Plugins[0].Registered.Should().BeFalse();
         registrations.Verify(repository => repository.AddAsync(
             It.IsAny<DomainPlugin>(),
