@@ -358,7 +358,7 @@ public static class RouteRequestMapper
         try
         {
             return AuthenticationOptions.Create(
-                "Bearer",
+                request.AuthenticationProviderKey,
                 null,
                 new Dictionary<string, string>
                 {
