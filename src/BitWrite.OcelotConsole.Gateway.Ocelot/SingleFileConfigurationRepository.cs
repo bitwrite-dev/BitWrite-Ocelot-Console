@@ -18,13 +18,15 @@ public sealed class SingleFileConfigurationRepository : IFileConfigurationReposi
 {
     private static readonly object FileLock = new();
     private readonly IOcelotConfigurationChangeTokenSource _changeTokenSource;
-    private readonly string _filePath = Path.Combine(AppContext.BaseDirectory, "ocelot.json");
+    private readonly string _filePath;
 
     public SingleFileConfigurationRepository(
-        IOcelotConfigurationChangeTokenSource changeTokenSource)
+        IOcelotConfigurationChangeTokenSource changeTokenSource,
+        string? directory = null)
     {
         ArgumentNullException.ThrowIfNull(changeTokenSource);
         _changeTokenSource = changeTokenSource;
+        _filePath = Path.Combine(directory ?? AppContext.BaseDirectory, "ocelot.json");
     }
 
     public Task<Response<FileConfiguration>> Get()
