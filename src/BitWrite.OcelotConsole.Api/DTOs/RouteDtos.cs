@@ -171,6 +171,7 @@ public record DownstreamTargetRequest(
 );
 
 public record AuthenticationOptionsRequest(
+    [Required][MaxLength(100)] string AuthenticationProviderKey,
     List<string>? AllowedScopes
 );
 
@@ -279,6 +280,7 @@ public record DownstreamTargetResponse(
 );
 
 public record AuthenticationOptionsResponse(
+    string? Scheme,
     List<string> AllowedScopes
 );
 
