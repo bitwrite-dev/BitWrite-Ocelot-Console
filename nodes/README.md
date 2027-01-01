@@ -46,9 +46,36 @@ default in a real deployment.
 ### Native JWT Bearer authentication
 
 Every Gateway Node registers Ocelot's native `Bearer` scheme when the following
-settings are supplied. They must match the values used by the JWT issuer for tokens consumed by
-protected Routes. When those Routes consume tokens issued by the Control Plane
-API, use that API's `Security` values:
+settings are available to that Node process. They must exactly match the values
+used by the JWT issuer for tokens consumed by protected Routes.
+
+The API and all three Gateway Node projects share this .NET User Secrets identifier:
+
+```text
+bitwrite-ocelot-console-shared-development
+```
+
+In `Development`, the default .NET hosts load User Secrets automatically. Because
+the API and all three Nodes use the same identifier, the values are stored once and
+are visible to all four processes; they do not need to be repeated in the three
+`launchSettings.json` files.
+
+From the repository root, initialize or refresh the shared local-development
+secrets with:
+
+```bash
+bash scripts/configure-local-jwt-user-secrets.sh
+```
+
+The script reads the current issuer settings from
+`src/BitWrite.OcelotConsole.Api/appsettings.Development.json` and writes
+`Security:SigningKey`, `Security:Issuer`, and `Security:Audience` to the shared
+User Secrets store. It does not print the signing key. Run it once on each
+development workstation after checking out the branch. Restart the API and Gateway
+processes after running it so they load the updated settings.
+
+For deployments, provision these values through the deployment's secret provider
+or environment variables on every Gateway Node:
 
 | Setting | Environment variable | Requirement |
 | --- | --- | --- |
@@ -56,9 +83,8 @@ API, use that API's `Security` values:
 | `Security:Issuer` | `Security__Issuer` | Must exactly match the token issuer. |
 | `Security:Audience` | `Security__Audience` | Must exactly match the token audience. |
 
-Supply the signing key through a deployment secret or environment variable;
-do not commit production keys to appsettings or pass them on a command line.
-If the key is absent, the Gateway does not register a placeholder `Bearer`
+Do not commit production signing keys to appsettings or pass them on a command
+line. If the key is absent, the Gateway does not register a placeholder `Bearer`
 scheme. A Snapshot containing a Route that references `Bearer` is therefore
 rejected by Ocelot candidate validation before the Request Gate is drained.
 

@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Shared only by the API token issuer and the three local Gateway hosts. -->
+    <UserSecretsId>bitwrite-ocelot-console-shared-development</UserSecretsId>
     <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
   </PropertyGroup>
 
