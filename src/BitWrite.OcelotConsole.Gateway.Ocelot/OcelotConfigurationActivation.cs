@@ -113,7 +113,16 @@ public sealed class OcelotConfigurationActivation : IOcelotConfigurationActivati
         var expectedConfiguration = await _creator.Create(expected).ConfigureAwait(false);
         if (expectedConfiguration.IsError || expectedConfiguration.Data is null)
         {
-            return false;
+            var diagnostics = expectedConfiguration.Errors
+                .Select(error => error.Message)
+                .Where(message => !string.IsNullOrWhiteSpace(message))
+                .ToArray();
+            var reason = diagnostics.Length > 0
+                ? string.Join("; ", diagnostics)
+                : "Ocelot did not produce an internal configuration.";
+
+            throw new InvalidOperationException(
+                $"Ocelot rejected the candidate configuration during activation acknowledgement: {reason}");
         }
 
         var expectedSignature = Signature(expectedConfiguration.Data);
