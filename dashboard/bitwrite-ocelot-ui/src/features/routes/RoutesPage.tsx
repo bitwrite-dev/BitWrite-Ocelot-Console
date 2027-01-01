@@ -151,6 +151,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     return toCreateRequest({
       ...form,
       loadBalancerOptions: resolveLoadBalancerOptions(form.loadBalancerOptions, targets.length),
+      authorizationOptions: form.authorizationOptions ? { ...form.authorizationOptions, requirements: Object.fromEntries(Object.entries(form.authorizationOptions.requirements).filter(([key]) => key.trim() && !key.startsWith('__draft_claim_'))) } : null,
     }, selectedMethods[0], targets)
   }
 
@@ -204,8 +205,8 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
         AllowedScopes: form.authenticationOptions.allowedScopes,
       },
     } : {}),
-    ...(form.authorizationOptions && Object.keys(form.authorizationOptions.requirements).length > 0
-      ? { RouteClaimsRequirement: form.authorizationOptions.requirements }
+    ...(form.authorizationOptions && Object.keys(form.authorizationOptions.requirements).some(key => key.trim() && !key.startsWith('__draft_claim_'))
+      ? { RouteClaimsRequirement: Object.fromEntries(Object.entries(form.authorizationOptions.requirements).filter(([key]) => key.trim() && !key.startsWith('__draft_claim_'))) }
       : {}),
     ...(form.rateLimitOptions ? {
       RateLimitOptions: {
@@ -374,7 +375,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
                 <label className="service-field"><span>Allowed scopes</span><input value={form.authenticationOptions.allowedScopes.join(', ')} onChange={event=>set('authenticationOptions',{...form.authenticationOptions!,allowedScopes:event.target.value.split(',').map(value=>value.trim()).filter(Boolean)})} placeholder="orders.read, profile"/><small>Optional. The authenticated token must contain at least one of these scope values.</small></label>
               </>}
               <div className="route-editor-span-2 route-editor-claims">
-                <div className="route-editor-claims-heading"><div><b>Route claims requirements</b><small>Ocelot checks these claims after authentication. Every listed claim type and value must match; a failed check returns 403.</small></div><button className="route-editor-add-target" type="button" onClick={()=>set('authorizationOptions',{policies:[],scopes:[],requirements:{...(form.authorizationOptions?.requirements ?? {}), '': ''}})}><Plus size={15}/><span>Add claim</span></button></div>
+                <div className="route-editor-claims-heading"><div><b>Route claims requirements</b><small>Ocelot checks these claims after authentication. Every listed claim type and value must match; a failed check returns 403.</small></div><button className="route-editor-add-target" type="button" onClick={()=>{const existing=form.authorizationOptions?.requirements ?? {};let index=Object.keys(existing).length+1;while(existing[`__draft_claim_${index}`]!==undefined)index++;set('authorizationOptions',{policies:[],scopes:[],requirements:{...existing,[`__draft_claim_${index}`]:''}})}}><Plus size={15}/><span>Add claim</span></button></div>
                 {Object.entries(form.authorizationOptions?.requirements ?? {}).map(([claimType,claimValue],index)=><div className="route-editor-claim-row" key={index}>
                   <label className="service-field"><span>Claim type</span><input value={claimType} placeholder="role" onChange={event=>{const entries=Object.entries(form.authorizationOptions?.requirements ?? {});entries[index]=[event.target.value,entries[index][1]];set('authorizationOptions',{policies:[],scopes:[],requirements:Object.fromEntries(entries)})}}/></label>
                   <label className="service-field"><span>Expected value</span><input value={claimValue} placeholder="administrator" onChange={event=>{const entries=Object.entries(form.authorizationOptions?.requirements ?? {});entries[index]=[entries[index][0],event.target.value];set('authorizationOptions',{policies:[],scopes:[],requirements:Object.fromEntries(entries)})}}/></label>
