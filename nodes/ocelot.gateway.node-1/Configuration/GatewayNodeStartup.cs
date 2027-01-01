@@ -29,6 +29,9 @@ public static class GatewayNodeStartup
         var published = PublishedEnvironment.FromConfiguration(context.Configuration);
         services.AddSingleton(published);
 
+        // Standard JWT is a native Gateway/Ocelot feature; no Runtime Plugin is required.
+        services.AddNativeJwtBearerAuthentication(context.Configuration);
+
         var gateOptions = RequestGateOptions.FromConfiguration(context.Configuration);
         services.AddSingleton(gateOptions);
         services.AddSingleton(gateOptions.Gate);
