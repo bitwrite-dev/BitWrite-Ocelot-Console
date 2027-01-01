@@ -15,8 +15,6 @@ using StackExchange.Redis;
 // The environment this node serves is a setting: the file Ocelot reads and the
 // key the published snapshot is read from both follow from it, and a fleet of
 // nodes differs by that setting rather than by a fork of this file.
-string _contentRoot = AppContext.BaseDirectory;
-
 Task? runtimePipelineTask = null;
 
 var host = Host.CreateDefaultBuilder(args)
@@ -27,9 +25,12 @@ var host = Host.CreateDefaultBuilder(args)
             var applicationConfiguration = config.Build();
             var published = PublishedEnvironment.FromConfiguration(applicationConfiguration);
 
-            // The content root the host resolved, captured so the file registration below
-            // reads the same directory Ocelot will.
-            var contentRoot = context.HostingEnvironment.ContentRootPath;
+            // Ocelot 20's DiskFileConfigurationRepository resolves its file from
+            // AppContext.BaseDirectory. Startup seeding and AddOcelot must use that
+            // exact directory; the host content root can be the project directory
+            // when launched from source and would make the subscriber write a file
+            // that Ocelot never polls.
+            var contentRoot = AppContext.BaseDirectory;
 
             // Ocelot resolves its configuration file from the content root, so this has to
             // be set before the callback below reads it — and it is itself a configuration
