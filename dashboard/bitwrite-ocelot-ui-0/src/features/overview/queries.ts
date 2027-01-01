@@ -70,39 +70,82 @@ export function useSnapshotHistory(limit = 20) {
   })
 }
 
-/** Number of draft changes not yet captured in a snapshot, by type. */
+/** Number of draft items in each section that have not been captured by a snapshot. */
 export function usePendingDraftsByType() {
   const api = useApi()
   const SOURCE_PAGE_SIZE = 100
 
   const routes = useQuery({
     queryKey: ['overview', 'routes-draft-count'],
-    queryFn: ({ signal }) =>
-      api.resources.routes.list({ page: 1, pageSize: SOURCE_PAGE_SIZE, signal }),
+    queryFn: async ({ signal }) => {
+      const collected: Awaited<ReturnType<typeof api.resources.routes.list>>['routes'] = []
+      let totalCount = 0
+
+      for (let page = 1; ; page += 1) {
+        const response = await api.resources.routes.list({
+          page,
+          pageSize: SOURCE_PAGE_SIZE,
+          signal,
+        })
+        collected.push(...response.routes)
+        totalCount = response.totalCount
+
+        if (collected.length >= totalCount) return collected
+        if (response.routes.length === 0) {
+          throw new Error('Route pagination ended before all items could be read.')
+        }
+      }
+    },
   })
   const services = useQuery({
     queryKey: ['overview', 'services-draft-count'],
-    queryFn: ({ signal }) =>
-      api.resources.services.list({ page: 1, pageSize: SOURCE_PAGE_SIZE, signal }),
+    queryFn: async ({ signal }) => {
+      const collected: Awaited<ReturnType<typeof api.resources.services.list>>['services'] = []
+      let totalCount = 0
+
+      for (let page = 1; ; page += 1) {
+        const response = await api.resources.services.list({
+          page,
+          pageSize: SOURCE_PAGE_SIZE,
+          signal,
+        })
+        collected.push(...response.services)
+        totalCount = response.totalCount
+
+        if (collected.length >= totalCount) return collected
+        if (response.services.length === 0) {
+          throw new Error('Service pagination ended before all items could be read.')
+        }
+      }
+    },
   })
   const globalConfig = useQuery({
     queryKey: ['overview', 'global-config-draft-count'],
     queryFn: ({ signal }) => api.resources.globalConfiguration.get({ signal }),
   })
 
-  const allRead =
-    routes.data !== undefined &&
-    services.data !== undefined &&
-    routes.data.routes.length >= routes.data.totalCount &&
-    services.data.services.length >= services.data.totalCount
+  // Do not show partial counts: a missing or failed source must not look like
+  // a zero-draft result. This also waits for Global Configuration, which was
+  // previously omitted from the readiness check.
+  if (
+    routes.isPending ||
+    services.isPending ||
+    globalConfig.isPending ||
+    routes.isError ||
+    services.isError ||
+    globalConfig.isError ||
+    routes.data === undefined ||
+    services.data === undefined ||
+    globalConfig.data === undefined
+  ) {
+    return null
+  }
 
-  if (!allRead) return null
-
-  const routeDrafts = routes.data.routes.filter((r) => r.isDraft).length
-  const serviceDrafts = services.data.services.filter((s) => s.isDraft).length
-  const configDraft = globalConfig.data && globalConfig.data.isDraft ? 1 : 0
-
-  return { routes: routeDrafts, services: serviceDrafts, globalConfig: configDraft }
+  return {
+    routes: routes.data.filter((route) => route.isDraft).length,
+    services: services.data.filter((service) => service.isDraft).length,
+    globalConfig: globalConfig.data.isDraft ? 1 : 0,
+  }
 }
 
 /** Total number of draft changes not yet captured in a snapshot. */
