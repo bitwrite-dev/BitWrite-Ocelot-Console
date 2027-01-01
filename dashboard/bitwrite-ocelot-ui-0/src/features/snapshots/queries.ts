@@ -160,6 +160,12 @@ export function useSnapshotMutations() {
         Promise.all([
           queryClient.invalidateQueries({ queryKey: ['snapshots'] }),
           queryClient.invalidateQueries({ queryKey: ['overview'] }),
+          // A Snapshot captures the whole environment, not only the snapshot list.
+          // Refresh the editors and their derived draft state after capture.
+          queryClient.invalidateQueries({ queryKey: ['routes'] }),
+          queryClient.invalidateQueries({ queryKey: ['services'] }),
+          queryClient.invalidateQueries({ queryKey: ['global-configuration'] }),
+          queryClient.invalidateQueries({ queryKey: ['overview', 'configuration-revision'] }),
         ]).then(() => undefined),
     }),
     publish: useMutation({
