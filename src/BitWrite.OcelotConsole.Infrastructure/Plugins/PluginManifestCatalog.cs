@@ -4,20 +4,14 @@ using BitWrite.OcelotConsole.Plugin.Abstractions;
 namespace BitWrite.OcelotConsole.Infrastructure.Plugins;
 
 /// <summary>
-/// Resolves Manifest candidates from immutable imported package metadata, with
-/// the existing local configuration-plugin catalog retained as a fallback.
+/// Resolves Manifest candidates exclusively from immutable imported package metadata.
 /// </summary>
 public sealed class PluginManifestCatalog : IPluginManifestCatalog
 {
     private readonly PluginPackageStore _packages;
-    private readonly IConfigurationPluginCatalog _configurationPlugins;
-
-    public PluginManifestCatalog(
-        PluginPackageStore packages,
-        IConfigurationPluginCatalog configurationPlugins)
+    public PluginManifestCatalog(PluginPackageStore packages)
     {
         _packages = packages;
-        _configurationPlugins = configurationPlugins;
     }
 
     public async Task<IReadOnlyList<PluginManifest>> ListAsync(
@@ -66,14 +60,6 @@ public sealed class PluginManifestCatalog : IPluginManifestCatalog
             var manifest = latest[0].Package.Manifest;
             manifest.PackageDigest = latest[0].Package.ContentDigest;
             manifests.Add(group.Key, manifest);
-        }
-
-        foreach (var manifest in _configurationPlugins.Manifests)
-        {
-            if (string.IsNullOrWhiteSpace(manifest.Id))
-                continue;
-
-            manifests.TryAdd(manifest.Id, manifest);
         }
 
         return manifests.Values
