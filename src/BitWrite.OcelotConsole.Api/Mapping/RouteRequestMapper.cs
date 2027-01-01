@@ -602,9 +602,27 @@ public static class RouteRequestMapper
     {
         if (request is null) return null;
 
+        if (request.Policies is { Count: > 0 })
+        {
+            errors.Add(new RouteValidationError(
+                "authorizationOptions.policies",
+                "UNSUPPORTED_OCELOT_FEATURE",
+                "Ocelot 20 Route configuration does not support authorization policies. Use Route Claims Requirements instead."));
+        }
+
+        if (request.Scopes is { Count: > 0 })
+        {
+            errors.Add(new RouteValidationError(
+                "authorizationOptions.scopes",
+                "UNSUPPORTED_OCELOT_FEATURE",
+                "Ocelot 20 Route configuration does not support a separate authorization scopes block. Configure AllowedScopes under AuthenticationOptions."));
+        }
+
+        if (errors.Count > 0) return null;
+
         try
         {
-            return AuthorizationOptions.Create(request.Policies, request.Scopes, request.Requirements);
+            return AuthorizationOptions.Create(requirements: request.Requirements);
         }
         catch (Exception ex)
         {
