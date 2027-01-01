@@ -8,9 +8,10 @@ import {
 } from 'lucide-react'
 
 import { createRoute, deleteRoute, getEffectiveRoute, getRoute, getRoutePreview, getRoutes, setRouteEnabled, updateRoute, validateRoute } from '../../api/routes'
-import { formatOcelotJson, toCreateRequest } from './route-model'
+import { formatOcelotJson, targetsFromServiceEndpoints, toCreateRequest } from './route-model'
 import type { RouteRecord, RouteWriteRequest, RouteValidationResponse } from '../../api/routes'
 import { getServices } from '../../api/services'
+import type { ServiceRecord } from '../../api/services'
 import { getAllPluginRegistrations } from '../../api/plugins'
 import { PluginConfigurationEditor } from '../plugins/PluginConfigurationEditor'
 import { environmentQueryKeys } from '../../api/query-keys'
@@ -49,9 +50,10 @@ function RouteState({ enabled, draft }: { enabled: boolean; draft: boolean }) {
   </div>
 }
 
-function emptyRequest(serviceId: string): RouteWriteRequest {
+function emptyRequest(serviceId: string, endpoints: ServiceRecord['downstreamTargets'] = []): RouteWriteRequest {
   return {
-    key: '', method: 'GET', upstreamPath: '/', host: null, serviceId, downstreamTargets: [{ host: '', port: 8080, scheme: 'http', path: '/' }],
+    key: '', method: 'GET', upstreamPath: '/', host: null, serviceId,
+    downstreamTargets: targetsFromServiceEndpoints(endpoints).map(target => ({ ...target, port: Number(target.port) })),
     authenticationOptions: null, authorizationOptions: null, rateLimitOptions: null, qosOptions: null, cacheOptions: null,
     loadBalancerOptions: null, headerTransformations: null, claimTransformations: null, queryTransformations: null,
     priority: 0, routeIsCaseSensitive: false, downstreamMethod: null, downstreamPathTemplate: null,
@@ -81,7 +83,7 @@ function fromRoute(route: RouteRecord): RouteWriteRequest {
 function RouteForm({ initial, validationRouteId, services, pending, error, onClose, onSubmit, standalone = false }: {
   initial: RouteWriteRequest
   validationRouteId?: string
-  services: { id: string; name: string }[]
+  services: Pick<ServiceRecord, 'id' | 'name' | 'downstreamTargets'>[]
   pending: boolean
   error: string | null
   onClose: () => void
@@ -286,9 +288,15 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
           <section className="route-editor-section">
             <div className="route-editor-section-title"><span className="route-editor-index">02</span><div><h2>Service & downstream</h2><p>Select the Service and configure the destination endpoint or endpoints.</p></div></div>
             <div className="route-editor-fields">
-              <label className="service-field route-editor-span-2"><span>Service <i>Required</i></span><select required value={form.serviceId} onChange={event => set('serviceId', event.target.value)}><option value="">Select a Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
+              <label className="service-field route-editor-span-2"><span>Service <i>Required</i></span><select required value={form.serviceId} onChange={event => {
+                const serviceId = event.target.value
+                const selected = services.find(service => service.id === serviceId)
+                set('serviceId', serviceId)
+                setTargets(selected ? targetsFromServiceEndpoints(selected.downstreamTargets) : [])
+              }}><option value="">Select a Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
             </div>
-            <div className="route-editor-target-head"><div><h3>Downstream targets</h3><p>One or more destination endpoints for this route.</p></div><button className="service-button service-button--secondary service-button--small" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={14}/> Add target</button></div>
+            <div className="route-editor-target-head"><div><h3>Downstream targets</h3><p>Active endpoints are copied from the selected Service. This Route keeps its own target list; later Service edits do not silently change existing Routes.</p></div><button className="service-button service-button--secondary service-button--small" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={14}/> Add target</button></div>
+            {targets.length === 0 && <p className="route-editor-empty-targets">The selected Service has no active endpoints. Add an active endpoint to the Service or add a Route-specific target.</p>}
             <div className="route-editor-targets">
               {targets.map((target, index) => <div className="route-editor-target" key={index}>
                 <div className="route-editor-target-number">{String(index + 1).padStart(2, '0')}</div>
@@ -513,7 +521,7 @@ export function RouteCreatePage() {
       navigate('/routes', { replace: true })
     },
   })
-  const services = servicesQuery.data?.services.map(service => ({ id: service.id, name: service.name })) ?? []
+  const services = servicesQuery.data?.services ?? []
 
   if (!environment) return <div className="page-content"><RouteError title="No Environment selected" message="Select an Environment in Settings before creating a Route." /></div>
   if (servicesQuery.isPending) return <div className="page-content"><div className="route-loading"><span className="gateway-loader" />Loading Services…</div></div>
@@ -521,7 +529,7 @@ export function RouteCreatePage() {
   if (!services.length) return <div className="page-content"><RouteError title="A Service is required" message="Create a Service before adding a Route." /></div>
 
   return <RouteForm
-    initial={emptyRequest(services[0].id)}
+    initial={emptyRequest(services[0].id, services[0].downstreamTargets)}
     services={services}
     pending={createMutation.isPending}
     error={createMutation.error instanceof Error ? createMutation.error.message : null}
@@ -559,7 +567,7 @@ export function RouteEditPage() {
     },
   })
   const route = routeQuery.data
-  const services = servicesQuery.data?.services.map(service => ({ id: service.id, name: service.name })) ?? []
+  const services = servicesQuery.data?.services ?? []
 
   if (!environment) return <div className="page-content"><RouteError title="No Environment selected" message="Select an Environment in Settings before editing a Route." /></div>
   if (routeQuery.isPending || servicesQuery.isPending) return <div className="page-content"><div className="route-loading"><span className="gateway-loader" />Loading Route editor…</div></div>
