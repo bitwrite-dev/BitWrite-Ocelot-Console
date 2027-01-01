@@ -31,7 +31,6 @@ using DomainConfigBuilder = BitWrite.OcelotConsole.Domain.Services.Configuration
 using DomainGlobalConfiguration = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
 using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
 
-
 namespace BitWrite.OcelotConsole.Gateway.Tests;
 
 /// <summary>
@@ -97,7 +96,8 @@ public sealed class GeneratedConfigurationAuthenticationTests
         using var downstream = await StartDownstreamAsync(downstreamPort);
         var configuration = BuildGatewayConfiguration(
             downstreamPort,
-            JwtBearerDefaults.AuthenticationScheme);
+            JwtBearerDefaults.AuthenticationScheme,
+            "orders.read");
         configuration["Security:SigningKey"] = NativeSigningKey;
         configuration["Security:Issuer"] = NativeIssuer;
         configuration["Security:Audience"] = NativeAudience;
@@ -109,6 +109,8 @@ public sealed class GeneratedConfigurationAuthenticationTests
         var ordersRoute = ordersKey[..^":Key".Length];
         configuration[$"{ordersRoute}:AuthenticationOptions:AuthenticationProviderKey"]
             .Should().Be(JwtBearerDefaults.AuthenticationScheme);
+        configuration[$"{ordersRoute}:AuthenticationOptions:AllowedScopes:0"]
+            .Should().Be("orders.read");
 
         using var gateway = await StartGatewayAsync(gatewayPort, configuration);
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{gatewayPort}") };
@@ -122,6 +124,12 @@ public sealed class GeneratedConfigurationAuthenticationTests
         (await SendBearerAsync(client, "/api/orders", CreateJwtToken("user"))).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
 
+        (await SendBearerAsync(client, "/api/orders", CreateJwtToken("admin", scope: null))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+
+        (await SendBearerAsync(client, "/api/orders", CreateJwtToken("admin", scope: "orders.write"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+
         (await SendBearerAsync(
             client,
             "/api/orders",
@@ -132,17 +140,29 @@ public sealed class GeneratedConfigurationAuthenticationTests
             .Should().Be(HttpStatusCode.OK);
     }
 
-    private static string CreateJwtToken(string role, string? signingKey = null)
+    private static string CreateJwtToken(
+        string role,
+        string? signingKey = null,
+        string? scope = "orders.read")
     {
         var now = DateTime.UtcNow;
         var credentials = new SigningCredentials(
             new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey ?? NativeSigningKey)),
             SecurityAlgorithms.HmacSha256);
+        var claims = new List<Claim>
+        {
+            new("sub", "gateway-test-user"),
+            new("role", role),
+        };
+        if (scope is not null)
+        {
+            claims.Add(new Claim("scope", scope));
+        }
+
         var token = new JwtSecurityToken(
             issuer: NativeIssuer,
             audience: NativeAudience,
-            claims: [new System.Security.Claims.Claim("sub", "gateway-test-user"),
-                     new System.Security.Claims.Claim("role", role)],
+            claims: claims,
             notBefore: now.AddSeconds(-1),
             expires: now.AddMinutes(5),
             signingCredentials: credentials);
@@ -182,12 +202,17 @@ public sealed class GeneratedConfigurationAuthenticationTests
     /// </summary>
     private static IConfigurationRoot BuildGatewayConfiguration(
         int downstreamPort,
-        string authenticationScheme = Scheme)
+        string authenticationScheme = Scheme,
+        string? allowedScopes = null)
     {
         var routes = new[]
         {
             NewRoute("orders", "/api/orders", downstreamPort,
-                authentication: DomainAuthenticationOptions.Create(authenticationScheme),
+                authentication: DomainAuthenticationOptions.Create(
+                    authenticationScheme,
+                    properties: allowedScopes is null
+                        ? null
+                        : new Dictionary<string, string> { ["scopes"] = allowedScopes }),
                 authorization: AuthorizationOptions.Create(
                     requirements: new Dictionary<string, string> { ["role"] = "admin" })),
             NewRoute("open", "/api/open", downstreamPort,
