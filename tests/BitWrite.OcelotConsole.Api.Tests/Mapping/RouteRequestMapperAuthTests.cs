@@ -59,6 +59,52 @@ public class RouteRequestMapperAuthTests
     }
 
     [Fact]
+    public void ToCreateCommand_ShouldRejectAuthorizationPoliciesNotSupportedByOcelot20()
+    {
+        var request = Request(authorization: new AuthorizationOptionsRequest(
+            new List<string> { "RequireAdmin" },
+            null,
+            null));
+
+        var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
+
+        mapping.Success.Should().BeFalse();
+        mapping.Errors.Should().Contain(error =>
+            error.Field == "authorizationOptions.policies" &&
+            error.Code == "UNSUPPORTED_OCELOT_FEATURE");
+    }
+
+    [Fact]
+    public void ToCreateCommand_ShouldRejectSeparateAuthorizationScopesNotSupportedByOcelot20()
+    {
+        var request = Request(authorization: new AuthorizationOptionsRequest(
+            null,
+            new List<string> { "admin" },
+            null));
+
+        var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
+
+        mapping.Success.Should().BeFalse();
+        mapping.Errors.Should().Contain(error =>
+            error.Field == "authorizationOptions.scopes" &&
+            error.Code == "UNSUPPORTED_OCELOT_FEATURE");
+    }
+
+    [Fact]
+    public void ToCreateCommand_ShouldUseSelectedAuthenticationProviderKey()
+    {
+        var request = Request(authentication: new AuthenticationOptionsRequest(
+            "CustomJwt",
+            new List<string> { "orders.read" }));
+
+        var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
+
+        mapping.Success.Should().BeTrue();
+        mapping.Value!.AuthenticationOptions!.Scheme.Should().Be("CustomJwt");
+        mapping.Value.AuthenticationOptions.Properties["scopes"].Should().Be("orders.read");
+    }
+
+    [Fact]
     public void ToCreateCommand_ShouldLeaveAuthorizationNullWhenAbsent()
     {
         var mapping = RouteRequestMapper.ToCreateCommand(Request(), "tester");
@@ -182,15 +228,16 @@ public class RouteRequestMapperAuthTests
         // Authorization step writes policies and requirements. One must not
         // populate the other.
         var request = Request(
-            authentication: new AuthenticationOptionsRequest(new List<string> { "users.read" }),
+            authentication: new AuthenticationOptionsRequest("runtime-scheme", new List<string> { "users.read" }),
             authorization: new AuthorizationOptionsRequest(new List<string> { "RequireAdmin" }, null, null));
 
         var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
 
-        mapping.Value!.AuthenticationOptions!.Properties["scopes"]
+        mapping.Value!.AuthenticationOptions!.Scheme.Should().Be("runtime-scheme");
+        mapping.Value.AuthenticationOptions.Properties["scopes"]
             .Should().Be("users.read");
         mapping.Value.AuthenticationOptions.Properties.Should().NotContainKey("policies");
-        mapping.Value.AuthorizationOptions!.Policies.Should().ContainSingle("RequireAdmin");
+        mapping.Value.AuthorizationOptions!.Requirements.Should().BeEmpty();
     }
 
     [Fact]
