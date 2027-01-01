@@ -23,7 +23,7 @@ public sealed class SingleFileConfigurationRepositoryTests : IDisposable
         var result = await repository.Get();
 
         result.IsError.Should().BeFalse();
-        result.Data.Routes.Should().ContainSingle().Which.Key.Should().Be("single-file");
+        result.Data!.Routes.Should().ContainSingle().Which.Key.Should().Be("single-file");
     }
 
     [Fact]
