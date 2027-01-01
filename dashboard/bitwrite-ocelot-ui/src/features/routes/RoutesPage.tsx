@@ -148,7 +148,10 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
       return null
     }
     setLocalError(null)
-    return toCreateRequest(form, selectedMethods[0], targets)
+    return toCreateRequest({
+      ...form,
+      loadBalancerOptions: form.loadBalancerOptions ?? (targets.length > 1 ? { algorithm: 'RoundRobin' } : null),
+    }, selectedMethods[0], targets)
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -250,9 +253,11 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
 
   return <div className={standalone ? "route-editor-backdrop route-editor-backdrop--standalone" : "route-editor-backdrop"}>
     <section className="route-editor" aria-labelledby="route-form-title">
+      <div className="route-editor-topline">
+        <button className="route-editor-back" type="button" onClick={onClose} disabled={pending || validating}><ArrowLeft size={16} /> Routes</button>
+      </div>
       <header className="route-editor-header">
         <div className="route-editor-heading">
-          <button className="route-editor-back" type="button" onClick={onClose} disabled={pending || validating}><ArrowLeft size={16} /> Routes</button>
           <div className="eyebrow">GATEWAY MANAGEMENT / ROUTE CONFIGURATION</div>
           <h1 id="route-form-title">{isEdit ? 'Edit route' : 'Create a route'}</h1>
           <p>Define how incoming requests are matched and forwarded to your downstream service.</p>
@@ -354,8 +359,8 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
                 {form.cacheOptions && <label className="service-field"><span>Time to live (seconds)</span><input type="number" min={1} value={form.cacheOptions.ttlSeconds} onChange={event=>set('cacheOptions',{ttlSeconds:Number(event.target.value)})}/></label>}
               </div>
               <div className="route-editor-policy">
-                <label className="route-editor-policy-toggle"><input type="checkbox" checked={Boolean(form.loadBalancerOptions)} onChange={event=>set('loadBalancerOptions',event.target.checked?{algorithm:'RoundRobin'}:null)}/><span><b>Load balancing</b><small>Select how targets are distributed.</small></span></label>
-                {form.loadBalancerOptions && <label className="service-field"><span>Algorithm</span><select value={form.loadBalancerOptions.algorithm} onChange={event=>set('loadBalancerOptions',{algorithm:event.target.value})}>{['RoundRobin','LeastConnection','NoLoadBalancer','CookieStickySessions','LeastResponseTime'].map(value=><option key={value}>{value}</option>)}</select></label>}
+                <label className="route-editor-policy-toggle"><input type="checkbox" checked={Boolean(form.loadBalancerOptions) || targets.length > 1} disabled={targets.length > 1} onChange={event=>set('loadBalancerOptions',event.target.checked?{algorithm:'RoundRobin'}:null)}/><span><b>Load balancing</b><small>{targets.length > 1 ? 'Automatically enabled because this Route has multiple downstream targets.' : 'Select how requests are distributed across downstream targets.'}</small></span></label>
+                {(form.loadBalancerOptions || targets.length > 1) && <label className="service-field"><span>Algorithm</span><select value={form.loadBalancerOptions?.algorithm ?? 'RoundRobin'} onChange={event=>set('loadBalancerOptions',{algorithm:event.target.value})}>{['RoundRobin','LeastConnection','NoLoadBalancer','CookieStickySessions','LeastResponseTime'].map(value=><option key={value}>{value}</option>)}</select></label>}
               </div>
             </div>
           </section>
