@@ -63,9 +63,15 @@ scheme. A Snapshot containing a Route that references `Bearer` is therefore
 rejected by Ocelot candidate validation before the Request Gate is drained.
 
 This is native ASP.NET Core/Ocelot authentication, not a Runtime Plugin. The
-Gateway validates the token signature, issuer, audience, and lifetime. It does
-not currently query the Control Plane API's session or token-blacklist state,
-so a revoked access token may remain acceptable until its expiry.
+Gateway validates the token signature, issuer, audience, and lifetime. Ocelot's
+`AllowedScopes` also requires matching `scope` claim values in the JWT. The
+current Control Plane token issuer does not yet emit `scope` claims; tokens it
+issues will not satisfy a Route's `AllowedScopes` until a scope-issuance contract
+is added or the Route uses tokens from an issuer that supplies those claims.
+
+The Gateway does not currently query the Control Plane API's session or
+token-blacklist state, so a revoked access token may remain acceptable until
+its expiry.
 
 ## Running three nodes
 
