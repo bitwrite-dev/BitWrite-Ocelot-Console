@@ -19,11 +19,6 @@ namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 public interface IOcelotConfigurationActivation
 {
     /// <summary>
-    /// Waits until the active internal configuration matches
-    /// <paramref name="expected"/> or the timeout expires.
-    /// </summary>
-    /// <returns><see langword="true"/> when the candidate is confirmed active.</returns>
-    /// <summary>
     /// Validates a candidate with Ocelot's own configuration creator without
     /// waiting for it to become active or changing the active repository.
     /// Call this before closing the Gateway Request Gate.
@@ -32,6 +27,11 @@ public interface IOcelotConfigurationActivation
         FileConfiguration candidate,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Waits until the active internal configuration matches
+    /// <paramref name="expected"/> or the timeout expires.
+    /// </summary>
+    /// <returns><see langword="true"/> when the candidate is confirmed active.</returns>
     Task<bool> WaitForActiveConfigurationAsync(
         FileConfiguration expected,
         TimeSpan timeout,
