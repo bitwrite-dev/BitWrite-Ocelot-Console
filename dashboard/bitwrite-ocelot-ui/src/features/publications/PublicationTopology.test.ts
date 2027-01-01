@@ -8,8 +8,8 @@ const gateway: GatewayRecord = {
   description: null,
   status: 'Active',
   createdAt: '2026-12-25T03:18:00Z',
-  updatedAt: '2026-12-31T12:37:00Z',
-  lastHeartbeat: '2026-12-31T12:37:00Z',
+  updatedAt: new Date().toISOString(),
+  lastHeartbeat: new Date().toISOString(),
 }
 
 const runtime = (overrides: Partial<GatewayRuntimeDetail> = {}): GatewayRuntimeDetail => ({
@@ -67,7 +67,16 @@ describe('getPublicationNodeState', () => {
     expect(getPublicationNodeState({ ...gateway, status: 'Disconnected' }, runtime({ currentVersion: 5 }), 5)).toBe('unknown')
   })
 
-  it('preserves explicit runtime failure reporting', () => {
+  it('treats a stale Control Plane heartbeat as unknown even when the last runtime version matched', () => {
+    const staleGateway = { ...gateway, lastHeartbeat: new Date(Date.now() - 121_000).toISOString() }
+    expect(getPublicationNodeState(staleGateway, runtime({ currentVersion: 5 }), 5)).toBe('unknown')
+  })
+
+  it('treats an unavailable runtime request as unknown rather than converging', () => {
+    expect(getPublicationNodeState(gateway, undefined, 5, true)).toBe('unknown')
+  })
+
+  it('preserves explicit runtime failure reporting for a live Gateway', () => {
     expect(getPublicationNodeState(gateway, runtime({ status: 'Degraded' }), 5)).toBe('failed')
   })
 })
