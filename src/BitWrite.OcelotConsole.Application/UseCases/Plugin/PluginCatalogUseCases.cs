@@ -28,16 +28,13 @@ public sealed record PluginCatalogResponse(
 
 public sealed class GetPluginCatalogQueryHandler
 {
-    private readonly IConfigurationPluginCatalog _catalog;
     private readonly IPluginManifestCatalog _manifests;
     private readonly IPluginRepository _registrations;
 
     public GetPluginCatalogQueryHandler(
-        IConfigurationPluginCatalog catalog,
         IPluginManifestCatalog manifests,
         IPluginRepository registrations)
     {
-        _catalog = catalog;
         _manifests = manifests;
         _registrations = registrations;
     }
@@ -49,37 +46,13 @@ public sealed class GetPluginCatalogQueryHandler
         if (query.Page < 1 || query.PageSize is < 1 or > 100)
             throw new DomainException("Page must be positive and pageSize must be 1-100", "INVALID_PAGINATION");
 
-        PluginDiscoveryState? state = null;
-        if (!string.IsNullOrWhiteSpace(query.State))
-        {
-            if (!Enum.TryParse<PluginDiscoveryState>(query.State, ignoreCase: true, out var parsed))
-                throw new DomainException($"Unknown discovery state '{query.State}'", "INVALID_DISCOVERY_STATE");
-            state = parsed;
-        }
+        if (!string.IsNullOrWhiteSpace(query.State) &&
+            !Enum.TryParse<PluginDiscoveryState>(query.State, ignoreCase: true, out var parsedState))
+            throw new DomainException($"Unknown discovery state '{query.State}'", "INVALID_DISCOVERY_STATE");
 
-        var entriesById = new Dictionary<string, PluginCatalogEntryResponse>(StringComparer.Ordinal);
-        foreach (var entry in _catalog.Discovery.Entries)
-        {
-            bool? registered = null;
-            if (!string.IsNullOrWhiteSpace(entry.PluginId))
-            {
-                registered = await _registrations.GetAsync(
-                    Domain.ValueObjects.Identity.PluginId.From(entry.PluginId),
-                    cancellationToken) is not null;
-            }
-
-            if (entry.PluginId is { Length: > 0 } pluginId)
-            {
-                entriesById[pluginId] = new PluginCatalogEntryResponse(
-                    pluginId,
-                    entry.Manifest,
-                    entry.State.ToString(),
-                    registered,
-                    entry.Diagnostics);
-            }
-        }
-
-        foreach (var manifest in await _manifests.ListAsync(cancellationToken))
+        var manifests = await _manifests.ListAsync(cancellationToken);
+        var entries = new List<PluginCatalogEntryResponse>(manifests.Count);
+        foreach (var manifest in manifests)
         {
             if (string.IsNullOrWhiteSpace(manifest.Id))
                 continue;
@@ -87,30 +60,23 @@ public sealed class GetPluginCatalogQueryHandler
             var registered = await _registrations.GetAsync(
                 Domain.ValueObjects.Identity.PluginId.From(manifest.Id),
                 cancellationToken) is not null;
-            entriesById[manifest.Id] = new PluginCatalogEntryResponse(
+            entries.Add(new PluginCatalogEntryResponse(
                 manifest.Id,
                 manifest,
                 PluginDiscoveryState.Available.ToString(),
                 registered,
-                []);
+                []));
         }
 
-        var entries = entriesById.Values
-            .Where(entry => state is null ||
-                string.Equals(entry.DiscoveryState, state.Value.ToString(), StringComparison.Ordinal))
-            .Where(entry => query.Registered is null || entry.Registered == query.Registered)
-            .ToList();
-
         var ordered = entries
-            .OrderBy(entry => entry.PluginId ?? string.Empty, StringComparer.Ordinal)
-            .ThenBy(entry => entry.DiscoveryState, StringComparer.Ordinal)
+            .Where(entry => string.IsNullOrWhiteSpace(query.State) ||
+                string.Equals(entry.DiscoveryState, query.State, StringComparison.OrdinalIgnoreCase))
+            .Where(entry => query.Registered is null || entry.Registered == query.Registered)
+            .OrderBy(entry => entry.PluginId, StringComparer.Ordinal)
             .ToArray();
 
         return new PluginCatalogResponse(
-            ordered
-                .Skip((query.Page - 1) * query.PageSize)
-                .Take(query.PageSize)
-                .ToArray(),
+            ordered.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArray(),
             ordered.Length,
             query.Page,
             query.PageSize);
@@ -119,16 +85,13 @@ public sealed class GetPluginCatalogQueryHandler
 
 public sealed class GetPluginCatalogEntryQueryHandler
 {
-    private readonly IConfigurationPluginCatalog _catalog;
     private readonly IPluginManifestCatalog _manifests;
     private readonly IPluginRepository _registrations;
 
     public GetPluginCatalogEntryQueryHandler(
-        IConfigurationPluginCatalog catalog,
         IPluginManifestCatalog manifests,
         IPluginRepository registrations)
     {
-        _catalog = catalog;
         _manifests = manifests;
         _registrations = registrations;
     }
@@ -138,25 +101,9 @@ public sealed class GetPluginCatalogEntryQueryHandler
         CancellationToken cancellationToken = default)
     {
         var manifest = await _manifests.FindAsync(query.PluginId, cancellationToken);
-        if (manifest is not null)
-        {
-            var registeredPackage = await _registrations.GetAsync(
-                Domain.ValueObjects.Identity.PluginId.From(query.PluginId),
-                cancellationToken) is not null;
-            return new PluginCatalogEntryResponse(
-                manifest.Id,
-                manifest,
-                PluginDiscoveryState.Available.ToString(),
-                registeredPackage,
-                []);
-        }
-
-        var entry = _catalog.Discovery.Entries.FirstOrDefault(candidate =>
-            string.Equals(candidate.PluginId, query.PluginId, StringComparison.Ordinal));
-
-        if (entry is null)
+        if (manifest is null)
             throw new DomainException(
-                $"Plugin '{query.PluginId}' is not discovered",
+                $"Plugin '{query.PluginId}' is not present in the imported package catalog",
                 "PLUGIN_NOT_DISCOVERED");
 
         var registered = await _registrations.GetAsync(
@@ -164,10 +111,10 @@ public sealed class GetPluginCatalogEntryQueryHandler
             cancellationToken) is not null;
 
         return new PluginCatalogEntryResponse(
-            entry.PluginId,
-            entry.Manifest,
-            entry.State.ToString(),
+            manifest.Id,
+            manifest,
+            PluginDiscoveryState.Available.ToString(),
             registered,
-            entry.Diagnostics);
+            []);
     }
 }
