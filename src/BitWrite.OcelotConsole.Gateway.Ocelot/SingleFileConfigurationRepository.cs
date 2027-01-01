@@ -20,6 +20,11 @@ public sealed class SingleFileConfigurationRepository : IFileConfigurationReposi
     private readonly IOcelotConfigurationChangeTokenSource _changeTokenSource;
     private readonly string _filePath;
 
+    /// <summary>
+    /// Initializes a repository that reads and writes the fixed <c>ocelot.json</c> file.
+    /// </summary>
+    /// <param name="changeTokenSource">Signals Ocelot when the configuration file changes.</param>
+    /// <param name="directory">Optional directory override, primarily for isolated tests.</param>
     public SingleFileConfigurationRepository(
         IOcelotConfigurationChangeTokenSource changeTokenSource,
         string? directory = null)
@@ -29,6 +34,10 @@ public sealed class SingleFileConfigurationRepository : IFileConfigurationReposi
         _filePath = Path.Combine(directory ?? AppContext.BaseDirectory, "ocelot.json");
     }
 
+    /// <summary>
+    /// Reads the Ocelot configuration from the fixed <c>ocelot.json</c> file.
+    /// </summary>
+    /// <returns>The deserialized Ocelot file configuration.</returns>
     public Task<Response<FileConfiguration>> Get()
     {
         string json;
@@ -44,6 +53,11 @@ public sealed class SingleFileConfigurationRepository : IFileConfigurationReposi
             new OkResponse<FileConfiguration>(configuration));
     }
 
+    /// <summary>
+    /// Writes the Ocelot configuration to the fixed <c>ocelot.json</c> file.
+    /// </summary>
+    /// <param name="fileConfiguration">The configuration to persist.</param>
+    /// <returns>A successful Ocelot response after the file is written.</returns>
     public Task<Response> Set(FileConfiguration fileConfiguration)
     {
         ArgumentNullException.ThrowIfNull(fileConfiguration);
