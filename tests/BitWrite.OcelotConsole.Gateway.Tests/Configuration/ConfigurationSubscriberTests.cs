@@ -719,6 +719,48 @@ public class ConfigurationSubscriberTests : IDisposable
     }
 
     [Fact]
+    public async Task InvalidOcelotCandidateIsRejectedBeforeRequestGateIsDrained()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        var acknowledgementCalls = 0;
+        var activation = new CallbackActivation(
+            _ =>
+            {
+                acknowledgementCalls++;
+                return Task.FromResult(true);
+            },
+            _ => Task.FromResult<IReadOnlyList<string>>(
+                ["Authentication scheme 'Bearer' is not registered on this Gateway."]));
+        var subscriber = CreateSubscriber(activation);
+
+        await subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+
+        acknowledgementCalls.Should().Be(0);
+        _cache.Current.Should().BeNull();
+        _gate.IsOpen.Should().BeTrue();
+        File.Exists(ConfigPath).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task FailedFirstPublicationRestoresTheStartupFileAndReopensRequestGate()
+    {
+        StoredSnapshot("2", VersionedContent("v2"));
+        const string startupConfiguration =
+            """{"Routes":[],"GlobalConfiguration":{"BaseUrl":"http://startup:5000","RequestIdKey":"X-Request-Id"}}""";
+        await File.WriteAllTextAsync(ConfigPath, startupConfiguration);
+
+        var acknowledgements = 0;
+        var subscriber = CreateSubscriber(_ => Task.FromResult(++acknowledgements > 1));
+
+        await subscriber.HandleAsync(Notification("2"), CancellationToken.None);
+
+        acknowledgements.Should().Be(2);
+        _cache.Current.Should().BeNull();
+        File.ReadAllText(ConfigPath).Should().Contain("http://startup:5000");
+        _gate.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task AFailedActivationIsRetriedByReconciliation()
     {
         StoredSnapshot("2", VersionedContent("v2"));
@@ -911,10 +953,20 @@ public class ConfigurationSubscriberTests : IDisposable
     private sealed class CallbackActivation : IOcelotConfigurationActivation
     {
         private readonly Func<global::Ocelot.Configuration.File.FileConfiguration, Task<bool>> _callback;
+        private readonly Func<global::Ocelot.Configuration.File.FileConfiguration, Task<IReadOnlyList<string>>> _validation;
 
         public CallbackActivation(
-            Func<global::Ocelot.Configuration.File.FileConfiguration, Task<bool>> callback) =>
+            Func<global::Ocelot.Configuration.File.FileConfiguration, Task<bool>> callback,
+            Func<global::Ocelot.Configuration.File.FileConfiguration, Task<IReadOnlyList<string>>>? validation = null)
+        {
             _callback = callback;
+            _validation = validation ?? (_ => Task.FromResult<IReadOnlyList<string>>([]));
+        }
+
+        public Task<IReadOnlyList<string>> ValidateConfigurationAsync(
+            global::Ocelot.Configuration.File.FileConfiguration candidate,
+            CancellationToken cancellationToken = default) =>
+            _validation(candidate);
 
         public Task<bool> WaitForActiveConfigurationAsync(
             global::Ocelot.Configuration.File.FileConfiguration expected,
