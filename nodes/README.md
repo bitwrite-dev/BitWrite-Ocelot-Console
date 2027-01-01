@@ -43,6 +43,29 @@ variable spelling for a container start.
 `ConnectionStrings:redis` is the other one, and unlike the rest it has no sensible
 default in a real deployment.
 
+### Native JWT Bearer authentication
+
+Every Gateway Node registers Ocelot's native `Bearer` scheme when the following
+settings are supplied. They must match the values used by the Control Plane API
+when it issues access tokens:
+
+| Setting | Environment variable | Requirement |
+| --- | --- | --- |
+| `Security:SigningKey` | `Security__SigningKey` | The same secret used by the token issuer; at least 32 UTF-8 bytes for HS256. |
+| `Security:Issuer` | `Security__Issuer` | Must exactly match the token issuer. |
+| `Security:Audience` | `Security__Audience` | Must exactly match the token audience. |
+
+Supply the signing key through a deployment secret or environment variable;
+do not commit production keys to appsettings or pass them on a command line.
+If the key is absent, the Gateway does not register a placeholder `Bearer`
+scheme. A Snapshot containing a Route that references `Bearer` is therefore
+rejected by Ocelot candidate validation before the Request Gate is drained.
+
+This is native ASP.NET Core/Ocelot authentication, not a Runtime Plugin. The
+Gateway validates the token signature, issuer, audience, and lifetime. It does
+not currently query the Control Plane API's session or token-blacklist state,
+so a revoked access token may remain acceptable until its expiry.
+
 ## Running three nodes
 
 Each node needs its own name and its own port; the environment can be the same
