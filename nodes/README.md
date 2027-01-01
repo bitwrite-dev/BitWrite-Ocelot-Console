@@ -46,8 +46,9 @@ default in a real deployment.
 ### Native JWT Bearer authentication
 
 Every Gateway Node registers Ocelot's native `Bearer` scheme when the following
-settings are supplied. They must match the values used by the Control Plane API
-when it issues access tokens:
+settings are supplied. They must match the values used by the JWT issuer for tokens consumed by
+protected Routes. When those Routes consume tokens issued by the Control Plane
+API, use that API's `Security` values:
 
 | Setting | Environment variable | Requirement |
 | --- | --- | --- |
