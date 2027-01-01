@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { RouteWriteRequest } from '../../api/routes'
-import { targetsFromServiceEndpoints, toCreateRequest } from './route-model'
+import { resolveLoadBalancerOptions, targetsFromServiceEndpoints, toCreateRequest } from './route-model'
 
 const request: RouteWriteRequest = {
   key: '  user-profile  ',
@@ -31,6 +31,20 @@ const request: RouteWriteRequest = {
   timeoutSeconds: null,
   pluginBindings: [{ pluginId: ' plugin-a ', required: true, configuration: '  {"enabled":true}  ', activation: 'Inherit' }],
 }
+
+describe('resolveLoadBalancerOptions', () => {
+  it('defaults to RoundRobin when a Route has multiple targets', () => {
+    expect(resolveLoadBalancerOptions(null, 2)).toEqual({ algorithm: 'RoundRobin' })
+  })
+
+  it('preserves an explicitly selected algorithm', () => {
+    expect(resolveLoadBalancerOptions({ algorithm: 'LeastConnection' }, 2)).toEqual({ algorithm: 'LeastConnection' })
+  })
+
+  it('does not enable load balancing for a single target by default', () => {
+    expect(resolveLoadBalancerOptions(null, 1)).toBeNull()
+  })
+})
 
 describe('targetsFromServiceEndpoints', () => {
   it('copies all active Service endpoints and excludes inactive endpoints', () => {
