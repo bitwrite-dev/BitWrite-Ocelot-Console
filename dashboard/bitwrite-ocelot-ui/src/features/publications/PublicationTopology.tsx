@@ -16,20 +16,25 @@ export function getPublicationNodeState(
   gateway: GatewayRecord,
   runtime: GatewayRuntimeDetail | undefined,
   desired: number | null,
+  runtimeUnavailable = false,
 ): NodeState {
+  // Active is only meaningful while the Control Plane heartbeat is recent.
+  const gatewayIsActive = gateway.status.trim().toLowerCase() === 'active'
+  if (!gatewayIsActive || !gateway.lastHeartbeat) return 'unknown'
+  const heartbeatTime = Date.parse(gateway.lastHeartbeat)
+  const heartbeatAgeMs = Date.now() - heartbeatTime
+  if (!Number.isFinite(heartbeatTime) || heartbeatAgeMs < 0 || heartbeatAgeMs > 120_000) return 'unknown'
+
+  // A failed runtime request is missing evidence, not evidence of convergence.
+  if (runtimeUnavailable) return 'unknown'
+
   const runtimeStatus = (runtime?.status ?? '').toLowerCase()
   if (runtimeStatus.includes('fail') || runtimeStatus.includes('error') || runtimeStatus.includes('degraded')) {
     return 'failed'
   }
 
-  // The Gateways endpoint is the Control Plane's authoritative liveness view.
-  // Runtime inventory freshness is independent and must not mark a live node offline.
-  const gatewayIsActive = gateway.status.trim().toLowerCase() === 'active'
-  if (!gatewayIsActive || !gateway.lastHeartbeat) return 'unknown'
-
-  // A live Gateway without a current-version report is reachable, but convergence
-  // has not yet been confirmed. Do not confuse that with an offline/unknown node.
-  if (desired === null || runtime?.currentVersion == null) return desired === null ? 'unknown' : 'converging'
+  if (desired === null) return 'unknown'
+  if (runtime?.currentVersion == null) return 'converging'
   return runtime.currentVersion === desired ? 'synchronized' : 'converging'
 }
 function ago(value: string | null) {
@@ -55,9 +60,13 @@ export function PublicationTopology({ current }: { current: Publication | null }
     enabled: Boolean(environment),
     refetchInterval: 10000,
   })) })
-  const nodes = gateways.map((gateway, i) => ({ gateway, runtime: runtimeQueries[i]?.data }))
+  const nodes = gateways.map((gateway, i) => ({
+    gateway,
+    runtime: runtimeQueries[i]?.data,
+    runtimeUnavailable: runtimeQueries[i]?.isError ?? false,
+  }))
   const desired = current?.snapshotVersion ?? null
-  const counts = nodes.reduce((a, n) => { a[getPublicationNodeState(n.gateway, n.runtime, desired)]++; return a }, { synchronized: 0, converging: 0, failed: 0, unknown: 0 })
+  const counts = nodes.reduce((a, n) => { a[getPublicationNodeState(n.gateway, n.runtime, desired, n.runtimeUnavailable)]++; return a }, { synchronized: 0, converging: 0, failed: 0, unknown: 0 })
   const selected = nodes.find(n => n.gateway.id === selectedId)
   const positions = useMemo(() => nodes.map((n, i) => {
     const angle = 2 * Math.PI * i / Math.max(nodes.length, 1) - Math.PI / 2
