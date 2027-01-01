@@ -66,7 +66,7 @@ function fromRoute(route: RouteRecord): RouteWriteRequest {
   return {
     key: route.key, method: route.method, upstreamPath: route.upstreamPath, host: route.host, serviceId: route.serviceId,
     downstreamTargets: route.downstreamTargets, authenticationOptions: route.authenticationOptions,
-    authorizationOptions: route.authorizationOptions, rateLimitOptions: route.rateLimitOptions, qosOptions: route.qosOptions,
+    authorizationOptions: route.authorizationOptions ? { policies: [], scopes: [], requirements: route.authorizationOptions.requirements ?? {} } : null, rateLimitOptions: route.rateLimitOptions, qosOptions: route.qosOptions,
     cacheOptions: route.cacheOptions, loadBalancerOptions: route.loadBalancerOptions,
     headerTransformations: route.headerTransformations, claimTransformations: route.claimTransformations,
     queryTransformations: route.queryTransformations, priority: route.priority, routeIsCaseSensitive: route.routeIsCaseSensitive,
