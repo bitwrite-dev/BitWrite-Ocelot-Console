@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
+using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 
 namespace BitWrite.OcelotConsole.Plugin.RateLimiting;
 
@@ -31,10 +32,10 @@ public sealed class RateLimitingPlugin : IConfigurationPlugin
         ConfigurationContributionContext context,
         CancellationToken cancellationToken)
     {
-        if (context.Configuration is null)
+        if (context.Configuration.IsEmpty)
             return ValueTask.FromResult(ConfigurationContributionResult.Success(Array.Empty<ConfigurationContribution>()));
 
-        using var document = JsonDocument.Parse(context.Configuration.Json);
+        using var document = JsonDocument.Parse(context.Configuration.Json!);
         var contribution = new ConfigurationContribution(
             ConfigurationContributionKey.Create(ContributionKey),
             document.RootElement.Clone(),
