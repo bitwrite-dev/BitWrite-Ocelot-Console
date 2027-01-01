@@ -92,10 +92,14 @@ public sealed class OcelotConfigurationActivation : IOcelotConfigurationActivati
             return [];
         }
 
-        return result.Errors
+        var diagnostics = result.Errors
             .Select(error => error.Message)
             .Where(message => !string.IsNullOrWhiteSpace(message))
             .ToArray();
+
+        return diagnostics.Length > 0
+            ? diagnostics
+            : ["Ocelot could not create an internal configuration from the candidate."];
     }
 
     /// <inheritdoc />
