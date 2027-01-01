@@ -200,7 +200,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     RouteIsCaseSensitive: form.routeIsCaseSensitive,
     ...(form.authenticationOptions ? {
       AuthenticationOptions: {
-        AuthenticationProviderKey: 'Bearer',
+        AuthenticationProviderKey: form.authenticationOptions.scheme || '',
         AllowedScopes: form.authenticationOptions.allowedScopes,
       },
     } : {}),
@@ -366,10 +366,22 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
           </section>
 
           <section className="route-editor-section">
-            <div className="route-editor-section-title"><span className="route-editor-index">05</span><div><h2>Security & authorization</h2><p>Optional authentication scopes and authorization requirements.</p></div></div>
+            <div className="route-editor-section-title"><span className="route-editor-index">05</span><div><h2>Security & authorization</h2><p>Configure Ocelot 20 route authentication and claims-based access checks.</p></div></div>
             <div className="route-editor-fields">
-              <label className="service-field route-editor-span-2"><span>Allowed authentication scopes</span><input value={form.authenticationOptions?.allowedScopes.join(', ') ?? ''} onChange={event=>set('authenticationOptions',event.target.value.trim()?{allowedScopes:event.target.value.split(',').map(value=>value.trim()).filter(Boolean)}:null)} placeholder="orders.read, profile"/></label>
-              <label className="service-field route-editor-span-2"><span>Authorization policies</span><input value={form.authorizationOptions?.policies.join(', ') ?? ''} onChange={event=>set('authorizationOptions',event.target.value.trim()?{policies:event.target.value.split(',').map(value=>value.trim()).filter(Boolean),scopes:form.authorizationOptions?.scopes ?? [],requirements:form.authorizationOptions?.requirements ?? {}}:null)} placeholder="RequireAuthenticatedUser"/></label>
+              <label className="route-editor-toggle route-editor-span-2"><input type="checkbox" checked={Boolean(form.authenticationOptions)} onChange={event=>set('authenticationOptions',event.target.checked?{scheme:'Bearer',allowedScopes:[]}:null)}/><span><b>Require authentication</b><small>Requests must be authenticated by an ASP.NET Core authentication scheme registered on this Gateway. Unauthenticated requests receive 401.</small></span></label>
+              {form.authenticationOptions && <>
+                <label className="service-field"><span>Authentication provider key <i>Required</i></span><input required maxLength={100} value={form.authenticationOptions.scheme ?? ''} onChange={event=>set('authenticationOptions',{...form.authenticationOptions!,scheme:event.target.value})} placeholder="Bearer"/><small>The scheme name registered in the Gateway, for example Bearer. It must match the Gateway's authentication registration exactly.</small></label>
+                <label className="service-field"><span>Allowed scopes</span><input value={form.authenticationOptions.allowedScopes.join(', ')} onChange={event=>set('authenticationOptions',{...form.authenticationOptions!,allowedScopes:event.target.value.split(',').map(value=>value.trim()).filter(Boolean)})} placeholder="orders.read, profile"/><small>Optional. The authenticated token must contain at least one of these scope values.</small></label>
+              </>}
+              <div className="route-editor-span-2 route-editor-claims">
+                <div className="route-editor-claims-heading"><div><b>Route claims requirements</b><small>Ocelot checks these claims after authentication. Every listed claim type and value must match; a failed check returns 403.</small></div><button className="route-editor-add-target" type="button" onClick={()=>set('authorizationOptions',{policies:[],scopes:[],requirements:{...(form.authorizationOptions?.requirements ?? {}), '': ''}})}><Plus size={15}/><span>Add claim</span></button></div>
+                {Object.entries(form.authorizationOptions?.requirements ?? {}).map(([claimType,claimValue],index)=><div className="route-editor-claim-row" key={index}>
+                  <label className="service-field"><span>Claim type</span><input value={claimType} placeholder="role" onChange={event=>{const entries=Object.entries(form.authorizationOptions?.requirements ?? {});entries[index]=[event.target.value,entries[index][1]];set('authorizationOptions',{policies:[],scopes:[],requirements:Object.fromEntries(entries)})}}/></label>
+                  <label className="service-field"><span>Expected value</span><input value={claimValue} placeholder="administrator" onChange={event=>{const entries=Object.entries(form.authorizationOptions?.requirements ?? {});entries[index]=[entries[index][0],event.target.value];set('authorizationOptions',{policies:[],scopes:[],requirements:Object.fromEntries(entries)})}}/></label>
+                  <button type="button" className="route-editor-remove" aria-label="Remove claim requirement" onClick={()=>{const entries=Object.entries(form.authorizationOptions?.requirements ?? {}).filter((_,i)=>i!==index);set('authorizationOptions',entries.length?{policies:[],scopes:[],requirements:Object.fromEntries(entries)}:null)}}><X size={15}/></button>
+                </div>)}
+                {Object.keys(form.authorizationOptions?.requirements ?? {}).length===0 && <p className="route-editor-hint">No claim requirements. Add a claim to restrict access based on authenticated user claims.</p>}
+              </div>
             </div>
           </section>
 
