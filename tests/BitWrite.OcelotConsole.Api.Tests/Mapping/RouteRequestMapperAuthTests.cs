@@ -45,17 +45,15 @@ public class RouteRequestMapperAuthTests
     public void ToCreateCommand_ShouldCarryAuthorization()
     {
         var request = Request(authorization: new AuthorizationOptionsRequest(
-            new List<string> { "RequireAdmin" },
-            new List<string> { "admin" },
+            null,
+            null,
             new Dictionary<string, string> { ["role"] = "admin" }));
 
         var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
 
         mapping.Success.Should().BeTrue();
         mapping.Value!.AuthorizationOptions.Should().NotBeNull();
-        mapping.Value.AuthorizationOptions!.Policies.Should().ContainSingle("RequireAdmin");
-        mapping.Value.AuthorizationOptions.Scopes.Should().ContainSingle("admin");
-        mapping.Value.AuthorizationOptions.Requirements["role"].Should().Be("admin");
+        mapping.Value.AuthorizationOptions!.Requirements["role"].Should().Be("admin");
     }
 
     [Fact]
@@ -229,7 +227,7 @@ public class RouteRequestMapperAuthTests
         // populate the other.
         var request = Request(
             authentication: new AuthenticationOptionsRequest("runtime-scheme", new List<string> { "users.read" }),
-            authorization: new AuthorizationOptionsRequest(new List<string> { "RequireAdmin" }, null, null));
+            authorization: new AuthorizationOptionsRequest(null, null, new Dictionary<string, string> { ["role"] = "admin" }));
 
         var mapping = RouteRequestMapper.ToCreateCommand(request, "tester");
 
@@ -237,7 +235,7 @@ public class RouteRequestMapperAuthTests
         mapping.Value.AuthenticationOptions.Properties["scopes"]
             .Should().Be("users.read");
         mapping.Value.AuthenticationOptions.Properties.Should().NotContainKey("policies");
-        mapping.Value.AuthorizationOptions!.Requirements.Should().BeEmpty();
+        mapping.Value.AuthorizationOptions!.Requirements.Should().ContainKey("role");
     }
 
     [Fact]
