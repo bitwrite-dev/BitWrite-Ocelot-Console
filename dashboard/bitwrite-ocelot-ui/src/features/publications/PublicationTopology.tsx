@@ -63,7 +63,7 @@ export function PublicationTopology({ current }: { current: Publication | null }
   const nodes = gateways.map((gateway, i) => ({
     gateway,
     runtime: runtimeQueries[i]?.data,
-    runtimeUnavailable: runtimeQueries[i]?.isError ?? false,
+    runtimeUnavailable: Boolean(runtimeQueries[i]?.isError || runtimeQueries[i]?.isPending),
   }))
   const desired = current?.snapshotVersion ?? null
   const counts = nodes.reduce((a, n) => { a[getPublicationNodeState(n.gateway, n.runtime, desired, n.runtimeUnavailable)]++; return a }, { synchronized: 0, converging: 0, failed: 0, unknown: 0 })
