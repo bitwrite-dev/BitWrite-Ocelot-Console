@@ -189,7 +189,7 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
             services.Object,
             pluginRepository.Object,
             activationProfiles.Object,
-            localCatalog,
+            new EmptyConfigurationPluginCatalog(),
             new FixedEnvironmentContext(DomainEnvironmentName.From("Production")),
             revisionStore.Object,
             Mock.Of<IPluginDefaultConfigurationRepository>(),
@@ -244,7 +244,7 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
                     plugin.SupportedOcelotVersions),
                 StringComparer.Ordinal);
         var snapshotValidation = new SnapshotValidator(
-                localCatalog,
+                new EmptyConfigurationPluginCatalog(),
                 consistencyValidator.Object,
                 featureResolver.Object)
             .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
