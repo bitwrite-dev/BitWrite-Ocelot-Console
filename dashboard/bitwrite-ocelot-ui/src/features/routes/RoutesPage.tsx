@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock3,
+  AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Clock3,
   GitBranch, Plus, RefreshCw, Search, ShieldCheck, Trash2, X,
 } from 'lucide-react'
 
@@ -279,7 +279,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
                 <small>Select one or more methods. The current API still accepts a single method, so saving is temporarily limited to one selection.</small>
               </div>
               <label className="service-field route-editor-span-2"><span>Upstream path <i>Required</i></span><input required maxLength={500} value={form.upstreamPath} onChange={event => set('upstreamPath', event.target.value)} placeholder="/api/orders/{id}" /><small>Path exposed by the Gateway to incoming clients.</small></label>
-              <label className="service-field"><span>Incoming host match <i>Optional</i></span><input maxLength={200} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /><small>Matches the incoming HTTP Host header. Only requests for this host use the route; leave empty to accept any host.</small></label>
+              <label className="service-field"><span className="gc-field-label-row"><span>Incoming host match</span><i>Optional</i><span className="gc-help-wrap"><button className="gc-help-trigger" type="button" aria-label="What is incoming host match?" aria-describedby="route-host-match-help"><CircleHelp size={15} /></button><span className="gc-help-tooltip" id="route-host-match-help" role="tooltip">Matches the HTTP Host header sent by the client. Enter a domain such as api.example.com to apply this route only to requests for that host. Leave it empty to match requests from any host.</span></span></span><input maxLength={200} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /><small>Optional: restrict this route to requests sent to a specific host.</small></label>
               <label className="service-field"><span>Priority</span><input type="number" min={0} max={1000} value={form.priority} onChange={event => set('priority', Number(event.target.value))} /></label>
               <label className="route-editor-toggle route-editor-span-2"><input type="checkbox" checked={form.routeIsCaseSensitive} onChange={event => set('routeIsCaseSensitive', event.target.checked)} /><span><b>Case-sensitive path matching</b><small>Distinguish uppercase and lowercase characters in the upstream path.</small></span></label>
             </div>
