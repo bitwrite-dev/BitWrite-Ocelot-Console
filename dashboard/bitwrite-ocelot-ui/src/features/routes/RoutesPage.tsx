@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 
 import { createRoute, deleteRoute, getEffectiveRoute, getRoute, getRoutePreview, getRoutes, setRouteEnabled, updateRoute, validateRoute } from '../../api/routes'
-import { formatOcelotJson, targetsFromServiceEndpoints, toCreateRequest } from './route-model'
+import { formatOcelotJson, resolveLoadBalancerOptions, targetsFromServiceEndpoints, toCreateRequest } from './route-model'
 import type { RouteRecord, RouteWriteRequest, RouteValidationResponse } from '../../api/routes'
 import { getServices } from '../../api/services'
 import type { ServiceRecord } from '../../api/services'
@@ -150,7 +150,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     setLocalError(null)
     return toCreateRequest({
       ...form,
-      loadBalancerOptions: form.loadBalancerOptions ?? (targets.length > 1 ? { algorithm: 'RoundRobin' } : null),
+      loadBalancerOptions: resolveLoadBalancerOptions(form.loadBalancerOptions, targets.length),
     }, selectedMethods[0], targets)
   }
 
