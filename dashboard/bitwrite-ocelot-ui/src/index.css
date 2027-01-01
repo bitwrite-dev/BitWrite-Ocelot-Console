@@ -1512,12 +1512,21 @@ body { background: var(--canvas); color: var(--text-primary); }
 }
 
 
+/* Keep the return action outside the Route heading card so it aligns with the page grid. */
+.route-editor-topline {
+  box-sizing: border-box;
+  width: min(calc(100% - 48px), 1480px);
+  margin: 22px auto 0;
+}
+.route-editor-topline .route-editor-back {
+  margin: 0 0 10px;
+}
 /* Create/Edit Route heading is a bounded content panel, not a full-width page band. */
 .route-editor-header {
   box-sizing: border-box;
   width: min(calc(100% - 48px), 1480px);
   max-width: 1480px;
-  margin: 22px auto 0;
+  margin: 0 auto;
   padding: 20px 24px;
   align-items: center;
   background: #ffffff;
@@ -1531,14 +1540,14 @@ body { background: var(--canvas); color: var(--text-primary); }
 @media (max-width: 900px) {
   .route-editor-header {
     width: calc(100% - 48px);
-    margin-top: 18px;
+    margin-top: 0;
     padding: 18px 20px;
   }
 }
 @media (max-width: 640px) {
   .route-editor-header {
     width: calc(100% - 28px);
-    margin-top: 14px;
+    margin-top: 0;
     padding: 16px;
   }
 }
