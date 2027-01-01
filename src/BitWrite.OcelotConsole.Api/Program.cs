@@ -104,6 +104,13 @@ namespace BitWrite.OcelotConsole.Api
             // PE-08.02: third-party publisher certificates require explicit approval.
             builder.Services.AddScoped<Infra.Plugins.Trust.PluginPublisherTrustStore>();
 
+            builder.Services.AddSingleton<Infra.Plugins.PluginManifestCatalog>();
+            builder.Services.AddSingleton<AppInterfaces.IPluginManifestCatalog>(sp =>
+                sp.GetRequiredService<Infra.Plugins.PluginManifestCatalog>());
+
+            // Configuration contribution contracts remain in use by route and
+            // snapshot validation. The legacy Rate Limiting plugin itself is
+            // removed; package-backed implementation loading is a separate migration.
             var pluginOptions = builder.Configuration
                 .GetSection(ConfigurationPluginOptions.SectionName)
                 .Get<ConfigurationPluginOptions>() ?? new ConfigurationPluginOptions();
@@ -114,9 +121,6 @@ namespace BitWrite.OcelotConsole.Api
                     sp.GetService<ILogger<ConfigurationPluginCatalog>>()));
             builder.Services.AddSingleton<AppInterfaces.IConfigurationPluginCatalog>(sp =>
                 sp.GetRequiredService<ConfigurationPluginCatalog>());
-            builder.Services.AddSingleton<Infra.Plugins.PluginManifestCatalog>();
-            builder.Services.AddSingleton<AppInterfaces.IPluginManifestCatalog>(sp =>
-                sp.GetRequiredService<Infra.Plugins.PluginManifestCatalog>());
 
             // Domain Services (registered as concrete for internal use)
             builder.Services.AddScoped<DomainServices.ConfigurationBuilder>();

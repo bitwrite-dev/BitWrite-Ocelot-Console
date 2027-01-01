@@ -140,8 +140,7 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
         var imported = await _store.ImportAsync(
             new MemoryStream(CreatePackage("release-lifecycle-build")),
             "integration-test");
-        var localCatalog = new EmptyConfigurationPluginCatalog();
-        var manifestCatalog = new PluginManifestCatalog(_store, localCatalog);
+        var manifestCatalog = new PluginManifestCatalog(_store);
 
         DomainPlugin? registeredPlugin = null;
         var pluginRepository = new Mock<IPluginRepository>();
@@ -190,7 +189,7 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
             services.Object,
             pluginRepository.Object,
             activationProfiles.Object,
-            localCatalog,
+            new EmptyConfigurationPluginCatalog(),
             new FixedEnvironmentContext(DomainEnvironmentName.From("Production")),
             revisionStore.Object,
             Mock.Of<IPluginDefaultConfigurationRepository>(),
@@ -245,7 +244,7 @@ public sealed class PluginPackageStoreIntegrationTests : IAsyncLifetime
                     plugin.SupportedOcelotVersions),
                 StringComparer.Ordinal);
         var snapshotValidation = new SnapshotValidator(
-                localCatalog,
+                new EmptyConfigurationPluginCatalog(),
                 consistencyValidator.Object,
                 featureResolver.Object)
             .ValidateForSealing(snapshot, OcelotVersion.V20_0, capturedGatewayPlugins);
