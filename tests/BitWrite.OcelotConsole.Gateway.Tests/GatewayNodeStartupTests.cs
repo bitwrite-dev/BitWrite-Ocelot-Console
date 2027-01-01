@@ -2,9 +2,9 @@ using System.Net;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -14,6 +14,7 @@ using Microsoft.Extensions.Hosting;
 using Moq;
 using StackExchange.Redis;
 using Xunit;
+
 
 namespace BitWrite.OcelotConsole.Gateway.Tests;
 
