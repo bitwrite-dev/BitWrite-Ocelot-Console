@@ -8,7 +8,7 @@ namespace ocelot.gateway.node3.Configuration;
 /// Writes the configuration Ocelot reads, and nothing else.
 /// </summary>
 /// <remarks>
-/// Ocelot 18 loads its configuration from a file and re-reads it on a poll. This is
+/// Ocelot 20 loads its configuration from a file and re-reads it on a poll. This is
 /// the whole seam between the control plane and Ocelot: no internal interface is
 /// replaced, no registration order depends on Ocelot's internals, and the file stays
 /// readable for an operator who wants to see what a gateway is actually running.
@@ -26,19 +26,14 @@ public sealed class OcelotConfigurationWriter
     private readonly ConfigurationReloader? _reloader;
 
     /// <param name="directory">Where the configuration file lives.</param>
-    /// <param name="environmentName">
-    /// Ocelot reads <c>ocelot.{Environment}.json</c> — <c>ocelot.Production.json</c> by
-    /// default — so the file written has to be the one it reads. Writing a plain
-    /// <c>ocelot.json</c> would put the published configuration somewhere nothing looks,
-    /// and the gateway would serve whatever it started with and report no reason.
-    /// </param>
+    /// <param name="environmentName">Retained for existing call sites; deliberately ignored.</param>
     public OcelotConfigurationWriter(
         string directory,
-        string environmentName = "Production",
+        string? environmentName = null,
         ConfigurationReloader? reloader = null)
     {
         _directory = directory;
-        _fileName = $"ocelot.{environmentName}.json";
+        _fileName = "ocelot.json";
         _reloader = reloader;
     }
 

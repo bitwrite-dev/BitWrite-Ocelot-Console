@@ -1,8 +1,8 @@
 # Gateway node fleet
 
-The nodes that serve traffic. A node is an Ocelot 18 process that learns what to
+The nodes that serve traffic. A node is an Ocelot 20 process that learns what to
 route from the control plane: it subscribes to the publication channels in Redis,
-loads the snapshot a notification names, writes the file Ocelot reads, and reloads
+loads the snapshot a notification names, overwrites `ocelot.json`, and reloads
 its pipeline without restarting.
 
 The control plane holds the desired state — routes, services, settings, snapshots,
@@ -24,9 +24,15 @@ nodes/
 | `Configuration/ConfigurationSubscriber` | Takes a publication notification and loads the snapshot it names. |
 | `Configuration/OcelotConfigurationWriter` | Writes the file Ocelot reads and nothing else. |
 | `Configuration/FileConfigurationPoller`, `ConfigurationReloader` | Ocelot reloads the file without a restart. |
-| `Configuration/PublishedEnvironment` | The one setting that names both the Redis keys and the file. |
+| `Configuration/PublishedEnvironment` | The environment setting selects Redis publication data; it never selects the Ocelot file. |
 | `Configuration/GatewayRegistrar` | Registers the node with the control plane so a publication can name it. |
 | `Configuration/GatewayStartupValidator` | Refuses to start on an environment mismatch before it routes anything. |
+
+## Ocelot runtime configuration
+
+All three Nodes load and write exactly one Ocelot file: `ocelot.json`. It is copied to the runtime output directory and starts with an empty, safe configuration. A successful publication replaces this same file atomically with the Ocelot configuration from the published Snapshot. Ocelot's file poller then reloads the published configuration.
+
+`ASPNETCORE_ENVIRONMENT` does not participate in Ocelot file selection. `Gateway:Environment` remains responsible for selecting the Snapshot, Current Publication, and Redis keys only. The Node projects do not use or ship `ocelot.Development.json`, `ocelot.Production.json`, or other environment-specific Ocelot files.
 
 ## The settings a node reads
 
@@ -35,7 +41,7 @@ variable spelling for a container start.
 
 | Setting | Variable | Default | What it does |
 | --- | --- | --- | --- |
-| `Gateway:Environment` | `GATEWAY_ENVIRONMENT` | `Production` | Which environment's configuration this node serves. Names both the Ocelot file (`ocelot.{Environment}.json`) and the Redis keys the snapshots live under. |
+| `Gateway:Environment` | `GATEWAY_ENVIRONMENT` | `Production` | Which environment's snapshot/publication data this node serves and which Redis keys it reads. It does not change the Ocelot configuration filename. |
 | `Gateway:NodeName` | `GATEWAY_NODENAME` | the assembly name | What the node registers itself as. Two nodes serving the same environment must differ, or the second shares the first's gateway id. |
 | `Gateway:ControlPlaneUrl` | — | `http://localhost:5039` | Where the control plane is. Without it the node still takes publications from Redis but cannot be registered or published to. |
 | `Gateway:HeartbeatSeconds` | — | `30` | How often the node reports that it is still there. |

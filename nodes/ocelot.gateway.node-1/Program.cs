@@ -25,28 +25,12 @@ var host = Host.CreateDefaultBuilder(args)
             var applicationConfiguration = config.Build();
             var published = PublishedEnvironment.FromConfiguration(applicationConfiguration);
 
-            // Ocelot 20's DiskFileConfigurationRepository resolves its file from
-            // AppContext.BaseDirectory. Startup seeding and AddOcelot must use that
-            // exact directory; the host content root can be the project directory
-            // when launched from source and would make the subscriber write a file
-            // that Ocelot never polls.
+            // Ocelot's disk repository and the publication writer share this
+            // single file. ASPNETCORE_ENVIRONMENT selects host services only; it
+            // never changes the Ocelot configuration source.
             var contentRoot = AppContext.BaseDirectory;
-
-            // Use the same assembly directory for startup seeding and Ocelot's
-            // file repository. This keeps the file Ocelot loads at startup identical
-            // to the file the publication writer updates later.
-            // Ocelot reads a file. This is that file, and it is a real requirement: Ocelot
-            // loads it during startup, before the subscriber can act on a publication.
-            // What fills it afterwards is the subscriber.
-            //
-            // The file has to exist under the name this node's environment spells, and
-            // Ocelot reads it as required — so a node configured for an environment whose
-            // file was never shipped would fail to start over a name rather than over a
-            // configuration. The shipped template is copied there once, before Ocelot
-            // looks, and only when the file is missing.
             PublishedEnvironment.EnsureConfigurationFile(contentRoot, published);
-
-            config.AddOcelot(contentRoot, context.HostingEnvironment);
+            PublishedEnvironment.AddOcelotConfiguration(config, contentRoot);
         });
 
         web.ConfigureServices(GatewayNodeStartup.ConfigureServices);

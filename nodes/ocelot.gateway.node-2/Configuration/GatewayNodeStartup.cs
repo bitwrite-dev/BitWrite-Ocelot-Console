@@ -72,10 +72,8 @@ public static class GatewayNodeStartup
 
         services.AddSingleton(serviceProvider =>
         {
-            var environment = serviceProvider.GetRequiredService<IHostEnvironment>();
-
             return new OcelotConfigurationWriter(
-                environment.ContentRootPath,
+                AppContext.BaseDirectory,
                 published.FileBaseName,
                 serviceProvider.GetRequiredService<ConfigurationReloader>());
         });

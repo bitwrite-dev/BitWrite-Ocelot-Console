@@ -36,14 +36,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!--
-      Ocelot reads ocelot.{Environment}.json and resolves the path from the output
-      directory, so both names ship. What fills them is the subscriber; what they hold
-      at startup is nothing, which is correct for a gateway that has not been told what
-      to serve.
-    -->
+    <!-- Every environment publishes into the same Ocelot runtime file. -->
     <None Update="ocelot.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="ocelot.Production.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -1,27 +1,13 @@
+using Microsoft.Extensions.Configuration;
+
 namespace ocelot.gateway.node1.Configuration;
 
 /// <summary>
 /// The environment this node serves, and the names that follow from it.
 /// </summary>
 /// <remarks>
-/// One setting, not two, because the file and the key have to agree: Ocelot reads its
-/// configuration from a file named after the environment, and the control plane stores
-/// a published snapshot under the environment it was published for. A gateway that
-/// wrote <c>ocelot.Staging.json</c> while Ocelot read <c>ocelot.Production.json</c>, or
-/// that loaded a production snapshot into a development file, would serve one
-/// environment's routes while claiming another's name — and neither would report it.
-///
-/// Two spellings rather than one because the two sides disagree: Redis keys carry the
-/// normalised lower-case name the control plane's value object produces, and Ocelot's
-/// file name is spelled the way Ocelot spells it. Both come from the one configured
-/// name, so neither is written out by hand at a call site.
-///
-/// Configurable rather than constant (#529) because a fleet is more than one node:
-/// node-2 serving staging is a different environment in the same layout, not a fork of
-/// this file. Derived from configuration rather than from
-/// <c>ASPNETCORE_ENVIRONMENT</c>: that names how the process is deployed, not which
-/// environment's configuration it serves, and the two have to be the same name for the
-/// pair to mean anything.
+/// The configured environment selects the Redis publication and snapshot keys.
+/// Ocelot itself always reads the independent, fixed <c>ocelot.json</c> file.
 /// </remarks>
 public sealed class PublishedEnvironment
 {
@@ -34,8 +20,7 @@ public sealed class PublishedEnvironment
     /// <summary>The setting that names the environment this node serves.</summary>
     public const string EnvironmentSetting = "Environment";
 
-    /// <summary>The file the build ships, and the template every other name starts from.</summary>
-    public const string TemplateFileName = "ocelot.json";
+    public const string OcelotConfigurationFileName = "ocelot.json";
 
     private PublishedEnvironment(string configured, string gatewayId)
     {
@@ -58,11 +43,11 @@ public sealed class PublishedEnvironment
     /// <summary>The environment as it appears in a Redis key.</summary>
     public string KeySegment { get; }
 
-    /// <summary>The environment as it appears in the file name Ocelot reads.</summary>
+    /// <summary>The configured environment spelling used when matching publication notifications.</summary>
     public string FileBaseName { get; }
 
     /// <summary>The file Ocelot reads and the subscriber writes.</summary>
-    public string ConfigurationFile => $"ocelot.{FileBaseName}.json";
+    public string ConfigurationFile => OcelotConfigurationFileName;
 
     /// <summary>Where the published snapshot for this environment is stored.</summary>
     public string SnapshotKey(string version) => $"ocelot:snapshot:{KeySegment}:{version}";
@@ -145,27 +130,29 @@ public sealed class PublishedEnvironment
     }
 
     /// <summary>
-    /// Makes sure the file this node's Ocelot reads exists, from the shipped template.
+    /// Ensures the single Ocelot configuration file exists before Ocelot loads it.
     /// </summary>
-    /// <remarks>
-    /// Ocelot loads its file during startup, before the subscriber can act on a
-    /// publication, and it is registered as required — so a node configured for an
-    /// environment whose file was never shipped would fail to start over a name. The
-    /// template is copied once to the configured name, and the subscriber fills it
-    /// afterwards. A node already serving an environment keeps its file: this only
-    /// ever creates what is missing.
-    /// </remarks>
     public static void EnsureConfigurationFile(string contentRoot, PublishedEnvironment environment)
     {
-        var target = Path.Combine(contentRoot, environment.ConfigurationFile);
+        var target = Path.Combine(contentRoot, OcelotConfigurationFileName);
         if (File.Exists(target))
             return;
 
-        var template = Path.Combine(contentRoot, TemplateFileName);
-        if (!File.Exists(template))
-            return;
-
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Copy(template, target);
+        Directory.CreateDirectory(contentRoot);
+        File.WriteAllText(target,
+            """{"Routes":[],"DynamicRoutes":[],"Aggregates":[],"GlobalConfiguration":{}}""");
     }
+
+    /// <summary>
+    /// Registers only ocelot.json. The ASP.NET hosting environment is deliberately
+    /// absent from this API so it cannot select an environment-specific Ocelot file.
+    /// </summary>
+    public static IConfigurationBuilder AddOcelotConfiguration(
+        IConfigurationBuilder builder,
+        string contentRoot) =>
+        builder.SetBasePath(contentRoot)
+            .AddJsonFile(
+                OcelotConfigurationFileName,
+                optional: false,
+                reloadOnChange: true);
 }
