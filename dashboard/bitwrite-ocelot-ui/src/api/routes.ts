@@ -123,14 +123,27 @@ export function getRoute(id: string, signal?: AbortSignal) {
   return apiRequest<RouteRecord>(`/api/v1/routes/${encodeURIComponent(id)}`, { signal, environmentScoped: true })
 }
 
+/** Converts the editor's authentication scheme name to the API DTO contract. */
+function toRouteWireRequest(request: RouteWriteRequest) {
+  return {
+    ...request,
+    authenticationOptions: request.authenticationOptions
+      ? {
+          authenticationProviderKey: request.authenticationOptions.scheme ?? '',
+          allowedScopes: request.authenticationOptions.allowedScopes,
+        }
+      : null,
+  }
+}
+
 export function validateRoute(request: RouteWriteRequest, signal?: AbortSignal, routeId?: string) {
   return apiRequest<RouteValidationResponse>('/api/v1/routes/validate', {
-    method: 'POST', environmentScoped: true, signal, body: JSON.stringify({ ...request, routeId }),
+    method: 'POST', environmentScoped: true, signal, body: JSON.stringify({ ...toRouteWireRequest(request), routeId }),
   })
 }
 
 export function createRoute(request: RouteWriteRequest) {
-  return apiRequest<RouteRecord>('/api/v1/routes', { method: 'POST', environmentScoped: true, body: JSON.stringify(request) })
+  return apiRequest<RouteRecord>('/api/v1/routes', { method: 'POST', environmentScoped: true, body: JSON.stringify(toRouteWireRequest(request)) })
 }
 
 export function updateRoute(id: string, request: RouteWriteRequest) {
