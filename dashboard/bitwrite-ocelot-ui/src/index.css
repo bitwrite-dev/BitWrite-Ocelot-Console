@@ -1512,6 +1512,14 @@ body { background: var(--canvas); color: var(--text-primary); }
 }
 
 
+.route-editor-claims{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid var(--border-subtle,#dce4eb);border-radius:10px;background:rgba(247,250,252,.7)}
+.route-editor-claims-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.route-editor-claims-heading>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.route-editor-claims-heading b{font-size:12px;color:var(--text-primary,#263746)}
+.route-editor-claims-heading small{font-size:11px;line-height:1.5;color:var(--text-muted,#758391)}
+.route-editor-claim-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px;align-items:end;gap:10px;padding:10px;border:1px solid var(--border-subtle,#e0e6ec);border-radius:8px;background:#fff}
+.route-editor-claim-row .route-editor-remove{margin-bottom:2px}
+@media(max-width:640px){.route-editor-claims-heading{flex-wrap:wrap}.route-editor-claim-row{grid-template-columns:minmax(0,1fr) 32px}.route-editor-claim-row .service-field:nth-child(2){grid-column:1}.route-editor-claim-row .route-editor-remove{grid-column:2;grid-row:1 / span 2}}
 /* Keep the return action outside the Route heading card so it aligns with the page grid. */
 .route-editor-topline {
   box-sizing: border-box;
