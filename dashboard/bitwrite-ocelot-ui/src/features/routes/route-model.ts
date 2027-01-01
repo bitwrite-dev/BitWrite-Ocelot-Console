@@ -14,6 +14,13 @@ export interface ServiceEndpointSource {
 }
 
 /** Copies every active Service endpoint into a Route's editable target list. */
+export function resolveLoadBalancerOptions(
+  current: RouteWriteRequest['loadBalancerOptions'],
+  targetCount: number,
+): RouteWriteRequest['loadBalancerOptions'] {
+  return current ?? (targetCount > 1 ? { algorithm: 'RoundRobin' } : null)
+}
+
 export function targetsFromServiceEndpoints(endpoints: ServiceEndpointSource[]): DownstreamTargetDraft[] {
   return endpoints
     .filter(endpoint => endpoint.isActive)
