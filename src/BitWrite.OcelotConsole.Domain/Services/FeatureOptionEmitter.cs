@@ -28,9 +28,9 @@ public class NotExpressibleException : DomainException
 /// Maps the domain's feature options onto an Ocelot configuration.
 /// </summary>
 /// <remarks>
-/// Written against Ocelot 18, the minimum supported version. Emitting the oldest
-/// shape is what lets a single snapshot reach 18, 19 and 20 alike, and 18 is
-/// where the reference for these field names comes from.
+/// Targets the Ocelot 20 configuration contract. Route-level authorization is
+/// expressed only through RouteClaimsRequirement; scopes belong to
+/// AuthenticationOptions.AllowedScopes.
 /// <para>
 /// Later versions reworked the transformation blocks — 20 replaced the paired
 /// header dictionaries and added \`Remove\` — so this is the one place a
@@ -70,19 +70,19 @@ internal static class FeatureOptionEmitter
             return null;
         }
 
-        // Policies and scopes are not supported in Ocelot 18
+        // Ocelot 20 exposes RouteClaimsRequirement, not route-level policy or scope blocks.
         if (options.Policies.Count > 0)
         {
             throw new NotExpressibleException(
                 "authorizationOptions.policies",
-                $"Ocelot {version} has no route-level policy; only claim requirements are supported");
+                $"Ocelot {version} Route configuration has no policy field; use RouteClaimsRequirement");
         }
 
         if (options.Scopes.Count > 0)
         {
             throw new NotExpressibleException(
                 "authorizationOptions.scopes",
-                $"Ocelot {version} has no route-level scope; scopes belong to AuthenticationOptions.AllowedScopes");
+                $"Ocelot {version} Route configuration has no separate scope field; use AuthenticationOptions.AllowedScopes");
         }
 
         if (options.Requirements.Count == 0) return null;
