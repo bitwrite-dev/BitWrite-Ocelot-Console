@@ -23,6 +23,15 @@ public interface IOcelotConfigurationActivation
     /// <paramref name="expected"/> or the timeout expires.
     /// </summary>
     /// <returns><see langword="true"/> when the candidate is confirmed active.</returns>
+    /// <summary>
+    /// Validates a candidate with Ocelot's own configuration creator without
+    /// waiting for it to become active or changing the active repository.
+    /// Call this before closing the Gateway Request Gate.
+    /// </summary>
+    Task<IReadOnlyList<string>> ValidateConfigurationAsync(
+        FileConfiguration candidate,
+        CancellationToken cancellationToken = default);
+
     Task<bool> WaitForActiveConfigurationAsync(
         FileConfiguration expected,
         TimeSpan timeout,
@@ -67,6 +76,26 @@ public sealed class OcelotConfigurationActivation : IOcelotConfigurationActivati
 
         _repository = repository;
         _creator = creator;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> ValidateConfigurationAsync(
+        FileConfiguration candidate,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var result = await _creator.Create(candidate).ConfigureAwait(false);
+        if (!result.IsError && result.Data is not null)
+        {
+            return [];
+        }
+
+        return result.Errors
+            .Select(error => error.Message)
+            .Where(message => !string.IsNullOrWhiteSpace(message))
+            .ToArray();
     }
 
     /// <inheritdoc />
