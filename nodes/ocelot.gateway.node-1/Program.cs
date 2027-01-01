@@ -32,12 +32,9 @@ var host = Host.CreateDefaultBuilder(args)
             // that Ocelot never polls.
             var contentRoot = AppContext.BaseDirectory;
 
-            // Ocelot resolves its configuration file from the content root, so this has to
-            // be set before the callback below reads it — and it is itself a configuration
-            // callback, so it comes first in the chain. The assembly's own directory, rather
-            // than the working directory: that is the project folder when launched from
-            // there and the output folder when deployed, and only the assembly's directory
-            // is the same place in both.
+            // Use the same assembly directory for startup seeding and Ocelot's
+            // file repository. This keeps the file Ocelot loads at startup identical
+            // to the file the publication writer updates later.
             // Ocelot reads a file. This is that file, and it is a real requirement: Ocelot
             // loads it during startup, before the subscriber can act on a publication.
             // What fills it afterwards is the subscriber.
