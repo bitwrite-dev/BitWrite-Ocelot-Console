@@ -429,6 +429,47 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return;
         }
 
+        // Validate the candidate with Ocelot before draining requests or closing
+        // admission. In particular, AuthenticationProviderKey values must name
+        // schemes registered by this Gateway host; API-host registrations do not
+        // satisfy Ocelot's Gateway validation.
+        IReadOnlyList<string> validationErrors;
+        try
+        {
+            validationErrors = await _ocelotActivation.ValidateConfigurationAsync(
+                expectedOcelot, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
+            _logger.LogError(
+                exception,
+                "Snapshot {Version} Ocelot pre-validation failed; the active release and RequestGate remain unchanged.",
+                version);
+            await ReportActivationResultAsync(
+                publication,
+                false,
+                $"Snapshot {version} Ocelot pre-validation failed: {exception.Message}",
+                cancellationToken);
+            return;
+        }
+
+        if (validationErrors.Count > 0)
+        {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
+            var diagnostics = string.Join("; ", validationErrors);
+            _logger.LogError(
+                "Snapshot {Version} was rejected by Ocelot pre-validation; the active release and RequestGate remain unchanged: {Diagnostics}",
+                version,
+                diagnostics);
+            await ReportActivationResultAsync(
+                publication,
+                false,
+                $"Snapshot {version} failed Ocelot validation: {diagnostics}",
+                cancellationToken);
+            return;
+        }
+
         if (!await _gate.DrainAsync(_drainTimeout, cancellationToken))
         {
             await DisposeCandidateRuntimeAsync(candidateRuntime);
