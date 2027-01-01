@@ -1,7 +1,7 @@
 using System.Text.Json;
+using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 using BitWrite.OcelotConsole.Plugin.Abstractions;
 using BitWrite.OcelotConsole.Plugin.Configuration;
-using BitWrite.OcelotConsole.Infrastructure.Tests.Plugins;
 
 namespace BitWrite.OcelotConsole.Plugin.RateLimiting;
 
