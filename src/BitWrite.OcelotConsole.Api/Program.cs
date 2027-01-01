@@ -104,16 +104,6 @@ namespace BitWrite.OcelotConsole.Api
             // PE-08.02: third-party publisher certificates require explicit approval.
             builder.Services.AddScoped<Infra.Plugins.Trust.PluginPublisherTrustStore>();
 
-            var pluginOptions = builder.Configuration
-                .GetSection(ConfigurationPluginOptions.SectionName)
-                .Get<ConfigurationPluginOptions>() ?? new ConfigurationPluginOptions();
-            builder.Services.AddSingleton(sp =>
-                ConfigurationPluginCatalog.FromDirectory(
-                    pluginOptions.Directory,
-                    builder.Environment.ContentRootPath,
-                    sp.GetService<ILogger<ConfigurationPluginCatalog>>()));
-            builder.Services.AddSingleton<AppInterfaces.IConfigurationPluginCatalog>(sp =>
-                sp.GetRequiredService<ConfigurationPluginCatalog>());
             builder.Services.AddSingleton<Infra.Plugins.PluginManifestCatalog>();
             builder.Services.AddSingleton<AppInterfaces.IPluginManifestCatalog>(sp =>
                 sp.GetRequiredService<Infra.Plugins.PluginManifestCatalog>());
