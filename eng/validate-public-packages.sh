@@ -103,7 +103,6 @@ done
 
 for sample in \
   "ThirdParty.Plugin.Abstractions.Sample" \
-  "ThirdParty.ConfigurationPlugin" \
   "ThirdParty.RuntimePlugin" \
   "BitWrite.Official.RuntimePlugin"; do
   cp -R "samples/$sample" "$samples_dir/"
