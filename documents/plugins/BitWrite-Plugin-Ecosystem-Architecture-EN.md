@@ -340,7 +340,16 @@ These Plugins provide behavior associated with Services and Routes.
 Examples:
 
 -   Rate Limiting
--   JWT Authentication
+-   A custom Service/Route authentication provider that is not available
+    through the Gateway's native ASP.NET Core/Ocelot authentication schemes
+
+Standard JWT Bearer authentication is a native Gateway Host capability. The
+Gateway registers the real `Bearer` scheme at startup, and a Route references
+it through Ocelot's `AuthenticationProviderKey`. Standard JWT authentication
+is not a Plugin and must not require Plugin registration or activation. A
+Plugin is justified only when a deployment needs an additional/custom
+authentication provider or behavior that is not supplied by the native
+Gateway/Ocelot integration.
 
 A Service/Route Plugin can be configured at the Service or Route level.
 A Service groups Routes so that a shared Plugin configuration can be
