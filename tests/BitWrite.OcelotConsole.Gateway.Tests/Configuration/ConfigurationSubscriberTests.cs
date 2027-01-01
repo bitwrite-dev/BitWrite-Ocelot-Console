@@ -99,7 +99,7 @@ public class ConfigurationSubscriberTests : IDisposable
     private static string NotificationFor(string environment, string version) =>
         $$"""{"Version":"{{version}}","Environment":"{{environment}}","PublicationId":"0a2732a8-dceb-4da3-878a-f3e8290a06ca"}""";
 
-    private string ConfigPath => Path.Combine(_directory, "ocelot.Production.json");
+    private string ConfigPath => Path.Combine(_directory, "ocelot.json");
 
     /// <summary>
     /// A notification exactly as the control plane publishes it, captured from a real
