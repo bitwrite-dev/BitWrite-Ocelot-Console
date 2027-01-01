@@ -108,6 +108,20 @@ namespace BitWrite.OcelotConsole.Api
             builder.Services.AddSingleton<AppInterfaces.IPluginManifestCatalog>(sp =>
                 sp.GetRequiredService<Infra.Plugins.PluginManifestCatalog>());
 
+            // Configuration contribution contracts remain in use by route and
+            // snapshot validation. The legacy Rate Limiting plugin itself is
+            // removed; package-backed implementation loading is a separate migration.
+            var pluginOptions = builder.Configuration
+                .GetSection(ConfigurationPluginOptions.SectionName)
+                .Get<ConfigurationPluginOptions>() ?? new ConfigurationPluginOptions();
+            builder.Services.AddSingleton(sp =>
+                ConfigurationPluginCatalog.FromDirectory(
+                    pluginOptions.Directory,
+                    builder.Environment.ContentRootPath,
+                    sp.GetService<ILogger<ConfigurationPluginCatalog>>()));
+            builder.Services.AddSingleton<AppInterfaces.IConfigurationPluginCatalog>(sp =>
+                sp.GetRequiredService<ConfigurationPluginCatalog>());
+
             // Domain Services (registered as concrete for internal use)
             builder.Services.AddScoped<DomainServices.ConfigurationBuilder>();
             builder.Services.AddScoped<DomainServices.ConfigurationCanonicalizer>();
