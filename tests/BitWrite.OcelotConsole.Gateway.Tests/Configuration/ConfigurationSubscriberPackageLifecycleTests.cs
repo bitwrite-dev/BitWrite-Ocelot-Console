@@ -683,6 +683,11 @@ public sealed class ConfigurationSubscriberPackageLifecycleTests
 
     private sealed class AcknowledgingOcelotActivation : IOcelotConfigurationActivation
     {
+        public Task<IReadOnlyList<string>> ValidateConfigurationAsync(
+            global::Ocelot.Configuration.File.FileConfiguration candidate,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
         public Task<bool> WaitForActiveConfigurationAsync(
             global::Ocelot.Configuration.File.FileConfiguration expected,
             TimeSpan timeout,
