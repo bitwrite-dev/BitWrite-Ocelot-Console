@@ -39,7 +39,13 @@ export function useGlobalConfigurationMutations() {
         api.resources.globalConfiguration.update(body),
       // Every page that shows the effective configuration derives from this
       // document, so a save makes all of it stale.
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: globalConfigKeys.detail() }),
+      onSuccess: () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: globalConfigKeys.detail() }),
+          // The Sidebar draft badge and Overview pending count derive from this
+          // resource too; refresh them as soon as the configuration is saved.
+          queryClient.invalidateQueries({ queryKey: ['overview'] }),
+        ]).then(() => undefined),
     }),
   }
 }

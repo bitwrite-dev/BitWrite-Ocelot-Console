@@ -18,10 +18,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Ocelot reads ocelot.{Environment}.json at startup; both names ship so the
-         requirement is met wherever the host resolves its content root. -->
+    <!-- Gateway tests follow the same single-file publication contract as the Node hosts. -->
     <None Update="ocelot.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="ocelot.Production.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

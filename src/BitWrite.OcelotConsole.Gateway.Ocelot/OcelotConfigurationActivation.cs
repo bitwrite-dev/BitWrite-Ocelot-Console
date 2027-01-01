@@ -19,6 +19,15 @@ namespace BitWrite.OcelotConsole.Gateway.Ocelot;
 public interface IOcelotConfigurationActivation
 {
     /// <summary>
+    /// Validates a candidate with Ocelot's own configuration creator without
+    /// waiting for it to become active or changing the active repository.
+    /// Call this before closing the Gateway Request Gate.
+    /// </summary>
+    Task<IReadOnlyList<string>> ValidateConfigurationAsync(
+        FileConfiguration candidate,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Waits until the active internal configuration matches
     /// <paramref name="expected"/> or the timeout expires.
     /// </summary>
@@ -70,6 +79,30 @@ public sealed class OcelotConfigurationActivation : IOcelotConfigurationActivati
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> ValidateConfigurationAsync(
+        FileConfiguration candidate,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var result = await _creator.Create(candidate).ConfigureAwait(false);
+        if (!result.IsError && result.Data is not null)
+        {
+            return [];
+        }
+
+        var diagnostics = result.Errors
+            .Select(error => error.Message)
+            .Where(message => !string.IsNullOrWhiteSpace(message))
+            .ToArray();
+
+        return diagnostics.Length > 0
+            ? diagnostics
+            : ["Ocelot could not create an internal configuration from the candidate."];
+    }
+
+    /// <inheritdoc />
     public async Task<bool> WaitForActiveConfigurationAsync(
         FileConfiguration expected,
         TimeSpan timeout,
@@ -80,7 +113,16 @@ public sealed class OcelotConfigurationActivation : IOcelotConfigurationActivati
         var expectedConfiguration = await _creator.Create(expected).ConfigureAwait(false);
         if (expectedConfiguration.IsError || expectedConfiguration.Data is null)
         {
-            return false;
+            var diagnostics = expectedConfiguration.Errors
+                .Select(error => error.Message)
+                .Where(message => !string.IsNullOrWhiteSpace(message))
+                .ToArray();
+            var reason = diagnostics.Length > 0
+                ? string.Join("; ", diagnostics)
+                : "Ocelot did not produce an internal configuration.";
+
+            throw new InvalidOperationException(
+                $"Ocelot rejected the candidate configuration during activation acknowledgement: {reason}");
         }
 
         var expectedSignature = Signature(expectedConfiguration.Data);

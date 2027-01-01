@@ -15,8 +15,6 @@ using StackExchange.Redis;
 // The environment this node serves is a setting: the file Ocelot reads and the
 // key the published snapshot is read from both follow from it, and a fleet of
 // nodes differs by that setting rather than by a fork of this file.
-string _contentRoot = AppContext.BaseDirectory;
-
 Task? runtimePipelineTask = null;
 
 var host = Host.CreateDefaultBuilder(args)
@@ -27,28 +25,12 @@ var host = Host.CreateDefaultBuilder(args)
             var applicationConfiguration = config.Build();
             var published = PublishedEnvironment.FromConfiguration(applicationConfiguration);
 
-            // The content root the host resolved, captured so the file registration below
-            // reads the same directory Ocelot will.
-            var contentRoot = context.HostingEnvironment.ContentRootPath;
-
-            // Ocelot resolves its configuration file from the content root, so this has to
-            // be set before the callback below reads it — and it is itself a configuration
-            // callback, so it comes first in the chain. The assembly's own directory, rather
-            // than the working directory: that is the project folder when launched from
-            // there and the output folder when deployed, and only the assembly's directory
-            // is the same place in both.
-            // Ocelot reads a file. This is that file, and it is a real requirement: Ocelot
-            // loads it during startup, before the subscriber can act on a publication.
-            // What fills it afterwards is the subscriber.
-            //
-            // The file has to exist under the name this node's environment spells, and
-            // Ocelot reads it as required — so a node configured for an environment whose
-            // file was never shipped would fail to start over a name rather than over a
-            // configuration. The shipped template is copied there once, before Ocelot
-            // looks, and only when the file is missing.
+            // Ocelot's disk repository and the publication writer share this
+            // single file. ASPNETCORE_ENVIRONMENT selects host services only; it
+            // never changes the Ocelot configuration source.
+            var contentRoot = AppContext.BaseDirectory;
             PublishedEnvironment.EnsureConfigurationFile(contentRoot, published);
-
-            config.AddOcelot(contentRoot, context.HostingEnvironment);
+            PublishedEnvironment.AddOcelotConfiguration(config, contentRoot);
         });
 
         web.ConfigureServices(GatewayNodeStartup.ConfigureServices);

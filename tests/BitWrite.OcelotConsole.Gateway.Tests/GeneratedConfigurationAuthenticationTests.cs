@@ -1,6 +1,9 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using BitWrite.OcelotConsole.Domain.Services;
@@ -10,6 +13,7 @@ using BitWrite.OcelotConsole.Domain.ValueObjects.Identity;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -18,6 +22,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using ocelot.gateway.node1.Configuration;
 using Xunit;
 using ConfigBuilder = Microsoft.Extensions.Configuration.ConfigurationBuilder;
@@ -37,6 +42,9 @@ namespace BitWrite.OcelotConsole.Gateway.Tests;
 public sealed class GeneratedConfigurationAuthenticationTests
 {
     private const string Scheme = "generated-test-scheme";
+    private const string NativeSigningKey = "gateway-native-jwt-test-key-material-at-least-32-bytes";
+    private const string NativeIssuer = "BitWrite.Gateway.Tests";
+    private const string NativeAudience = "BitWrite.Gateway.Tests";
 
     [Fact]
     public async Task GeneratedConfiguration_EnforcesAuthenticationAndClaims()
@@ -79,6 +87,99 @@ public sealed class GeneratedConfigurationAuthenticationTests
             .Should().Be(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task GeneratedConfiguration_UsesNativeJwtBearerWithoutAPlugin()
+    {
+        var downstreamPort = GetFreePort();
+        var gatewayPort = GetFreePort();
+
+        using var downstream = await StartDownstreamAsync(downstreamPort);
+        var configuration = BuildGatewayConfiguration(
+            downstreamPort,
+            JwtBearerDefaults.AuthenticationScheme,
+            "orders.read");
+        configuration["Security:SigningKey"] = NativeSigningKey;
+        configuration["Security:Issuer"] = NativeIssuer;
+        configuration["Security:Audience"] = NativeAudience;
+
+        var ordersKey = configuration.AsEnumerable()
+            .First(entry => entry.Key.EndsWith(":Key", StringComparison.OrdinalIgnoreCase)
+                && entry.Value == "orders")
+            .Key;
+        var ordersRoute = ordersKey[..^":Key".Length];
+        configuration[$"{ordersRoute}:AuthenticationOptions:AuthenticationProviderKey"]
+            .Should().Be(JwtBearerDefaults.AuthenticationScheme);
+        configuration[$"{ordersRoute}:AuthenticationOptions:AllowedScopes:0"]
+            .Should().Be("orders.read");
+
+        using var gateway = await StartGatewayAsync(gatewayPort, configuration);
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{gatewayPort}") };
+
+        (await client.GetAsync("/api/orders")).StatusCode
+            .Should().Be(HttpStatusCode.Unauthorized);
+
+        (await SendBearerAsync(client, "/api/orders", CreateJwtToken("admin"))).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+
+        (await SendBearerAsync(client, "/api/orders", CreateJwtToken("user"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+
+        (await SendBearerAsync(client, "/api/orders", CreateJwtToken("admin", scope: null))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+
+        (await SendBearerAsync(client, "/api/orders", CreateJwtToken("admin", scope: "orders.write"))).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+
+        (await SendBearerAsync(
+            client,
+            "/api/orders",
+            CreateJwtToken("admin", "a-different-signing-key-with-more-than-32-bytes")))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await client.GetAsync("/api/open")).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+    }
+
+    private static string CreateJwtToken(
+        string role,
+        string? signingKey = null,
+        string? scope = "orders.read")
+    {
+        var now = DateTime.UtcNow;
+        var credentials = new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey ?? NativeSigningKey)),
+            SecurityAlgorithms.HmacSha256);
+        var claims = new List<Claim>
+        {
+            new("sub", "gateway-test-user"),
+            new("role", role),
+        };
+        if (scope is not null)
+        {
+            claims.Add(new Claim("scope", scope));
+        }
+
+        var token = new JwtSecurityToken(
+            issuer: NativeIssuer,
+            audience: NativeAudience,
+            claims: claims,
+            notBefore: now.AddSeconds(-1),
+            expires: now.AddMinutes(5),
+            signingCredentials: credentials);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private static Task<HttpResponseMessage> SendBearerAsync(
+        HttpClient client,
+        string path,
+        string token)
+    {
+        var request = new HttpRequestMessage(System.Net.Http.HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client.SendAsync(request);
+    }
+
     private static async Task<HttpResponseMessage> SendAsync(
         HttpClient client,
         string path,
@@ -99,12 +200,19 @@ public sealed class GeneratedConfigurationAuthenticationTests
     /// Builds the same published configuration the Control Plane produces, then
     /// maps it to Ocelot's casing through the real Gateway writer.
     /// </summary>
-    private static IConfigurationRoot BuildGatewayConfiguration(int downstreamPort)
+    private static IConfigurationRoot BuildGatewayConfiguration(
+        int downstreamPort,
+        string authenticationScheme = Scheme,
+        string? allowedScopes = null)
     {
         var routes = new[]
         {
             NewRoute("orders", "/api/orders", downstreamPort,
-                authentication: DomainAuthenticationOptions.Create(Scheme),
+                authentication: DomainAuthenticationOptions.Create(
+                    authenticationScheme,
+                    properties: allowedScopes is null
+                        ? null
+                        : new Dictionary<string, string> { ["scopes"] = allowedScopes }),
                 authorization: AuthorizationOptions.Create(
                     requirements: new Dictionary<string, string> { ["role"] = "admin" })),
             NewRoute("open", "/api/open", downstreamPort,
@@ -206,10 +314,17 @@ public sealed class GeneratedConfigurationAuthenticationTests
                 web.ConfigureServices((context, services) =>
                 {
                     services.AddBitWriteGateway(context.Configuration);
-                    services.AddAuthentication()
-                        .AddScheme<TestAuthenticationOptions, TestAuthenticationHandler>(
-                            Scheme,
-                            _ => { });
+                    if (!string.IsNullOrWhiteSpace(context.Configuration["Security:SigningKey"]))
+                    {
+                        services.AddNativeJwtBearerAuthentication(context.Configuration);
+                    }
+                    else
+                    {
+                        services.AddAuthentication()
+                            .AddScheme<TestAuthenticationOptions, TestAuthenticationHandler>(
+                                Scheme,
+                                _ => { });
+                    }
                 });
 
                 web.Configure(app => app.UseBitWriteRuntimePipeline());

@@ -3,14 +3,15 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock3,
+  AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Clock3,
   GitBranch, Plus, RefreshCw, Search, ShieldCheck, Trash2, X,
 } from 'lucide-react'
 
 import { createRoute, deleteRoute, getEffectiveRoute, getRoute, getRoutePreview, getRoutes, setRouteEnabled, updateRoute, validateRoute } from '../../api/routes'
-import { formatOcelotJson, toCreateRequest } from './route-model'
+import { formatOcelotJson, resolveLoadBalancerOptions, targetsFromServiceEndpoints, toCreateRequest } from './route-model'
 import type { RouteRecord, RouteWriteRequest, RouteValidationResponse } from '../../api/routes'
 import { getServices } from '../../api/services'
+import type { ServiceRecord } from '../../api/services'
 import { getAllPluginRegistrations } from '../../api/plugins'
 import { PluginConfigurationEditor } from '../plugins/PluginConfigurationEditor'
 import { environmentQueryKeys } from '../../api/query-keys'
@@ -49,9 +50,10 @@ function RouteState({ enabled, draft }: { enabled: boolean; draft: boolean }) {
   </div>
 }
 
-function emptyRequest(serviceId: string): RouteWriteRequest {
+function emptyRequest(serviceId: string, endpoints: ServiceRecord['downstreamTargets'] = []): RouteWriteRequest {
   return {
-    key: '', method: 'GET', upstreamPath: '/', host: null, serviceId, downstreamTargets: [{ host: '', port: 8080, scheme: 'http', path: '/' }],
+    key: '', method: 'GET', upstreamPath: '/', host: null, serviceId,
+    downstreamTargets: targetsFromServiceEndpoints(endpoints).map(target => ({ ...target, port: Number(target.port) })),
     authenticationOptions: null, authorizationOptions: null, rateLimitOptions: null, qosOptions: null, cacheOptions: null,
     loadBalancerOptions: null, headerTransformations: null, claimTransformations: null, queryTransformations: null,
     priority: 0, routeIsCaseSensitive: false, downstreamMethod: null, downstreamPathTemplate: null,
@@ -64,7 +66,7 @@ function fromRoute(route: RouteRecord): RouteWriteRequest {
   return {
     key: route.key, method: route.method, upstreamPath: route.upstreamPath, host: route.host, serviceId: route.serviceId,
     downstreamTargets: route.downstreamTargets, authenticationOptions: route.authenticationOptions,
-    authorizationOptions: route.authorizationOptions, rateLimitOptions: route.rateLimitOptions, qosOptions: route.qosOptions,
+    authorizationOptions: route.authorizationOptions ? { policies: [], scopes: [], requirements: route.authorizationOptions.requirements ?? {} } : null, rateLimitOptions: route.rateLimitOptions, qosOptions: route.qosOptions,
     cacheOptions: route.cacheOptions, loadBalancerOptions: route.loadBalancerOptions,
     headerTransformations: route.headerTransformations, claimTransformations: route.claimTransformations,
     queryTransformations: route.queryTransformations, priority: route.priority, routeIsCaseSensitive: route.routeIsCaseSensitive,
@@ -81,7 +83,7 @@ function fromRoute(route: RouteRecord): RouteWriteRequest {
 function RouteForm({ initial, validationRouteId, services, pending, error, onClose, onSubmit, standalone = false }: {
   initial: RouteWriteRequest
   validationRouteId?: string
-  services: { id: string; name: string }[]
+  services: Pick<ServiceRecord, 'id' | 'name' | 'downstreamTargets'>[]
   pending: boolean
   error: string | null
   onClose: () => void
@@ -146,7 +148,11 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
       return null
     }
     setLocalError(null)
-    return toCreateRequest(form, selectedMethods[0], targets)
+    return toCreateRequest({
+      ...form,
+      loadBalancerOptions: resolveLoadBalancerOptions(form.loadBalancerOptions, targets.length),
+      authorizationOptions: form.authorizationOptions ? { ...form.authorizationOptions, requirements: Object.fromEntries(Object.entries(form.authorizationOptions.requirements).filter(([key]) => key.trim() && !key.startsWith('__draft_claim_'))) } : null,
+    }, selectedMethods[0], targets)
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -195,12 +201,12 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
     RouteIsCaseSensitive: form.routeIsCaseSensitive,
     ...(form.authenticationOptions ? {
       AuthenticationOptions: {
-        AuthenticationProviderKey: 'Bearer',
+        AuthenticationProviderKey: form.authenticationOptions.scheme || '',
         AllowedScopes: form.authenticationOptions.allowedScopes,
       },
     } : {}),
-    ...(form.authorizationOptions && Object.keys(form.authorizationOptions.requirements).length > 0
-      ? { RouteClaimsRequirement: form.authorizationOptions.requirements }
+    ...(form.authorizationOptions && Object.keys(form.authorizationOptions.requirements).some(key => key.trim() && !key.startsWith('__draft_claim_'))
+      ? { RouteClaimsRequirement: Object.fromEntries(Object.entries(form.authorizationOptions.requirements).filter(([key]) => key.trim() && !key.startsWith('__draft_claim_'))) }
       : {}),
     ...(form.rateLimitOptions ? {
       RateLimitOptions: {
@@ -248,9 +254,11 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
 
   return <div className={standalone ? "route-editor-backdrop route-editor-backdrop--standalone" : "route-editor-backdrop"}>
     <section className="route-editor" aria-labelledby="route-form-title">
+      <div className="route-editor-topline">
+        <button className="route-editor-back" type="button" onClick={onClose} disabled={pending || validating}><ArrowLeft size={16} /> Routes</button>
+      </div>
       <header className="route-editor-header">
         <div className="route-editor-heading">
-          <button className="route-editor-back" type="button" onClick={onClose} disabled={pending || validating}><ArrowLeft size={16} /> Routes</button>
           <div className="eyebrow">GATEWAY MANAGEMENT / ROUTE CONFIGURATION</div>
           <h1 id="route-form-title">{isEdit ? 'Edit route' : 'Create a route'}</h1>
           <p>Define how incoming requests are matched and forwarded to your downstream service.</p>
@@ -277,7 +285,7 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
                 <small>Select one or more methods. The current API still accepts a single method, so saving is temporarily limited to one selection.</small>
               </div>
               <label className="service-field route-editor-span-2"><span>Upstream path <i>Required</i></span><input required maxLength={500} value={form.upstreamPath} onChange={event => set('upstreamPath', event.target.value)} placeholder="/api/orders/{id}" /><small>Path exposed by the Gateway to incoming clients.</small></label>
-              <label className="service-field"><span>Host restriction</span><input maxLength={200} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /><small>Leave empty to match any host.</small></label>
+              <label className="service-field"><span className="gc-field-label-row"><span>Incoming host match</span><i>Optional</i><span className="gc-help-wrap"><button className="gc-help-trigger" type="button" aria-label="What is incoming host match?" aria-describedby="route-host-match-help"><CircleHelp size={15} /></button><span className="gc-help-tooltip" id="route-host-match-help" role="tooltip">Matches the HTTP Host header sent by the client. Enter a domain such as api.example.com to apply this route only to requests for that host. Leave it empty to match requests from any host.</span></span></span><input maxLength={200} value={form.host ?? ''} onChange={event => set('host', event.target.value || null)} placeholder="api.example.com" /><small>Optional: restrict this route to requests sent to a specific host.</small></label>
               <label className="service-field"><span>Priority</span><input type="number" min={0} max={1000} value={form.priority} onChange={event => set('priority', Number(event.target.value))} /></label>
               <label className="route-editor-toggle route-editor-span-2"><input type="checkbox" checked={form.routeIsCaseSensitive} onChange={event => set('routeIsCaseSensitive', event.target.checked)} /><span><b>Case-sensitive path matching</b><small>Distinguish uppercase and lowercase characters in the upstream path.</small></span></label>
             </div>
@@ -286,9 +294,15 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
           <section className="route-editor-section">
             <div className="route-editor-section-title"><span className="route-editor-index">02</span><div><h2>Service & downstream</h2><p>Select the Service and configure the destination endpoint or endpoints.</p></div></div>
             <div className="route-editor-fields">
-              <label className="service-field route-editor-span-2"><span>Service <i>Required</i></span><select required value={form.serviceId} onChange={event => set('serviceId', event.target.value)}><option value="">Select a Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
+              <label className="service-field route-editor-span-2"><span>Service <i>Required</i></span><select required value={form.serviceId} onChange={event => {
+                const serviceId = event.target.value
+                const selected = services.find(service => service.id === serviceId)
+                set('serviceId', serviceId)
+                setTargets(selected ? targetsFromServiceEndpoints(selected.downstreamTargets) : [])
+              }}><option value="">Select a Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
             </div>
-            <div className="route-editor-target-head"><div><h3>Downstream targets</h3><p>One or more destination endpoints for this route.</p></div><button className="service-button service-button--secondary service-button--small" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={14}/> Add target</button></div>
+            <div className="route-editor-target-head"><div><h3>Downstream targets</h3><p>Active endpoints are copied from the selected Service. This Route keeps its own target list; later Service edits do not silently change existing Routes.</p></div><button className="route-editor-add-target" type="button" onClick={() => setTargets(current => [...current, { host: '', port: '8080', scheme: 'http', path: '/' }])}><Plus size={15} aria-hidden="true" /><span>Add target</span></button></div>
+            {targets.length === 0 && <p className="route-editor-empty-targets">The selected Service has no active endpoints. Add an active endpoint to the Service or add a Route-specific target.</p>}
             <div className="route-editor-targets">
               {targets.map((target, index) => <div className="route-editor-target" key={index}>
                 <div className="route-editor-target-number">{String(index + 1).padStart(2, '0')}</div>
@@ -346,17 +360,29 @@ function RouteForm({ initial, validationRouteId, services, pending, error, onClo
                 {form.cacheOptions && <label className="service-field"><span>Time to live (seconds)</span><input type="number" min={1} value={form.cacheOptions.ttlSeconds} onChange={event=>set('cacheOptions',{ttlSeconds:Number(event.target.value)})}/></label>}
               </div>
               <div className="route-editor-policy">
-                <label className="route-editor-policy-toggle"><input type="checkbox" checked={Boolean(form.loadBalancerOptions)} onChange={event=>set('loadBalancerOptions',event.target.checked?{algorithm:'RoundRobin'}:null)}/><span><b>Load balancing</b><small>Select how targets are distributed.</small></span></label>
-                {form.loadBalancerOptions && <label className="service-field"><span>Algorithm</span><select value={form.loadBalancerOptions.algorithm} onChange={event=>set('loadBalancerOptions',{algorithm:event.target.value})}>{['RoundRobin','LeastConnection','NoLoadBalancer','CookieStickySessions','LeastResponseTime'].map(value=><option key={value}>{value}</option>)}</select></label>}
+                <label className="route-editor-policy-toggle"><input type="checkbox" checked={Boolean(form.loadBalancerOptions) || targets.length > 1} disabled={targets.length > 1} onChange={event=>set('loadBalancerOptions',event.target.checked?{algorithm:'RoundRobin'}:null)}/><span><b>Load balancing</b><small>{targets.length > 1 ? 'Automatically enabled because this Route has multiple downstream targets.' : 'Select how requests are distributed across downstream targets.'}</small></span></label>
+                {(form.loadBalancerOptions || targets.length > 1) && <label className="service-field"><span>Algorithm</span><select value={form.loadBalancerOptions?.algorithm ?? 'RoundRobin'} onChange={event=>set('loadBalancerOptions',{algorithm:event.target.value})}>{['RoundRobin','LeastConnection','NoLoadBalancer','CookieStickySessions','LeastResponseTime'].map(value=><option key={value}>{value}</option>)}</select></label>}
               </div>
             </div>
           </section>
 
           <section className="route-editor-section">
-            <div className="route-editor-section-title"><span className="route-editor-index">05</span><div><h2>Security & authorization</h2><p>Optional authentication scopes and authorization requirements.</p></div></div>
+            <div className="route-editor-section-title"><span className="route-editor-index">05</span><div><h2>Security & authorization</h2><p>Configure Ocelot 20 route authentication and claims-based access checks.</p></div></div>
             <div className="route-editor-fields">
-              <label className="service-field route-editor-span-2"><span>Allowed authentication scopes</span><input value={form.authenticationOptions?.allowedScopes.join(', ') ?? ''} onChange={event=>set('authenticationOptions',event.target.value.trim()?{allowedScopes:event.target.value.split(',').map(value=>value.trim()).filter(Boolean)}:null)} placeholder="orders.read, profile"/></label>
-              <label className="service-field route-editor-span-2"><span>Authorization policies</span><input value={form.authorizationOptions?.policies.join(', ') ?? ''} onChange={event=>set('authorizationOptions',event.target.value.trim()?{policies:event.target.value.split(',').map(value=>value.trim()).filter(Boolean),scopes:form.authorizationOptions?.scopes ?? [],requirements:form.authorizationOptions?.requirements ?? {}}:null)} placeholder="RequireAuthenticatedUser"/></label>
+              <label className="route-editor-toggle route-editor-span-2"><input type="checkbox" checked={Boolean(form.authenticationOptions)} onChange={event=>set('authenticationOptions',event.target.checked?{scheme:'Bearer',allowedScopes:[]}:null)}/><span><b>Require authentication</b><small>Requests must be authenticated by an ASP.NET Core authentication scheme registered on this Gateway. Unauthenticated requests receive 401.</small></span></label>
+              {form.authenticationOptions && <>
+                <label className="service-field"><span>Authentication provider key <i>Required</i></span><input required maxLength={100} value={form.authenticationOptions.scheme ?? ''} onChange={event=>set('authenticationOptions',{...form.authenticationOptions!,scheme:event.target.value})} placeholder="Bearer"/><small>The scheme name registered in the Gateway, for example Bearer. It must match the Gateway's authentication registration exactly.</small></label>
+                <label className="service-field"><span>Allowed scopes</span><input value={form.authenticationOptions.allowedScopes.join(', ')} onChange={event=>set('authenticationOptions',{...form.authenticationOptions!,allowedScopes:event.target.value.split(',').map(value=>value.trim()).filter(Boolean)})} placeholder="orders.read, profile"/><small>Optional. The authenticated token must contain at least one of these scope values.</small></label>
+              </>}
+              <div className="route-editor-span-2 route-editor-claims">
+                <div className="route-editor-claims-heading"><div><b>Route claims requirements</b><small>Ocelot checks these claims after authentication. Every listed claim type and value must match; a failed check returns 403.</small></div><button className="route-editor-add-target" type="button" onClick={()=>{const existing=form.authorizationOptions?.requirements ?? {};let index=Object.keys(existing).length+1;while(existing[`__draft_claim_${index}`]!==undefined)index++;set('authorizationOptions',{policies:[],scopes:[],requirements:{...existing,[`__draft_claim_${index}`]:''}})}}><Plus size={15}/><span>Add claim</span></button></div>
+                {Object.entries(form.authorizationOptions?.requirements ?? {}).map(([claimType,claimValue],index)=><div className="route-editor-claim-row" key={index}>
+                  <label className="service-field"><span>Claim type</span><input value={claimType} placeholder="role" onChange={event=>{const entries=Object.entries(form.authorizationOptions?.requirements ?? {});entries[index]=[event.target.value,entries[index][1]];set('authorizationOptions',{policies:[],scopes:[],requirements:Object.fromEntries(entries)})}}/></label>
+                  <label className="service-field"><span>Expected value</span><input value={claimValue} placeholder="administrator" onChange={event=>{const entries=Object.entries(form.authorizationOptions?.requirements ?? {});entries[index]=[entries[index][0],event.target.value];set('authorizationOptions',{policies:[],scopes:[],requirements:Object.fromEntries(entries)})}}/></label>
+                  <button type="button" className="route-editor-remove" aria-label="Remove claim requirement" onClick={()=>{const entries=Object.entries(form.authorizationOptions?.requirements ?? {}).filter((_,i)=>i!==index);set('authorizationOptions',entries.length?{policies:[],scopes:[],requirements:Object.fromEntries(entries)}:null)}}><X size={15}/></button>
+                </div>)}
+                {Object.keys(form.authorizationOptions?.requirements ?? {}).length===0 && <p className="route-editor-hint">No claim requirements. Add a claim to restrict access based on authenticated user claims.</p>}
+              </div>
             </div>
           </section>
 
@@ -513,7 +539,7 @@ export function RouteCreatePage() {
       navigate('/routes', { replace: true })
     },
   })
-  const services = servicesQuery.data?.services.map(service => ({ id: service.id, name: service.name })) ?? []
+  const services = servicesQuery.data?.services ?? []
 
   if (!environment) return <div className="page-content"><RouteError title="No Environment selected" message="Select an Environment in Settings before creating a Route." /></div>
   if (servicesQuery.isPending) return <div className="page-content"><div className="route-loading"><span className="gateway-loader" />Loading Services…</div></div>
@@ -521,7 +547,7 @@ export function RouteCreatePage() {
   if (!services.length) return <div className="page-content"><RouteError title="A Service is required" message="Create a Service before adding a Route." /></div>
 
   return <RouteForm
-    initial={emptyRequest(services[0].id)}
+    initial={emptyRequest(services[0].id, services[0].downstreamTargets)}
     services={services}
     pending={createMutation.isPending}
     error={createMutation.error instanceof Error ? createMutation.error.message : null}
@@ -559,7 +585,7 @@ export function RouteEditPage() {
     },
   })
   const route = routeQuery.data
-  const services = servicesQuery.data?.services.map(service => ({ id: service.id, name: service.name })) ?? []
+  const services = servicesQuery.data?.services ?? []
 
   if (!environment) return <div className="page-content"><RouteError title="No Environment selected" message="Select an Environment in Settings before editing a Route." /></div>
   if (routeQuery.isPending || servicesQuery.isPending) return <div className="page-content"><div className="route-loading"><span className="gateway-loader" />Loading Route editor…</div></div>

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using ocelot.gateway.node1.Configuration;
@@ -7,14 +6,11 @@ using Xunit;
 namespace BitWrite.OcelotConsole.Gateway.Tests.Configuration;
 
 /// <summary>
-/// The environment a node serves, and the two names that follow from it.
+/// The environment a node serves and the independent Ocelot configuration source.
 /// </summary>
 /// <remarks>
-/// The file Ocelot reads and the Redis key the snapshot is read from both come from
-/// this one setting, so a node that spelled them differently would serve one
-/// environment's routes while claiming another's name — and report nothing. These
-/// tests pin the pairing, the normalisation the control plane expects, and the
-/// startup step that makes the file exist under the name configured.
+/// The environment selects Redis publication data; Ocelot always loads the same
+/// ocelot.json regardless of the ASP.NET hosting environment.
 /// </remarks>
 public class PublishedEnvironmentTests
 {
@@ -80,7 +76,7 @@ public class PublishedEnvironmentTests
             Configuration(("Gateway:Environment", "staging")));
 
         environment.FileBaseName.Should().Be("staging");
-        environment.ConfigurationFile.Should().Be("ocelot.staging.json");
+        environment.ConfigurationFile.Should().Be("ocelot.json");
         environment.SnapshotKey("7").Should().Be("ocelot:snapshot:staging:7");
         environment.RuntimeCurrentKey().Should().Be("ocelot:runtime:current:staging");
     }
@@ -137,20 +133,19 @@ public class PublishedEnvironmentTests
     }
 
     [Fact]
-    public void CreatesTheConfiguredFileFromTheShippedTemplate()
+    public void CreatesTheSingleSafeOcelotFileWhenMissing()
     {
         // Ocelot reads the file as required at startup, so a node configured for an
         // environment whose file was never shipped would fail to start over a name.
         var directory = Directory.CreateTempSubdirectory("published-env-").FullName;
         try
         {
-            File.WriteAllText(Path.Combine(directory, PublishedEnvironment.TemplateFileName), "{}");
             var environment = PublishedEnvironment.For("Development");
 
             PublishedEnvironment.EnsureConfigurationFile(directory, environment);
 
-            File.Exists(Path.Combine(directory, "ocelot.Development.json")).Should().BeTrue();
-            File.ReadAllText(Path.Combine(directory, "ocelot.Development.json")).Should().Be("{}");
+            File.Exists(Path.Combine(directory, "ocelot.json")).Should().BeTrue();
+            File.ReadAllText(Path.Combine(directory, "ocelot.json")).Should().Contain("\"Routes\":[]");
         }
         finally
         {
@@ -159,21 +154,19 @@ public class PublishedEnvironmentTests
     }
 
     [Fact]
-    public void LeavesAFileAlreadyThereAlone()
+    public void LeavesThePublishedOcelotFileAlreadyThereAlone()
     {
-        // The file holds the configuration the node is running; replacing it with the
-        // empty template would blank a live gateway.
+        // A startup seed must never overwrite the current published configuration.
         var directory = Directory.CreateTempSubdirectory("published-env-").FullName;
         try
         {
-            File.WriteAllText(Path.Combine(directory, PublishedEnvironment.TemplateFileName), "{}");
-            File.WriteAllText(Path.Combine(directory, "ocelot.Production.json"), "{\"Routes\":[]}");
+            File.WriteAllText(Path.Combine(directory, "ocelot.json"), "{\"Routes\":[{\"Key\":\"live\"}]}");
             var environment = PublishedEnvironment.For("Production");
 
             PublishedEnvironment.EnsureConfigurationFile(directory, environment);
 
-            File.ReadAllText(Path.Combine(directory, "ocelot.Production.json"))
-                .Should().Be("{\"Routes\":[]}");
+            File.ReadAllText(Path.Combine(directory, "ocelot.json"))
+                .Should().Be("{\"Routes\":[{\"Key\":\"live\"}]}");
         }
         finally
         {
@@ -182,19 +175,41 @@ public class PublishedEnvironmentTests
     }
 
     [Fact]
-    public void AMissingTemplateLeavesTheStartupAloneRatherThanWritingNothing()
+    public void SeedsAnEmptySafeFileWhenNoOcelotFileExists()
     {
         var directory = Directory.CreateTempSubdirectory("published-env-").FullName;
         try
         {
             var environment = PublishedEnvironment.For("Staging");
 
-            // No exception: the node's own start-up then reports the missing file
-            // where the operator can see it, rather than this inventing an empty
-            // configuration that looks like a served one.
+            // The node can start with a safe empty configuration until its first publication.
             PublishedEnvironment.EnsureConfigurationFile(directory, environment);
 
-            File.Exists(Path.Combine(directory, "ocelot.Staging.json")).Should().BeFalse();
+            File.Exists(Path.Combine(directory, "ocelot.json")).Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public void OcelotConfigurationSourceIsAlwaysTheSinglePublishedFile(string hostingEnvironment)
+    {
+        var directory = Directory.CreateTempSubdirectory("ocelot-source-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "ocelot.json"),
+                """{"Routes":[{"Key":"published"}],"GlobalConfiguration":{}}""");
+            File.WriteAllText(Path.Combine(directory, $"ocelot.{hostingEnvironment}.json"),
+                """{"Routes":[{"Key":"environment-specific"}],"GlobalConfiguration":{}}""");
+
+            var configuration = new ConfigurationBuilder();
+            PublishedEnvironment.AddOcelotConfiguration(configuration, directory);
+
+            configuration.Build()["Routes:0:Key"].Should().Be("published");
         }
         finally
         {

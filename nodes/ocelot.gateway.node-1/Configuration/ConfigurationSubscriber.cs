@@ -429,6 +429,47 @@ public sealed class ConfigurationSubscriber : BackgroundService
             return;
         }
 
+        // Validate the candidate with Ocelot before draining requests or closing
+        // admission. In particular, AuthenticationProviderKey values must name
+        // schemes registered by this Gateway host; API-host registrations do not
+        // satisfy Ocelot's Gateway validation.
+        IReadOnlyList<string> validationErrors;
+        try
+        {
+            validationErrors = await _ocelotActivation.ValidateConfigurationAsync(
+                expectedOcelot, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
+            _logger.LogError(
+                exception,
+                "Snapshot {Version} Ocelot pre-validation failed; the active release and RequestGate remain unchanged.",
+                version);
+            await ReportActivationResultAsync(
+                publication,
+                false,
+                $"Snapshot {version} Ocelot pre-validation failed: {exception.Message}",
+                cancellationToken);
+            return;
+        }
+
+        if (validationErrors.Count > 0)
+        {
+            await DisposeCandidateRuntimeAsync(candidateRuntime);
+            var diagnostics = string.Join("; ", validationErrors);
+            _logger.LogError(
+                "Snapshot {Version} was rejected by Ocelot pre-validation; the active release and RequestGate remain unchanged: {Diagnostics}",
+                version,
+                diagnostics);
+            await ReportActivationResultAsync(
+                publication,
+                false,
+                $"Snapshot {version} failed Ocelot validation: {diagnostics}",
+                cancellationToken);
+            return;
+        }
+
         if (!await _gate.DrainAsync(_drainTimeout, cancellationToken))
         {
             await DisposeCandidateRuntimeAsync(candidateRuntime);
@@ -861,14 +902,35 @@ public sealed class ConfigurationSubscriber : BackgroundService
 
         var expected = ParseOcelotFileConfiguration(
             OcelotConfigurationWriter.ToOcelotConfiguration(restoreContent) ?? string.Empty);
-        if (expected is null ||
-            !await _writer.WriteAsync(restoreContent, cancellationToken) ||
-            !await _ocelotActivation.WaitForActiveConfigurationAsync(
-                expected, _ocelotAckTimeout, cancellationToken))
+        if (expected is null)
         {
+            _logger.LogError("The previous Ocelot configuration could not be parsed during rollback.");
             return false;
         }
 
+        try
+        {
+            if (!await _writer.WriteAsync(restoreContent, cancellationToken) ||
+                !await _ocelotActivation.WaitForActiveConfigurationAsync(
+                    expected, _ocelotAckTimeout, cancellationToken))
+            {
+                _logger.LogError(
+                    "Ocelot did not confirm the restored configuration during rollback.");
+                return false;
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Ocelot rejected or failed to activate the restored configuration during rollback.");
+            return false;
+        }
+
+        // On first publication there is no previous in-memory Release to restore.
+        // In that case the exact startup file captured before the candidate write
+        // is the recovery point. It must still be loaded and acknowledged by Ocelot
+        // before the caller is allowed to reopen the Request Gate.
         // Restore the exact previous active execution and its prior
         // Last Known-Good pointer. Do not promote the previous LKG to a new
         // LKG as a side effect of rollback.

@@ -23,7 +23,7 @@ export interface RouteRecord {
   serviceId: string
   isEnabled: boolean
   downstreamTargets: DownstreamTarget[]
-  authenticationOptions: { allowedScopes: string[] } | null
+  authenticationOptions: { scheme: string | null; allowedScopes: string[] } | null
   authorizationOptions: { policies: string[]; scopes: string[]; requirements: Record<string, string> } | null
   rateLimitOptions: { enableRateLimiting: boolean; period: string; limit: number } | null
   qosOptions: { timeoutSeconds: number; circuitBreakerTimeoutSeconds: number | null } | null
@@ -123,20 +123,33 @@ export function getRoute(id: string, signal?: AbortSignal) {
   return apiRequest<RouteRecord>(`/api/v1/routes/${encodeURIComponent(id)}`, { signal, environmentScoped: true })
 }
 
+/** Converts the editor's authentication scheme name to the API DTO contract. */
+function toRouteWireRequest(request: RouteWriteRequest) {
+  return {
+    ...request,
+    authenticationOptions: request.authenticationOptions
+      ? {
+          authenticationProviderKey: request.authenticationOptions.scheme ?? '',
+          allowedScopes: request.authenticationOptions.allowedScopes,
+        }
+      : null,
+  }
+}
+
 export function validateRoute(request: RouteWriteRequest, signal?: AbortSignal, routeId?: string) {
   return apiRequest<RouteValidationResponse>('/api/v1/routes/validate', {
-    method: 'POST', environmentScoped: true, signal, body: JSON.stringify({ ...request, routeId }),
+    method: 'POST', environmentScoped: true, signal, body: JSON.stringify({ ...toRouteWireRequest(request), routeId }),
   })
 }
 
 export function createRoute(request: RouteWriteRequest) {
-  return apiRequest<RouteRecord>('/api/v1/routes', { method: 'POST', environmentScoped: true, body: JSON.stringify(request) })
+  return apiRequest<RouteRecord>('/api/v1/routes', { method: 'POST', environmentScoped: true, body: JSON.stringify(toRouteWireRequest(request)) })
 }
 
 export function updateRoute(id: string, request: RouteWriteRequest) {
   // The replacement endpoint requires the Route key just like the create endpoint.
   // Keep it in the PUT body; omitting it makes the domain reject the update.
-  return apiRequest<RouteRecord>(`/api/v1/routes/${encodeURIComponent(id)}`, { method: 'PUT', environmentScoped: true, body: JSON.stringify(request) })
+  return apiRequest<RouteRecord>(`/api/v1/routes/${encodeURIComponent(id)}`, { method: 'PUT', environmentScoped: true, body: JSON.stringify(toRouteWireRequest(request)) })
 }
 
 export function setRouteEnabled(id: string, enabled: boolean) {

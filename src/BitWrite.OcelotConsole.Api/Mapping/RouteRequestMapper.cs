@@ -358,7 +358,7 @@ public static class RouteRequestMapper
         try
         {
             return AuthenticationOptions.Create(
-                "Bearer",
+                request.AuthenticationProviderKey,
                 null,
                 new Dictionary<string, string>
                 {
@@ -602,9 +602,30 @@ public static class RouteRequestMapper
     {
         if (request is null) return null;
 
+        var hasUnsupportedOptions = false;
+        if (request.Policies is { Count: > 0 })
+        {
+            hasUnsupportedOptions = true;
+            errors.Add(new RouteValidationError(
+                "authorizationOptions.policies",
+                "UNSUPPORTED_OCELOT_FEATURE",
+                "Ocelot 20 Route configuration does not support authorization policies. Use Route Claims Requirements instead."));
+        }
+
+        if (request.Scopes is { Count: > 0 })
+        {
+            hasUnsupportedOptions = true;
+            errors.Add(new RouteValidationError(
+                "authorizationOptions.scopes",
+                "UNSUPPORTED_OCELOT_FEATURE",
+                "Ocelot 20 Route configuration does not support a separate authorization scopes block. Configure AllowedScopes under AuthenticationOptions."));
+        }
+
+        if (hasUnsupportedOptions) return null;
+
         try
         {
-            return AuthorizationOptions.Create(request.Policies, request.Scopes, request.Requirements);
+            return AuthorizationOptions.Create(requirements: request.Requirements);
         }
         catch (Exception ex)
         {

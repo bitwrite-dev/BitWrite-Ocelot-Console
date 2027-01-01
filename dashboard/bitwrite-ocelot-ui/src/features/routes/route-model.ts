@@ -7,6 +7,31 @@ export interface DownstreamTargetDraft {
   path: string
 }
 
+export interface ServiceEndpointSource {
+  host: string
+  port: number
+  isActive: boolean
+}
+
+/** Copies every active Service endpoint into a Route's editable target list. */
+export function resolveLoadBalancerOptions(
+  current: RouteWriteRequest['loadBalancerOptions'],
+  targetCount: number,
+): RouteWriteRequest['loadBalancerOptions'] {
+  return current ?? (targetCount > 1 ? { algorithm: 'RoundRobin' } : null)
+}
+
+export function targetsFromServiceEndpoints(endpoints: ServiceEndpointSource[]): DownstreamTargetDraft[] {
+  return endpoints
+    .filter(endpoint => endpoint.isActive)
+    .map(endpoint => ({
+      host: endpoint.host,
+      port: String(endpoint.port),
+      scheme: 'http',
+      path: '/',
+    }))
+}
+
 /**
  * Builds the wire request from the current editor state.
  *

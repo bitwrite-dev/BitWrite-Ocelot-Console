@@ -322,7 +322,16 @@ Environment یکسان است. در صفحه‌های Service و Route نمای�
 نمونه‌ها:
 
 -   Rate Limiting
--   JWT Authentication
+-   یک Authentication Provider سفارشی در سطح Service/Route که در
+    Schemeهای Native مربوط به ASP.NET Core/Ocelot در Gateway وجود ندارد
+
+احراز هویت استاندارد JWT Bearer یک قابلیت Native در Gateway Host است.
+Gateway، Scheme واقعی با نام `Bearer` را هنگام راه‌اندازی ثبت می‌کند و
+Route از طریق `AuthenticationProviderKey` متعلق به Ocelot به آن ارجاع
+می‌دهد. احراز هویت استاندارد JWT یک Plugin نیست و نباید به Registration یا
+Activation یک Plugin وابسته باشد. Plugin فقط زمانی توجیه دارد که
+Deployment به Authentication Provider یا رفتار سفارشی دیگری نیاز داشته
+باشد که در یکپارچه‌سازی Native مربوط به Gateway/Ocelot فراهم نشده است.
 
 یک Plugin از این گروه می‌تواند در سطح Service یا Route پیکربندی شود.
 Service برای گروه‌بندی Routeها و اعمال یک پیکربندی مشترک بر آن‌ها به کار

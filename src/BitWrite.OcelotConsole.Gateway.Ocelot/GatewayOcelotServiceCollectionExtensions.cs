@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Ocelot.Configuration.Repository;
 using Ocelot.DependencyInjection;
 
 namespace BitWrite.OcelotConsole.Gateway.Ocelot;
@@ -71,6 +72,11 @@ public static class GatewayOcelotServiceCollectionExtensions
         }
 
         var builder = services.AddOcelot(configuration);
+        // Ocelot 20's default disk repository reads ocelot.{Environment}.json.
+        // BitWrite publishes one environment-scoped configuration file per Node:
+        // ocelot.json. Replace the default repository so startup reads and runtime
+        // updates use the same file written by OcelotConfigurationWriter.
+        services.Replace(ServiceDescriptor.Singleton<IFileConfigurationRepository, SingleFileConfigurationRepository>());
         services.AddSingleton(new OcelotBuilderReference(builder));
         RuntimePluginServiceCollectionExtensions.TryAddRuntimePluginCatalog(services);
 

@@ -2,6 +2,8 @@ using System.Net;
 using BitWrite.OcelotConsole.Gateway.Abstractions;
 using BitWrite.OcelotConsole.Gateway.Ocelot;
 using FluentAssertions;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -61,6 +63,9 @@ public sealed class GatewayNodeStartupTests
             {
                 ["ConnectionStrings:redis"] = "localhost:6379",
                 ["Gateway:NodeName"] = $"node-{node}",
+                ["Security:SigningKey"] = "gateway-startup-test-key-material-at-least-32-bytes",
+                ["Security:Issuer"] = "BitWrite.Gateway.Tests",
+                ["Security:Audience"] = "BitWrite.Gateway.Tests",
                 ["Routes:0:UpstreamPathTemplate"] = "/orders",
                 ["Routes:0:DownstreamPathTemplate"] = "/",
                 ["Routes:0:DownstreamScheme"] = "http",
@@ -77,6 +82,8 @@ public sealed class GatewayNodeStartupTests
             .ConfigureWebHostDefaults(web =>
             {
                 web.UseTestServer();
+                web.ConfigureAppConfiguration((_, configurationBuilder) =>
+                    configurationBuilder.AddConfiguration(configuration));
 
                 web.ConfigureServices((context, services) =>
                 {
@@ -102,6 +109,10 @@ public sealed class GatewayNodeStartupTests
 
         host.Services.GetRequiredService<IOcelotConfigurationActivation>()
             .Should().BeOfType<OcelotConfigurationActivation>();
+
+        var authenticationSchemes = host.Services.GetRequiredService<IAuthenticationSchemeProvider>();
+        (await authenticationSchemes.GetSchemeAsync(JwtBearerDefaults.AuthenticationScheme))
+            .Should().NotBeNull("all Gateway Node hosts register the configured native Bearer scheme");
 
         using var scope1 = host.Services.CreateScope();
         using var scope2 = host.Services.CreateScope();
