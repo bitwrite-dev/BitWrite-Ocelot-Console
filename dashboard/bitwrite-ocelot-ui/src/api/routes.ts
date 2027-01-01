@@ -23,7 +23,7 @@ export interface RouteRecord {
   serviceId: string
   isEnabled: boolean
   downstreamTargets: DownstreamTarget[]
-  authenticationOptions: { allowedScopes: string[] } | null
+  authenticationOptions: { scheme: string | null; allowedScopes: string[] } | null
   authorizationOptions: { policies: string[]; scopes: string[]; requirements: Record<string, string> } | null
   rateLimitOptions: { enableRateLimiting: boolean; period: string; limit: number } | null
   qosOptions: { timeoutSeconds: number; circuitBreakerTimeoutSeconds: number | null } | null
