@@ -15,7 +15,6 @@ using Moq;
 using StackExchange.Redis;
 using Xunit;
 
-
 namespace BitWrite.OcelotConsole.Gateway.Tests;
 
 /// <summary>
