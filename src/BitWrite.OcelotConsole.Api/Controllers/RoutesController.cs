@@ -416,6 +416,7 @@ public class RoutesController : BaseApiController
                 .ToList(),
             route.AuthenticationOptions != null
                 ? new ApiDtos.AuthenticationOptionsResponse(
+                    route.AuthenticationOptions.Scheme,
                     route.AuthenticationOptions.Properties?.TryGetValue("scopes", out var scopes) == true
                         ? scopes.Split(',', StringSplitOptions.RemoveEmptyEntries)
                             .Select(scope => scope.Trim())
