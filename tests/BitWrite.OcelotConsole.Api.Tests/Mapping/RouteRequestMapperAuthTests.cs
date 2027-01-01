@@ -176,7 +176,7 @@ public class RouteRequestMapperAuthTests
             ServiceId: Guid.NewGuid().ToString(),
             DownstreamTargets: new List<DownstreamTargetRequest> { new("localhost", 5001, "http", "/") },
             AuthenticationOptions: null,
-            AuthorizationOptions: new AuthorizationOptionsRequest(new List<string> { "P" }, null, null),
+            AuthorizationOptions: new AuthorizationOptionsRequest(null, null, new Dictionary<string, string> { ["role"] = "admin" }),
             RateLimitOptions: null,
             QoSOptions: null,
             CacheOptions: null,
@@ -202,7 +202,7 @@ public class RouteRequestMapperAuthTests
         // The validator checks the capabilities a route actually uses, so a
         // draft with authorization has to declare it or the check is skipped.
         var request = Request(
-            authorization: new AuthorizationOptionsRequest(new List<string> { "P" }, null, null),
+            authorization: new AuthorizationOptionsRequest(null, null, new Dictionary<string, string> { ["role"] = "admin" }),
             headers: new TransformationsRequest(null, new List<string> { "X-Debug" }, null));
 
         var mapping = RouteRequestMapper.ToValidationInput(request);
