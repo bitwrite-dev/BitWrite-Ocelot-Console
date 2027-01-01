@@ -602,8 +602,10 @@ public static class RouteRequestMapper
     {
         if (request is null) return null;
 
+        var hasUnsupportedOptions = false;
         if (request.Policies is { Count: > 0 })
         {
+            hasUnsupportedOptions = true;
             errors.Add(new RouteValidationError(
                 "authorizationOptions.policies",
                 "UNSUPPORTED_OCELOT_FEATURE",
@@ -612,13 +614,14 @@ public static class RouteRequestMapper
 
         if (request.Scopes is { Count: > 0 })
         {
+            hasUnsupportedOptions = true;
             errors.Add(new RouteValidationError(
                 "authorizationOptions.scopes",
                 "UNSUPPORTED_OCELOT_FEATURE",
                 "Ocelot 20 Route configuration does not support a separate authorization scopes block. Configure AllowedScopes under AuthenticationOptions."));
         }
 
-        if (errors.Count > 0) return null;
+        if (hasUnsupportedOptions) return null;
 
         try
         {
