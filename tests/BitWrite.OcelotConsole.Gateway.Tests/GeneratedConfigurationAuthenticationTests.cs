@@ -1,9 +1,9 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
-using System.IdentityModel.Tokens.Jwt;
-using System.Text;
 using System.Net.Sockets;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using BitWrite.OcelotConsole.Domain.Services;
@@ -30,6 +30,7 @@ using DomainAuthenticationOptions = BitWrite.OcelotConsole.Domain.ValueObjects.F
 using DomainConfigBuilder = BitWrite.OcelotConsole.Domain.Services.ConfigurationBuilder;
 using DomainGlobalConfiguration = BitWrite.OcelotConsole.Domain.Services.GlobalConfiguration;
 using DomainHttpMethod = BitWrite.OcelotConsole.Domain.ValueObjects.Configuration.HttpMethod;
+
 
 namespace BitWrite.OcelotConsole.Gateway.Tests;
 
