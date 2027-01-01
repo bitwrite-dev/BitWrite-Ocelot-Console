@@ -70,8 +70,23 @@ PY
   exit 1
 }
 
-IFS=$'\n' read -r signing_key issuer audience <<< "$security_values"
+# read consumes one line at a time; mapfile is required to preserve all three
+# newline-delimited values instead of silently leaving issuer/audience empty.
+mapfile -t extracted_values <<< "$security_values"
 unset security_values
+
+if [[ ${#extracted_values[@]} -ne 3 ]] ||
+   [[ -z "${extracted_values[0]}" ]] ||
+   [[ -z "${extracted_values[1]}" ]] ||
+   [[ -z "${extracted_values[2]}" ]]; then
+  echo "Expected exactly three non-empty JWT settings; no secrets were written." >&2
+  exit 1
+fi
+
+signing_key="${extracted_values[0]}"
+issuer="${extracted_values[1]}"
+audience="${extracted_values[2]}"
+unset extracted_values
 
 # The API project is the anchor for dotnet user-secrets. All four projects carry
 # the same UserSecretsId, so the exact same values are loaded by each host.
@@ -82,4 +97,5 @@ dotnet user-secrets set "Security:Audience" "$audience" --project "$api_project"
 unset signing_key issuer audience
 
 echo "Shared local JWT User Secrets configured for the API and all three Gateway Nodes."
+echo "Issuer, audience, and signing key were read from the API Development settings."
 echo "Restart the API and Gateway processes to load the updated settings."
