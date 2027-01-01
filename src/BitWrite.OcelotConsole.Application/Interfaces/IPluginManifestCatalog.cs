@@ -3,8 +3,7 @@ using BitWrite.OcelotConsole.Plugin.Abstractions;
 namespace BitWrite.OcelotConsole.Application.Interfaces;
 
 /// <summary>
-/// Resolves exact Plugin Manifest metadata from imported packages and the
-/// existing configuration-plugin catalog.
+/// Resolves exact Plugin Manifest metadata from imported Plugin packages.
 /// </summary>
 public interface IPluginManifestCatalog
 {
